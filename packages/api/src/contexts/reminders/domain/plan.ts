@@ -3,7 +3,7 @@ import {
   type CareStatus,
   type CareType,
   isOnVacation,
-  type VacationFields,
+  type Vacationer,
 } from '@lily/shared'
 import { Array, Data, DateTime, Option, pipe } from 'effect'
 
@@ -50,7 +50,7 @@ export interface Recipient {
   readonly id: string
   readonly active: boolean
   readonly careReminders: boolean
-  readonly vacation: VacationFields
+  readonly vacation: Vacationer
   readonly sendTimes: ReadonlyMap<CareDay, DateTime.Utc>
 }
 

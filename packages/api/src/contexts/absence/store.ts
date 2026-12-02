@@ -43,9 +43,12 @@ import {
 } from '@lily/db/schema'
 import {
   CARE_TYPES,
+  CareDays,
+  DEFAULT_ZONE,
   type DelegationStatus,
   type LanguageCode,
   nowAsDate,
+  PickedDays,
   type UserStatus,
   VACATION_MUTED_TOPICS,
   type VacationFields,
@@ -240,6 +243,37 @@ export const VACATION_DUE_AT = {
   }
 >
 
+/**
+ * No zone is a whole day ahead of UTC, so today is at most the day after the
+ * UTC day anywhere. The query takes every row whose picked day may have begun
+ * somewhere, and the zone of each row decides.
+ */
+const latestDayBegunAnywhere = (now: DateTime.Utc) =>
+  DateTime.toDateUtc(
+    CareDays.startOf(
+      CareDays.addDays(CareDays.today(DEFAULT_ZONE, now), 1),
+      DEFAULT_ZONE
+    )
+  )
+
+const idsWhoseDayHasBegun =
+  (now: DateTime.Utc) =>
+  (
+    rows: ReadonlyArray<{
+      readonly id: string
+      readonly picked: Date | null
+      readonly timezone: ZoneName | null
+    }>
+  ): ReadonlyArray<string> =>
+    Array.map(
+      Array.filter(rows, (row) =>
+        Option.exists(asInstant(row.picked), (picked) =>
+          PickedDays.hasBegun(picked, resolveTimezone(row.timezone), now)
+        )
+      ),
+      (row) => row.id
+    )
+
 const storedAt = (
   column: typeof users.vacationStart | typeof users.vacationEnd,
   instant: Option.Option<DateTime.Utc>
@@ -253,10 +287,12 @@ const toParty = (row: {
   readonly id: string
   readonly name: string | null
   readonly language: LanguageCode
+  readonly timezone: ZoneName | null
 }): Party => ({
   id: row.id,
   name: Option.fromNullishOr(row.name),
   language: row.language,
+  timezone: resolveTimezone(row.timezone),
 })
 
 export const AbsenceStoreLive = Layer.effect(
@@ -272,6 +308,7 @@ export const AbsenceStoreLive = Layer.effect(
       id: users.id,
       name: users.name,
       language: users.language,
+      timezone: users.timezone,
     }
 
     const partiesHeldAgainstDeletion = (userIds: ReadonlyArray<string>) =>
@@ -427,16 +464,21 @@ export const AbsenceStoreLive = Layer.effect(
     const dueDelegations = (edge: Edge, now: DateTime.Utc) =>
       Effect.map(
         db
-          .select({ id: careDelegations.id })
+          .select({
+            id: careDelegations.id,
+            picked: DUE_AT[edge].passed,
+            timezone: users.timezone,
+          })
           .from(careDelegations)
+          .innerJoin(users, eq(careDelegations.ownerId, users.id))
           .where(
             and(
               inArray(careDelegations.status, DUE_AT[edge].statuses),
-              lte(DUE_AT[edge].passed, DateTime.toDateUtc(now))
+              lte(DUE_AT[edge].passed, latestDayBegunAnywhere(now))
             )
           )
           .orderBy(asc(careDelegations.id)),
-        Array.map((row) => row.id)
+        idsWhoseDayHasBegun(now)
       )
 
     const accountHeld = (userId: string) =>
@@ -512,17 +554,21 @@ export const AbsenceStoreLive = Layer.effect(
     const dueVacations = (edge: Edge, now: DateTime.Utc) =>
       Effect.map(
         db
-          .select({ id: users.id })
+          .select({
+            id: users.id,
+            picked: VACATION_DUE_AT[edge].passed,
+            timezone: users.timezone,
+          })
           .from(users)
           .where(
             and(
               eq(users.vacationStatus, VACATION_DUE_AT[edge].status),
-              lte(VACATION_DUE_AT[edge].passed, DateTime.toDateUtc(now)),
+              lte(VACATION_DUE_AT[edge].passed, latestDayBegunAnywhere(now)),
               isReachableUser()
             )
           )
           .orderBy(asc(users.id)),
-        Array.map((row) => row.id)
+        idsWhoseDayHasBegun(now)
       )
 
     const livingPlantsNobodyReachableTends = (ownerId: string) =>

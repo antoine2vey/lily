@@ -285,6 +285,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await vacationStatusOf(ann)).toBe('active')
     })
 
+    it('takes a vacation from today to tomorrow at 23:00 in America/Los_Angeles', async () => {
+      const ann = await user('ann', 'America/Los_Angeles')
+
+      const left = await at(
+        '2024-06-17T06:00:00Z',
+        leaveOnVacation(ann, {
+          start: picked('2024-06-16'),
+          end: picked('2024-06-17'),
+        })
+      )
+
+      expect(Exit.isSuccess(left) && left.value._tag).toBe('Active')
+      expect(await vacationStatusOf(ann)).toBe('active')
+    })
+
     it('schedules a vacation picked for tomorrow at 23:00 in America/Los_Angeles', async () => {
       const ann = await user('ann', 'America/Los_Angeles')
 

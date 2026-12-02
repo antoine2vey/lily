@@ -1,4 +1,6 @@
 import { DateTime, Match, Option, pipe, Schema } from 'effect'
+import { PickedDays } from '../common/date/picked-day'
+import { DEFAULT_ZONE, type ZoneName } from '../common/date/zone-name'
 
 export const VacationStatus = Schema.Literals(['none', 'scheduled', 'active'])
 export type VacationStatus = typeof VacationStatus.Type
@@ -27,14 +29,19 @@ export interface VacationFields {
   readonly vacationEnd: Date | null
 }
 
+/** The vacation columns with the zone their picked days begin in. */
+export interface Vacationer extends VacationFields {
+  readonly timezone: ZoneName | null
+}
+
 /**
  * Whether care/engagement notifications are muted for this user right now.
  *
- * The 'scheduled' clause covers the window between `vacationStart` and the
- * vacation-scheduler's next poll (up to 5 minutes), so nothing leaks while
- * the status flip is pending.
+ * The 'scheduled' clause covers the window between the user's midnight of the
+ * start day and the vacation-scheduler's next poll (up to 5 minutes), so
+ * nothing leaks while the status flip is pending.
  */
-export const isOnVacation = (user: VacationFields, nowDate: Date): boolean =>
+export const isOnVacation = (user: Vacationer, nowDate: Date): boolean =>
   Match.value(user.vacationStatus).pipe(
     Match.when('active', () => true),
     Match.when('scheduled', () =>
@@ -46,10 +53,14 @@ export const isOnVacation = (user: VacationFields, nowDate: Date): boolean =>
         Option.match({
           onNone: () => false,
           onSome: ({ start, end }) => {
-            const nowDt = DateTime.makeUnsafe(nowDate)
+            const zone = Option.getOrElse(
+              Option.fromNullishOr(user.timezone),
+              () => DEFAULT_ZONE
+            )
+            const now = DateTime.makeUnsafe(nowDate)
             return (
-              DateTime.isLessThanOrEqualTo(DateTime.makeUnsafe(start), nowDt) &&
-              DateTime.isGreaterThan(DateTime.makeUnsafe(end), nowDt)
+              PickedDays.hasBegun(DateTime.makeUnsafe(start), zone, now) &&
+              !PickedDays.hasBegun(DateTime.makeUnsafe(end), zone, now)
             )
           },
         })

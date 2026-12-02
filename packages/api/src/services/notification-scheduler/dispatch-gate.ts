@@ -13,6 +13,7 @@ import {
   type CareDay,
   type CareType,
   isOnVacation,
+  PickedDays,
   type PlantOwner,
   startOfMonthOf,
   TOPIC_CATEGORY,
@@ -49,6 +50,7 @@ export type GateRecipient = Pick<
   | 'status'
   | 'careReminders'
   | 'tips'
+  | 'timezone'
   | 'vacationStatus'
   | 'vacationStart'
   | 'vacationEnd'
@@ -193,6 +195,14 @@ const deferRule = (
       reason: 'vacation',
       until: pipe(
         Option.fromNullishOr(user.vacationEnd),
+        Option.map((end) =>
+          DateTime.toDateUtc(
+            PickedDays.startOf(
+              DateTime.makeUnsafe(end),
+              resolveTimezone(user.timezone)
+            )
+          )
+        ),
         Option.getOrElse(() => now)
       ),
     })

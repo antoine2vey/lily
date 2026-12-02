@@ -6,13 +6,19 @@ import {
   decision,
   type Decision as KernelDecision,
 } from '@lily/api/kernel/transact'
-import type { LanguageCode, PlantOwner } from '@lily/shared'
+import {
+  type LanguageCode,
+  PickedDays,
+  type PlantOwner,
+  type ZoneName,
+} from '@lily/shared'
 import { Array, Data, DateTime, Match, Option, pipe, Result } from 'effect'
 
 export interface Party {
   readonly id: string
   readonly name: Option.Option<string>
   readonly language: LanguageCode
+  readonly timezone: ZoneName
 }
 
 export type Role = 'owner' | 'caretaker'
@@ -235,11 +241,14 @@ export type DelegationRefusal = Data.TaggedEnum<{
 }>
 export const DelegationRefusal = Data.taggedEnum<DelegationRefusal>()
 
+/** The days of a delegation begin at the midnight of its owner. */
+const hasBegun = (picked: DateTime.Utc, owner: Party, now: DateTime.Utc) =>
+  PickedDays.hasBegun(picked, owner.timezone, now)
+
 const IS_DUE = {
   Always: () => true,
-  OnceStartPassed: (terms, now) =>
-    DateTime.isLessThanOrEqualTo(terms.start, now),
-  OnceEndPassed: (terms, now) => DateTime.isLessThanOrEqualTo(terms.end, now),
+  OnceStartPassed: (terms, now) => hasBegun(terms.start, terms.owner, now),
+  OnceEndPassed: (terms, now) => hasBegun(terms.end, terms.owner, now),
 } satisfies Record<Due, (terms: Terms, now: DateTime.Utc) => boolean>
 
 const noticesOf = (
@@ -397,9 +406,9 @@ const isInCanopy = (plant: RequestedPlant, canopyId: Option.Option<string>) =>
   Option.contains(canopyId, plant.owner.canopyId)
 
 const CHECKED_AFTER_THE_CARETAKER: ReadonlyArray<OpeningCheck> = [
-  (_, request, now) =>
+  (facts, request, now) =>
     refuseWhen(
-      DateTime.isLessThan(request.start, now),
+      hasBegun(request.start, facts.owner, now),
       OpenRefusal.StartInPast
     ),
   (_, request) =>
