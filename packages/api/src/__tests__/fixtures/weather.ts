@@ -1,6 +1,10 @@
 import type { PlantForScheduleDelta } from '@lily/api/services/weather/algorithm/adjustment'
 import type { WeatherContext } from '@lily/api/services/weather/helpers/get-weather-context'
-import type { WeatherData, WeatherForecast } from '@lily/shared'
+import {
+  DEFAULT_ZONE,
+  type WeatherData,
+  type WeatherForecast,
+} from '@lily/shared'
 
 // Standard moderate weather day
 export const mockWeatherDataModerate: WeatherData = {
@@ -1118,6 +1122,7 @@ export const makeSchedulePlant = (
     id: 'test-plant',
     category: 'Foliage',
     wateringRating: 50,
+    careTimezone: DEFAULT_ZONE,
     lastWateredAt: new Date(now - 3 * oneDayMs),
     nextWateringAt: new Date(now + (freq - 3) * oneDayMs),
     nextFertilizationAt: null,

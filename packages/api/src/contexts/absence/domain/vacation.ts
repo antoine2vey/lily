@@ -4,7 +4,7 @@ import {
   type Decision as KernelDecision,
 } from '@lily/api/kernel/transact'
 import {
-  startOfDay,
+  CareDays,
   VACATION_MAX_DURATION_DAYS,
   type VacationStatus,
   type ZoneName,
@@ -180,8 +180,6 @@ export interface Held {
   readonly stored: StoredVacation
 }
 
-const DAY_MS = Duration.toMillis(Duration.days(1))
-
 export const daysAway = (
   away: Away,
   endedAt: DateTime.Utc,
@@ -189,10 +187,9 @@ export const daysAway = (
 ): number =>
   Math.max(
     0,
-    Math.round(
-      (DateTime.toEpochMillis(startOfDay(endedAt, timezone)) -
-        DateTime.toEpochMillis(startOfDay(away.start, timezone))) /
-        DAY_MS
+    CareDays.daysBetween(
+      CareDays.of(away.start, timezone),
+      CareDays.of(endedAt, timezone)
     )
   )
 

@@ -19,7 +19,13 @@ import {
 } from '@lily/api/services/weather/algorithm/et0'
 import type { WeatherContext } from '@lily/api/services/weather/helpers/get-weather-context'
 import type { CareAdjustment, Orientation, WeatherData } from '@lily/shared'
-import { PRECIP_SKIP_MM, TEMP_FERT_HIGH_C, TEMP_FERT_LOW_C } from '@lily/shared'
+import {
+  CareDays,
+  PRECIP_SKIP_MM,
+  TEMP_FERT_HIGH_C,
+  TEMP_FERT_LOW_C,
+  type ZoneName,
+} from '@lily/shared'
 import {
   adjustedWateringDays,
   calculateIndoorDemandFactor,
@@ -29,10 +35,9 @@ import {
   DEFAULT_TEMPERATURE_MAX_C,
   DEFAULT_TEMPERATURE_MIN_C,
   type IndoorDemandInput,
-  MS_PER_DAY,
   PRECIP_DAMPENING_FACTOR,
 } from '@lily/shared/indoor-demand'
-import { Array, Match, Option, pipe } from 'effect'
+import { Array, DateTime, Match, Option, pipe } from 'effect'
 
 /**
  * Plant fields consumed by the indoor light/growth demand model. Optional so
@@ -59,6 +64,7 @@ export interface PlantForScheduleDelta extends IndoorPlantContext {
   readonly id: string
   readonly wateringFrequencyDays: number
   readonly wateringRating: number
+  readonly careTimezone: ZoneName
   readonly lastWateredAt: Date
   readonly nextWateringAt: Date
   readonly nextFertilizationAt: Date | null
@@ -379,8 +385,9 @@ export function calculatePlantAdjustment(
  *
  *   1. Average per-day multipliers across the entire forecast
  *   2. Compute ideal adjusted frequency from that average
- *   3. Derive `idealNext = lastWateredAt + adjustedDays`
- *   4. Delta = round((idealNext - currentNext) / oneDay)
+ *   3. Derive the ideal due day: the care day of the last watering + adjustedDays
+ *   4. Delta = care days from the current due day to the ideal one, in the
+ *      plant's care timezone
  *   5. Cap the delta to prevent extreme swings
  *
  * The result is a small integer (+2, -1, 0, etc.) that the scheduler adds
@@ -414,31 +421,29 @@ export function calculateScheduleDelta(
     avgMultiplier
   )
 
-  const lastWateredMs = plant.lastWateredAt.getTime()
-  const oneDayMs = MS_PER_DAY
-  const idealNextMs = lastWateredMs + adjustedDays * oneDayMs
+  const careDayOf = (instant: Date | number) =>
+    CareDays.of(DateTime.makeUnsafe(instant), plant.careTimezone)
+  const lastWateredDay = careDayOf(plant.lastWateredAt)
+  const dueDay = careDayOf(plant.nextWateringAt)
 
-  const currentNextMs = plant.nextWateringAt.getTime()
-
-  const rawDelta = Math.round((idealNextMs - currentNextMs) / oneDayMs)
+  const rawDelta = CareDays.daysBetween(
+    dueDay,
+    CareDays.addDays(lastWateredDay, adjustedDays)
+  )
 
   const maxDelay = Math.ceil(plant.wateringFrequencyDays / 2)
-  // Cap: max acceleration = -(baseFrequency / 2), but newNext must not be before
-  // now or lastWateredAt + 1 day
-  const maxAcceleration = -maxDelay
+  const cappedDelta = Math.max(-maxDelay, Math.min(rawDelta, maxDelay))
 
-  let cappedDelta = Math.max(maxAcceleration, Math.min(rawDelta, maxDelay))
-
-  const newNextMs = currentNextMs + cappedDelta * oneDayMs
-  const minNextMs = Math.max(nowMs, lastWateredMs + oneDayMs)
-  if (newNextMs < minNextMs) {
-    cappedDelta = Math.round((minNextMs - currentNextMs) / oneDayMs)
-    if (cappedDelta >= 0 && rawDelta < 0) {
-      cappedDelta = 0
-    }
-  }
-
-  const wateringDaysDelta = Math.abs(cappedDelta) >= 1 ? cappedDelta : 0
+  // The due day may not land before today, nor on the day of the last
+  // watering, and an acceleration never moves it later.
+  const toEarliestDay = CareDays.daysBetween(
+    dueDay,
+    CareDays.latest(careDayOf(nowMs), CareDays.addDays(lastWateredDay, 1))
+  )
+  const wateringDaysDelta =
+    rawDelta < 0 && toEarliestDay >= 0
+      ? 0
+      : Math.max(cappedDelta, toEarliestDay)
 
   const wateringReason = pipe(
     Match.value(wateringDaysDelta),

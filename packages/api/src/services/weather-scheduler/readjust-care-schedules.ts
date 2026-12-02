@@ -208,6 +208,7 @@ const readjustPlantSchedule = (
         wateringFrequencyDays: wateringSchedule.frequencyDays,
         wateringRating: plant.wateringRating,
         ...toIndoorPlantContext(plant),
+        careTimezone: plant.careTimezone,
         lastWateredAt: wateringSchedule.lastCareAt,
         nextWateringAt: wateringSchedule.nextCareAt,
         nextFertilizationAt: pipe(

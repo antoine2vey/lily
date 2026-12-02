@@ -8,7 +8,7 @@ import {
   calculatePlantAdjustment,
   calculateScheduleDelta,
 } from '@lily/api/services/weather/algorithm/adjustment'
-import type { WeatherData } from '@lily/shared'
+import { DEFAULT_ZONE, type WeatherData } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 const day = (date: string, fields: Partial<WeatherData> = {}): WeatherData => ({
@@ -449,6 +449,7 @@ describe('calculateScheduleDelta pinned watering deltas', () => {
     const delta = calculateScheduleDelta(
       {
         id: 'pinned-plant',
+        careTimezone: DEFAULT_ZONE,
         wateringRating: 50,
         ...pin.plant,
         lastWateredAt: new Date(NOW - pin.lastWateredDaysAgo * DAY_MS),
