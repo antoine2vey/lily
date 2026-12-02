@@ -230,10 +230,13 @@ module la_start {
   }
 
   // register-start-token.ts registerStartToken: the upsert reactivates the
-  // row and keeps its stamps and its started_at.
+  // row and restarts the two clocks of expireStaleStartTokens. It keeps the
+  // stamps of the last start.
   action registerStartToken = all {
     not(startRow.active),
-    startRow' = { ...startRow, active: true },
+    startRow' = {
+      ...startRow, active: true, startedAt: now, lastConfirmedAt: NEVER,
+    },
     now' = now, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
