@@ -2,6 +2,7 @@ import { type Held, takesASlot } from '@lily/api/contexts/canopy/domain/canopy'
 import {
   dissolve,
   type LeaveOutcome,
+  type LeaverNotices,
   leave,
   removeMember,
 } from '@lily/api/contexts/canopy/domain/endings'
@@ -102,6 +103,17 @@ interface InCanopy {
   readonly canopyId: CanopyId
 }
 
+/**
+ * A soft deletion keeps the account row for the grace period. A hard one
+ * deletes it, and every notification of the account with it.
+ */
+export type AccountDeletion = 'soft' | 'hard'
+
+const NOTICES_OF_THE_DELETED = {
+  soft: 'drop',
+  hard: 'keep',
+} as const satisfies Record<AccountDeletion, LeaverNotices>
+
 export type JoinVia = Data.TaggedEnum<{
   /** The token from the join URL, as the joiner sent it. */
   Link: { readonly token: string }
@@ -162,11 +174,17 @@ export class Canopy extends Context.Service<
      * delegation of the user are locked. A user with no canopy still gets the
      * key, the delegation locks and the deletion.
      *
+     * A soft deletion deletes the undelivered notices the user has on the
+     * canopy's plants. A hard one locks no notification of the user: the
+     * delete of the account in `deletion` takes them all, so a delivery move
+     * that holds the account never waits for a row this command deleted.
+     *
      * The one command that keeps `SqlError` typed: the account cleanup
      * isolates a failing account by catching it.
      */
     readonly leaveForDeletion: (
-      userId: string
+      userId: string,
+      account: AccountDeletion
     ) => <A, E, R>(
       deletion: Effect.Effect<A, E, R>
     ) => Effect.Effect<A, E | SqlError, Exclude<R, Transaction>>
@@ -450,7 +468,13 @@ export const CanopyLive = Layer.effect(
       leave: ({ by }) =>
         Effect.flatMap(DateTime.now, (now) =>
           run('canopy.leave', store.lockAndLoad(ending(by)), (held) =>
-            leave(held, { by, plants: 'return', reason: 'left', now })
+            leave(held, {
+              by,
+              plants: 'return',
+              notices: 'drop',
+              reason: 'left',
+              now,
+            })
           )
         ),
       removeMember: ({ by, target }) =>
@@ -463,7 +487,7 @@ export const CanopyLive = Layer.effect(
         run('canopy.dissolve', store.lockAndLoad(ending(by)), (held) =>
           dissolve(held, { by })
         ),
-      leaveForDeletion: (userId) => (deletion) =>
+      leaveForDeletion: (userId, account) => (deletion) =>
         Effect.flatMap(DateTime.now, (now) =>
           transact(
             Effect.andThen(
@@ -481,6 +505,7 @@ export const CanopyLive = Layer.effect(
                   leave(held, {
                     by: userId,
                     plants: 'stay',
+                    notices: NOTICES_OF_THE_DELETED[account],
                     reason: 'accountDeleted',
                     now,
                   })

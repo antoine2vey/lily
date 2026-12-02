@@ -206,7 +206,7 @@ describe('leave', () => {
       store,
       'stranger',
       Effect.flatMap(Canopy, (canopy) =>
-        canopy.leaveForDeletion('stranger')(Effect.void)
+        canopy.leaveForDeletion('stranger', 'soft')(Effect.void)
       )
     )
 

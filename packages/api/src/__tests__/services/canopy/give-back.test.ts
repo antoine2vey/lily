@@ -293,7 +293,7 @@ describe('when a member deletes their account', () => {
       store,
       'lily',
       Effect.flatMap(Canopy, (canopy) =>
-        canopy.leaveForDeletion('lily')(Effect.void)
+        canopy.leaveForDeletion('lily', 'soft')(Effect.void)
       ),
       reminders()
     )

@@ -1270,6 +1270,7 @@ const living = (canopy: CanopyState, given: Partial<Held> = {}): Held => ({
 
 const goneFromHome = (userId: string) => [
   CanopyWrite.RemoveMember({ canopyId: homeId, userId }),
+  CanopyWrite.DropMemberNotices({ canopyId: homeId, userId }),
   CanopyWrite.WithdrawInvitationsSentByOrTo({
     canopyId: homeId,
     userId,
@@ -1341,7 +1342,15 @@ describe('leave', () => {
     held: Held,
     by: string,
     given: Partial<Parameters<typeof leave>[1]> = {}
-  ) => leave(held, { by, plants: 'return', reason: 'left', now, ...given })
+  ) =>
+    leave(held, {
+      by,
+      plants: 'return',
+      notices: 'drop',
+      reason: 'left',
+      now,
+      ...given,
+    })
 
   it.each([
     ['someone with no canopy', HELD_NOTHING],
@@ -1471,6 +1480,20 @@ describe('leave', () => {
         ],
       })
     )
+  })
+
+  it('drops no notice of a leaver whose notices are kept for the delete of their account', () => {
+    expect(
+      Result.map(
+        leaving(living(household), 'lily', {
+          plants: 'stay',
+          notices: 'keep',
+          reason: 'accountDeleted',
+        }),
+        ({ writes }) =>
+          Array.filter(writes, CanopyWrite.$is('DropMemberNotices'))
+      )
+    ).toEqual(Result.succeed([]))
   })
 
   it.each(['return', 'stay'] as const)(

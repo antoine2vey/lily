@@ -409,11 +409,12 @@ export const createInMemoryCanopy = (
           const removed = Array.filter(data.members, isMember(w))
           keep(data.members, (member) => !isMember(w)(member))
           yield* expectWritten(canopyMembers, w)(removed)
-          yield* notificationRepo.deleteUndeliveredNonCareForMemberOnCanopy(
-            w.userId,
-            w.canopyId
-          )
         }),
+      DropMemberNotices: (w) =>
+        notificationRepo.deleteUndeliveredNonCareForMemberOnCanopy(
+          w.userId,
+          w.canopyId
+        ),
       SetOwner: (w) =>
         Effect.suspend(() => {
           if (

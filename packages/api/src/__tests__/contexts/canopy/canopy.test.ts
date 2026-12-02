@@ -1573,7 +1573,7 @@ describe('Canopy', () => {
       await run(world, (canopy) =>
         Effect.all([
           canopy.removeMember({ by: 'alex', target: 'lily' }),
-          canopy.leaveForDeletion('noor')(Effect.void),
+          canopy.leaveForDeletion('noor', 'soft')(Effect.void),
           canopy.dissolve({ by: 'alex' }),
         ])
       )
@@ -1600,7 +1600,7 @@ describe('Canopy', () => {
       const deleting =
         <A, E>(userId: string, deletion: Effect.Effect<A, E>) =>
         (canopy: Service) =>
-          canopy.leaveForDeletion(userId)(deletion)
+          canopy.leaveForDeletion(userId, 'soft')(deletion)
 
       const onTimeline = (
         world: World,

@@ -20,7 +20,9 @@ export const releaseAccount = (userId: string) =>
     const deviceTokenRepo = yield* DeviceTokenRepository
     const notificationRepo = yield* NotificationRepository
 
-    return yield* canopy.leaveForDeletion(userId)(
+    const leaving = canopy.leaveForDeletion(userId, 'soft')
+
+    return yield* leaving(
       Effect.gen(function* () {
         const released = yield* userRepo.softDelete(userId)
         yield* refreshTokenRepo.revokeAllForUser(userId)
