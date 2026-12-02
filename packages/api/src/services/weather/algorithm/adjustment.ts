@@ -21,7 +21,6 @@ import type { WeatherContext } from '@lily/api/services/weather/helpers/get-weat
 import type { CareAdjustment, Orientation, WeatherData } from '@lily/shared'
 import {
   CareDays,
-  DEFAULT_ZONE,
   PRECIP_SKIP_MM,
   TEMP_FERT_HIGH_C,
   TEMP_FERT_LOW_C,
@@ -65,6 +64,7 @@ export interface PlantForScheduleDelta extends IndoorPlantContext {
   readonly id: string
   readonly wateringFrequencyDays: number
   readonly wateringRating: number
+  readonly careTimezone: ZoneName
   readonly lastWateredAt: Date
   readonly nextWateringAt: Date
   readonly nextFertilizationAt: Date | null
@@ -386,7 +386,8 @@ export function calculatePlantAdjustment(
  *   1. Average per-day multipliers across the entire forecast
  *   2. Compute ideal adjusted frequency from that average
  *   3. Derive the ideal due day: the care day of the last watering + adjustedDays
- *   4. Delta = care days from the current due day to the ideal one, in `zone`
+ *   4. Delta = care days from the current due day to the ideal one, in the
+ *      plant's care timezone
  *   5. Cap the delta to prevent extreme swings
  *
  * The result is a small integer (+2, -1, 0, etc.) that the scheduler adds
@@ -397,8 +398,7 @@ export function calculateScheduleDelta(
   plant: PlantForScheduleDelta,
   weatherCtx: WeatherContext,
   nowMs: number,
-  latitude: number | null = null,
-  zone: ZoneName = DEFAULT_ZONE
+  latitude: number | null = null
 ): ScheduleDelta {
   const { forecast, recentHistory } = weatherCtx
 
@@ -422,7 +422,7 @@ export function calculateScheduleDelta(
   )
 
   const careDayOf = (instant: Date | number) =>
-    CareDays.of(DateTime.makeUnsafe(instant), zone)
+    CareDays.of(DateTime.makeUnsafe(instant), plant.careTimezone)
   const lastWateredDay = careDayOf(plant.lastWateredAt)
   const dueDay = careDayOf(plant.nextWateringAt)
 

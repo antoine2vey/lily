@@ -32,15 +32,14 @@ const wateringDelta = (care: {
 }) =>
   calculateScheduleDelta(
     makeSchedulePlant({
+      careTimezone: PARIS,
       wateringFrequencyDays: care.frequency,
       isOutdoor: care.isOutdoor,
       lastWateredAt: new Date(care.wateredAt),
       nextWateringAt: startOf(care.dueDay),
     }),
     care.weather,
-    new Date(care.now).getTime(),
-    null,
-    PARIS
+    new Date(care.now).getTime()
   ).wateringDaysDelta
 
 const dueThreeDaysAfter = (wateredAt: string, dueDay: string) =>
