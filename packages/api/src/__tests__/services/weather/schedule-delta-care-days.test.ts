@@ -84,4 +84,17 @@ describe('calculateScheduleDelta counts care days in the zone of the plant', () 
       })
     ).toBe(-2)
   })
+
+  it('leaves an overdue due day where it is when the weather asks for water sooner', () => {
+    expect(
+      wateringDelta({
+        wateredAt: '2026-08-05T07:00:00Z',
+        dueDay: '2026-08-12',
+        now: '2026-08-15T12:00:00Z',
+        frequency: 7,
+        isOutdoor: true,
+        weather: buildWeatherCtx(hotWeekForecast, mockHeatWaveHistory),
+      })
+    ).toBe(0)
+  })
 })
