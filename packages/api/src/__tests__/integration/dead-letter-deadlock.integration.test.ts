@@ -49,6 +49,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import {
   Array,
   Effect,
+  Exit,
   Layer,
   ManagedRuntime,
   Option,
@@ -849,6 +850,145 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect({ ...outcome, left: await leftOf(userId) }).toEqual(
           PURGED_AROUND_THE_WRITE
         )
+      }
+    )
+
+    const SWEEPS = {
+      releaseUnclaimedOlderThan: {
+        heldBy: {},
+        leaves: 'pending',
+        sweep: (delivery, staleBefore) =>
+          delivery.releaseUnclaimedOlderThan(staleBefore),
+      },
+      failAbandonedDeliveries: {
+        heldBy: THIS_DEQUEUE,
+        leaves: 'failed',
+        sweep: (delivery, staleBefore) =>
+          delivery.failAbandonedDeliveries(
+            staleBefore,
+            'delivery not confirmed'
+          ),
+      },
+    } satisfies Record<
+      string,
+      {
+        heldBy: Partial<typeof THIS_DEQUEUE>
+        leaves: 'pending' | 'failed'
+        sweep: (
+          delivery: NotificationDelivery['Service'],
+          staleBefore: Date
+        ) => Effect.Effect<number, SqlError, Transaction>
+      }
+    >
+
+    /** Whether `running` ended before it locked the notification `id`. */
+    const endedBeforeHolding = async (
+      running: Promise<unknown>,
+      id: string
+    ) => {
+      const ended = new AbortController()
+      void running.finally(() => ended.abort())
+      for (const _ of Array.range(1, 200)) {
+        if (ended.signal.aborted) return true
+        const { rowCount } = await pool.query(
+          'SELECT 1 FROM notifications WHERE id = $1 FOR UPDATE SKIP LOCKED',
+          [id]
+        )
+        if (!rowCount) return false
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      return false
+    }
+
+    it.each(Object.entries(SWEEPS))(
+      'purges an account whose rows turn stale while %s waits for the account of another, and leaves those rows and a late row of a third account to the next sweep',
+      async (_name, { heldBy, leaves, sweep }) => {
+        const staleBefore = new Date(Date.now() - 5 * MINUTE)
+        const stale = {
+          queuedAt: new Date(Date.now() - 10 * MINUTE),
+          ...heldBy,
+        }
+        const swept = () =>
+          runtime
+            .runPromiseExit(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  sweep(delivery, staleBefore)
+                )
+              )
+            )
+            .then((exit) => (Exit.isSuccess(exit) ? exit.value : exit._tag))
+
+        const awaited = await aUserWithADevice()
+        const staleAtTheRead = await aQueuedPush(awaited, stale)
+        const purged = await aUserWithADevice()
+        // The purge deletes the last row, then the first. A sweep that locks
+        // them holds the first, then waits for the next.
+        await aQueuedPush(purged, { id: anIdStarting('f'), ...heldBy })
+        const first = await aQueuedPush(purged, {
+          id: anIdStarting('0'),
+          ...heldBy,
+        })
+        const next = await aQueuedPush(purged, {
+          id: anIdStarting('8'),
+          ...heldBy,
+        })
+        const late = await aQueuedPush(await aUserWithADevice(), heldBy)
+
+        const before = await deadlocks(pool)
+        const account = await pool.connect()
+        const row = await pool.connect()
+        try {
+          await account.query('BEGIN')
+          await account.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [
+            awaited,
+          ])
+
+          const sweeping = swept()
+          const sweepWaited = await sessionsWaitingForALock(pool, 1)
+          await pool.query(
+            'UPDATE notifications SET queued_at = $1 WHERE id <> $2',
+            [stale.queuedAt, staleAtTheRead]
+          )
+          await row.query('BEGIN')
+          await row.query(
+            'SELECT 1 FROM notifications WHERE id = $1 FOR UPDATE',
+            [next]
+          )
+          await account.query('COMMIT')
+          const sweepEnded = await endedBeforeHolding(sweeping, first)
+
+          const purging = purge(purged)()
+          const ended = new AbortController()
+          void purging.finally(() => ended.abort())
+          await sessionsWaitingForALock(pool, sweepEnded ? 1 : 2, ended.signal)
+          await row.query('COMMIT')
+
+          expect({
+            sweepWaited,
+            moved: await sweeping,
+            purge: await purging,
+            deadlocks: (await deadlocks(pool)) - before,
+            left: await leftOf(purged),
+            staleAtTheRead: await statusOf(staleAtTheRead),
+            late: await statusOf(late),
+          }).toEqual({
+            sweepWaited: 1,
+            moved: 1,
+            purge: 'Success',
+            deadlocks: 0,
+            left: { accounts: 0, deadLetters: 0 },
+            staleAtTheRead: leaves,
+            late: 'queued',
+          })
+          expect({ moved: await swept(), late: await statusOf(late) }).toEqual({
+            moved: 1,
+            late: leaves,
+          })
+        } finally {
+          await account.query('ROLLBACK').finally(() => account.release())
+          await row.query('ROLLBACK').finally(() => row.release())
+        }
       }
     )
 
