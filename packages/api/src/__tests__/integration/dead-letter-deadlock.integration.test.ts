@@ -18,6 +18,7 @@ import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
+import { transactQuietly } from '@lily/api/kernel/transact'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
 import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
@@ -27,7 +28,10 @@ import { DeadLetterRepositoryLive } from '@lily/api/repositories/dead-letter.rep
 import { DelegationRepositoryLive } from '@lily/api/repositories/delegation.repository'
 import { DeviceTokenRepositoryLive } from '@lily/api/repositories/device-token.repository'
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
-import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
+import {
+  NotificationDelivery,
+  NotificationDeliveryLive,
+} from '@lily/api/repositories/notification-delivery.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
 import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
@@ -172,17 +176,20 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return row.id
     }
 
-    const consumed = async (
+    const anIdStarting = (start: string) =>
+      `${start}${crypto.randomUUID().slice(start.length)}`
+
+    const consumedAll = async (
       messageId: string,
       userId: string,
-      id: string,
+      notificationIds: ReadonlyArray<string>,
       plantIds: ReadonlyArray<string> = []
     ) => {
       const { queue, acked } = createInMemoryRedisQueue([
         JSON.stringify({
           id: messageId,
           topic: 'daily_tip',
-          payload: { userId, notificationIds: [id], plantIds },
+          payload: { userId, notificationIds, plantIds },
           retryCount: 0,
           createdAt: new Date().toISOString(),
           scheduledAt: new Date().toISOString(),
@@ -194,8 +201,33 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return { ending, acked: acked.length }
     }
 
+    const consumed = (
+      messageId: string,
+      userId: string,
+      id: string,
+      plantIds: ReadonlyArray<string> = []
+    ) => consumedAll(messageId, userId, [id], plantIds)
+
     const consume = async (...message: Parameters<typeof consumed>) =>
       (await consumed(...message)).ending
+
+    /**
+     * Starts `first`, which stops on a lock the test holds, then `second`, and
+     * calls `release` once `second` waits or has ended.
+     */
+    const inTurn = async <First, Second>(
+      first: () => Promise<First>,
+      second: () => Promise<Second>,
+      release: () => Promise<unknown>
+    ) => {
+      const leading = first()
+      const paused = await sessionsWaitingForALock(pool, 1)
+      const ended = new AbortController()
+      const following = second().finally(() => ended.abort())
+      await sessionsWaitingForALock(pool, 2, ended.signal)
+      await release()
+      return { paused, first: await leading, second: await following }
+    }
 
     /**
      * Starts `first`, which stops at the row trigger `pauseAt`, then `second`,
@@ -218,23 +250,38 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           `CREATE TRIGGER ${pause} ${pauseAt} EXECUTE FUNCTION ${pause}()`
         )
 
-        const leading = first()
-        const paused = await sessionsWaitingForALock(pool, 1)
-        const ended = new AbortController()
-        const following = second().finally(() => ended.abort())
-        await sessionsWaitingForALock(pool, 2, ended.signal)
-        await gate.query('SELECT pg_advisory_unlock_all()')
-
-        const endings = { first: await leading, second: await following }
-        return {
-          paused,
-          ...endings,
-          deadlocks: (await deadlocks(pool)) - before,
-        }
+        const seen = await inTurn(first, second, () =>
+          gate.query('SELECT pg_advisory_unlock_all()')
+        )
+        return { ...seen, deadlocks: (await deadlocks(pool)) - before }
       } finally {
         await gate.query('SELECT pg_advisory_unlock_all()')
         gate.release()
         await pool.query(`DROP FUNCTION IF EXISTS ${pause}() CASCADE`)
+      }
+    }
+
+    /**
+     * Starts `first`, which stops when it asks for the notification `heldId`,
+     * then `second`, and lets the row go once `second` waits or has ended.
+     */
+    const racedBehindARow = async <First, Second>(
+      heldId: string,
+      first: () => Promise<First>,
+      second: () => Promise<Second>
+    ) => {
+      const before = await deadlocks(pool)
+      const holder = await pool.connect()
+      try {
+        await holder.query('BEGIN')
+        await holder.query(
+          'SELECT 1 FROM notifications WHERE id = $1 FOR UPDATE',
+          [heldId]
+        )
+        const seen = await inTurn(first, second, () => holder.query('COMMIT'))
+        return { ...seen, deadlocks: (await deadlocks(pool)) - before }
+      } finally {
+        await holder.query('ROLLBACK').finally(() => holder.release())
       }
     }
 
@@ -431,6 +478,65 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${id}')`,
         purge(userId),
         () => consume(messageId, userId, id, [plantId])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('purges the account while the worker claims the two rows of a message, of which the purge has deleted one', async () => {
+      const userId = await aUserWithADevice()
+      // The cascade of the purge deletes in the order the rows were written,
+      // and the claim locks in id order.
+      const deletedFirst = await aQueuedPush(userId, { id: anIdStarting('f') })
+      const claimedFirst = await aQueuedPush(userId, { id: anIdStarting('0') })
+
+      const outcome = await raced(
+        `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
+        purge(userId),
+        () =>
+          consumedAll(`claimed-${crypto.randomUUID()}`, userId, [
+            claimedFirst,
+            deletedFirst,
+          ])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: { ending: 'Success', acked: 1 },
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('purges the account while a claim holds the first row of a message and waits for the next', async () => {
+      const userId = await aUserWithADevice()
+      // The purge deletes the last row, then waits for the first. The claim
+      // holds the first, then waits for the last.
+      const last = await aQueuedPush(userId, { id: anIdStarting('f') })
+      const first = await aQueuedPush(userId, { id: anIdStarting('0') })
+      const next = await aQueuedPush(userId, { id: anIdStarting('8') })
+
+      const outcome = await racedBehindARow(
+        next,
+        () =>
+          endingOf(
+            transactQuietly(
+              Effect.flatMap(NotificationDelivery, (delivery) =>
+                delivery.claimForDelivery([first, next, last], {
+                  messageId: `claimed-${crypto.randomUUID()}`,
+                  claim: 'this-dequeue',
+                })
+              )
+            )
+          ),
+        purge(userId)
       )
 
       expect(outcome).toEqual({
