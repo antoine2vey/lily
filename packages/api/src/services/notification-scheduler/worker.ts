@@ -828,12 +828,16 @@ export const recoverStrandedDeliveries = Effect.gen(function* () {
   // requeued message at once, and a pre-fix message's row must already be
   // unclaimable by then.
   const now = DateTime.nowUnsafe()
-  const released = yield* notificationRepo.releaseUnclaimedOlderThan(
-    DateTime.toDateUtc(DateTime.subtractDuration(now, VISIBILITY_TIMEOUT))
+  const released = yield* transactQuietly(
+    notificationRepo.releaseUnclaimedOlderThan(
+      DateTime.toDateUtc(DateTime.subtractDuration(now, VISIBILITY_TIMEOUT))
+    )
   )
-  const failed = yield* notificationRepo.failAbandonedDeliveries(
-    DateTime.toDateUtc(DateTime.subtractDuration(now, DELIVERY_TIMEOUT)),
-    UNCONFIRMED
+  const failed = yield* transactQuietly(
+    notificationRepo.failAbandonedDeliveries(
+      DateTime.toDateUtc(DateTime.subtractDuration(now, DELIVERY_TIMEOUT)),
+      UNCONFIRMED
+    )
   )
 
   const requeued = yield* queue.requeueStale(VISIBILITY_TIMEOUT)

@@ -322,6 +322,7 @@ describe('Notification Scheduler', () => {
           Effect.provide(
             Layer.mergeAll(
               notificationMocks(notifications).notices,
+              MockSqlClientLive,
               createMockMessageQueue({
                 enqueueFailure: new QueueConnectionError({
                   message: 'redis down',

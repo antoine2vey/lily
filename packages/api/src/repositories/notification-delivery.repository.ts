@@ -67,7 +67,7 @@ export class NotificationDelivery extends Context.Service<
     ) => Effect.Effect<NotificationRow[], SqlError>
     readonly releaseUnclaimed: (
       ids: ReadonlyArray<string>
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
     readonly deferUntil: (
       rows: ReadonlyArray<DeferredNotification>,
       heldBy: Option.Option<string>
@@ -108,13 +108,17 @@ export class NotificationDelivery extends Context.Service<
       startedBefore: Date,
       error: string
     ) => Effect.Effect<ReadonlyArray<FailedAttempt>, SqlError>
+    /**
+     * A sweep of every account. Like `failAbandonedDeliveries`, it must be
+     * the first write of its transaction: see `sweeping`.
+     */
     readonly releaseUnclaimedOlderThan: (
       queuedBefore: Date
-    ) => Effect.Effect<number, SqlError>
+    ) => Effect.Effect<number, SqlError, Transaction>
     readonly failAbandonedDeliveries: (
       queuedBefore: Date,
       error: string
-    ) => Effect.Effect<number, SqlError>
+    ) => Effect.Effect<number, SqlError, Transaction>
     readonly retryLater: (
       ids: ReadonlyArray<string>,
       heldBy: string,
@@ -166,6 +170,46 @@ export const NotificationDeliveryLive = Layer.effect(
             )
           )
       )
+    /**
+     * Moves the queued rows `stale` selects, of any account, and counts
+     * them. It reads the accounts of those rows with no lock, holds them
+     * like `holdingAccounts`, then locks the rows of those accounts that are
+     * still stale. A row of another account that turns stale in between
+     * waits for the next sweep. The hold can wait for a purge, so the
+     * transaction must hold no notification row before it: the purge of
+     * another account may be waiting for that row.
+     *
+     * The accounts go to Postgres as one array. A list of parameters stops
+     * at 65,535, and the backlog of an outage can name more accounts.
+     */
+    const sweeping = Effect.fnUntraced(function* (
+      stale: SQL | undefined,
+      to: Extract<NotificationStatus, 'pending' | 'failed'>,
+      also: Partial<typeof notifications.$inferInsert>
+    ) {
+      const owners = yield* db
+        .selectDistinct({ id: notifications.userId })
+        .from(notifications)
+        .where(stale)
+      if (Array.isReadonlyArrayEmpty(owners)) return 0
+      const accounts = sql.param(Array.map(owners, (owner) => owner.id))
+      const among = (account: typeof users.id | typeof notifications.userId) =>
+        sql`${account} = ANY(${accounts}::uuid[])`
+      yield* pinAccounts(
+        db.select({ id: users.id }).from(users).where(among(users.id))
+      )
+      const locked = yield* lockedInIdOrder(
+        db,
+        and(stale, among(notifications.userId))
+      )
+      const rows = yield* transitionEach(db, 'Notification', {
+        from: ['queued'],
+        to,
+        also,
+        where: inArray(notifications.id, locked),
+      })
+      return Array.length(rows)
+    })
     return NotificationDelivery.of({
       findByIds: Effect.fn('NotificationDelivery.findByIds')(function* (
         ids: ReadonlyArray<string>
@@ -206,6 +250,7 @@ export const NotificationDeliveryLive = Layer.effect(
       releaseUnclaimed: Effect.fn('NotificationDelivery.releaseUnclaimed')(
         function* (ids: ReadonlyArray<string>) {
           if (ids.length === 0) return
+          yield* holdingAccounts(ids)
           yield* transitionEach(db, 'Notification', {
             from: ['queued'],
             to: 'pending',
@@ -342,29 +387,22 @@ export const NotificationDeliveryLive = Layer.effect(
 
       releaseUnclaimedOlderThan: Effect.fn(
         'NotificationDelivery.releaseUnclaimedOlderThan'
-      )(function* (queuedBefore: Date) {
-        const locked = yield* lockedInIdOrder(
-          db,
+      )((queuedBefore: Date) =>
+        sweeping(
           and(
             eq(notifications.status, 'queued'),
             isNull(notifications.deliveryMessageId),
             lt(notifications.queuedAt, queuedBefore)
-          )
+          ),
+          'pending',
+          { queuedAt: null }
         )
-        const rows = yield* transitionEach(db, 'Notification', {
-          from: ['queued'],
-          to: 'pending',
-          also: { queuedAt: null },
-          where: inArray(notifications.id, locked),
-        })
-        return Array.length(rows)
-      }),
+      ),
 
       failAbandonedDeliveries: Effect.fn(
         'NotificationDelivery.failAbandonedDeliveries'
-      )(function* (queuedBefore: Date, error: string) {
-        const locked = yield* lockedInIdOrder(
-          db,
+      )((queuedBefore: Date, error: string) =>
+        sweeping(
           and(
             eq(notifications.status, 'queued'),
             or(
@@ -374,16 +412,11 @@ export const NotificationDeliveryLive = Layer.effect(
                 lt(notifications.queuedAt, queuedBefore)
               )
             )
-          )
+          ),
+          'failed',
+          { lastError: error }
         )
-        const rows = yield* transitionEach(db, 'Notification', {
-          from: ['queued'],
-          to: 'failed',
-          also: { lastError: error },
-          where: inArray(notifications.id, locked),
-        })
-        return Array.length(rows)
-      }),
+      ),
 
       retryLater: Effect.fn('NotificationDelivery.retryLater')(function* (
         ids: ReadonlyArray<string>,

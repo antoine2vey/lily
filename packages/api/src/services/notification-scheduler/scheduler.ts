@@ -167,7 +167,9 @@ export const pollAndEnqueue = Effect.gen(function* () {
           notificationIds,
           error: String(error),
         }).pipe(
-          Effect.andThen(notificationRepo.releaseUnclaimed(notificationIds)),
+          Effect.andThen(
+            transactQuietly(notificationRepo.releaseUnclaimed(notificationIds))
+          ),
           Effect.catchTag('SqlError', (releaseError) =>
             Effect.logWarning(
               '[notification-scheduler] Group left queued for the recovery sweep',
@@ -230,7 +232,11 @@ export const pollAndEnqueue = Effect.gen(function* () {
             '[notification-scheduler] Enqueue failed, released group',
             { notificationIds, topic, error: String(error) }
           ).pipe(
-            Effect.andThen(notificationRepo.releaseUnclaimed(notificationIds)),
+            Effect.andThen(
+              transactQuietly(
+                notificationRepo.releaseUnclaimed(notificationIds)
+              )
+            ),
             Effect.as(false)
           )
 

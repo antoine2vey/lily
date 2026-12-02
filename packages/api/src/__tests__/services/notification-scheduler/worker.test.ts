@@ -3947,6 +3947,7 @@ describe('Notification Worker', () => {
         recoverStrandedDeliveries.pipe(
           Effect.provide(
             Layer.mergeAll(
+              MockSqlClientLive,
               createMockMessageQueue({
                 onRequeueStale: () => {
                   sweeps += 1
@@ -3986,6 +3987,7 @@ describe('Notification Worker', () => {
         recoverStrandedDeliveries.pipe(
           Effect.provide(
             Layer.mergeAll(
+              MockSqlClientLive,
               createMockMessageQueue({
                 onRequeueStale: () => {
                   statusWhenRequeued.push(legacy.status)
@@ -4026,6 +4028,7 @@ describe('Notification Worker', () => {
         recoverStrandedDeliveries.pipe(
           Effect.provide(
             Layer.mergeAll(
+              MockSqlClientLive,
               Layer.succeed(MessageQueue, redis.queue),
               notificationMocks([]).delivery
             )
