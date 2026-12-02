@@ -172,13 +172,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return row.id
     }
 
-    const consume = (
+    const consumed = async (
       messageId: string,
       userId: string,
       id: string,
       plantIds: ReadonlyArray<string> = []
     ) => {
-      const { queue } = createInMemoryRedisQueue([
+      const { queue, acked } = createInMemoryRedisQueue([
         JSON.stringify({
           id: messageId,
           topic: 'daily_tip',
@@ -188,10 +188,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           scheduledAt: new Date().toISOString(),
         }),
       ])
-      return endingOf(
+      const ending = await endingOf(
         consumeNext.pipe(Effect.provideService(MessageQueue, queue))
       )
+      return { ending, acked: acked.length }
     }
+
+    const consume = async (...message: Parameters<typeof consumed>) =>
+      (await consumed(...message)).ending
 
     /**
      * Starts `first`, which stops at the row trigger `pauseAt`, then `second`,
@@ -266,6 +270,24 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         sql`SELECT 1 FROM plants WHERE id = ${plantId}::uuid`
       )
       return rows.length
+    }
+
+    const recordedFor = async (messageId: string, id: string) => {
+      const [row] = await db
+        .select({ status: schema.notifications.status })
+        .from(schema.notifications)
+        .where(eq(schema.notifications.id, id))
+      const deadLetters = await db
+        .select({ plantId: schema.deadLetterMessages.plantId })
+        .from(schema.deadLetterMessages)
+        .where(eq(schema.deadLetterMessages.originalMessageId, messageId))
+      return { status: row?.status, deadLetters }
+    }
+
+    const aPlantRemovedBeforeItsMessageArrives = async (userId: string) => {
+      const plantId = await aPlantOf(userId)
+      await db.delete(schema.plants).where(eq(schema.plants.id, plantId))
+      return plantId
     }
 
     const leftOf = async (userId: string) => {
@@ -418,6 +440,64 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         deadlocks: 0,
       })
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('names a plant that is left in the dead letter of a push failed for the last time when the first plant of the message is removed', async () => {
+      const userId = await aUserWithADevice()
+      const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
+      const plantId = await aPlantOf(userId)
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        retryCount: 2,
+      })
+      const messageId = `exhausted-${id}`
+
+      expect(await consumed(messageId, userId, id, [removed, plantId])).toEqual(
+        { ending: 'Success', acked: 1 }
+      )
+      expect(await recordedFor(messageId, id)).toEqual({
+        status: 'failed',
+        deadLetters: [{ plantId }],
+      })
+    })
+
+    it('names a plant that is left in the dead letter of an unconfirmed earlier push when the first plant of the message is removed', async () => {
+      const userId = await aUserWithADevice()
+      const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
+      const plantId = await aPlantOf(userId)
+      const messageId = `redelivered-${crypto.randomUUID()}`
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        deliveryMessageId: messageId,
+        deliveryClaim: 'the-dequeue-before',
+        pushStartedAt: new Date(Date.now() - MINUTE),
+      })
+
+      expect(await consumed(messageId, userId, id, [removed, plantId])).toEqual(
+        { ending: 'Success', acked: 1 }
+      )
+      expect(await recordedFor(messageId, id)).toEqual({
+        status: 'failed',
+        deadLetters: [{ plantId }],
+      })
+    })
+
+    it('names no plant in the dead letter of a message whose every plant is removed', async () => {
+      const userId = await aUserWithADevice()
+      const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
+      const id = await aQueuedPush(userId, { retryCount: 2 })
+      const messageId = `exhausted-${id}`
+
+      expect(await consumed(messageId, userId, id, [removed])).toEqual({
+        ending: 'Success',
+        acked: 1,
+      })
+      expect(await recordedFor(messageId, id)).toEqual({
+        status: 'failed',
+        deadLetters: [{ plantId: null }],
+      })
     })
   }
 )
