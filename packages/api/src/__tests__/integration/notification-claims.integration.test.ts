@@ -5,6 +5,7 @@ import {
 } from '@lily/api/__tests__/integration/lock-waits'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { type CareReads, CareReadsLive } from '@lily/api/contexts/care'
+import { transactQuietly } from '@lily/api/kernel/transact'
 import {
   ActivityPushTokenRepository,
   ActivityPushTokenRepositoryLive,
@@ -43,7 +44,7 @@ import {
   BATCH_SIZE,
   pollAndEnqueue,
 } from '@lily/api/services/notification-scheduler/scheduler'
-import { DrizzleLive } from '@lily/db'
+import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import type { NotificationTopic } from '@lily/shared'
 import { ZoneName } from '@lily/shared'
@@ -59,6 +60,7 @@ import {
   References,
   String as Str,
 } from 'effect'
+import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -101,6 +103,11 @@ const dequeueOf = (messageId: string) => ({
   claim: claimOf(messageId),
 })
 
+const claimIn = (
+  repo: NotificationDelivery['Service'],
+  ...claimed: Parameters<NotificationDelivery['Service']['claimForDelivery']>
+) => transactQuietly(repo.claimForDelivery(...claimed))
+
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
   'Notification claims - Integration',
   () => {
@@ -117,7 +124,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       | CanopyRepository
       | CareScheduleRepository
       | CareReads
-      | DelegationRepository,
+      | DelegationRepository
+      | SqlClient.SqlClient,
       Config.ConfigError | SqlError
     >
 
@@ -128,11 +136,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         | NotificationRepository
         | NotificationDelivery
         | ActivityPushTokenRepository
+        | SqlClient.SqlClient
       >
     ) => Effect.runPromise(effect.pipe(Effect.provide(RepositoriesLive)))
 
     const withRepo = <A, E>(
-      f: (repo: NotificationDelivery['Service']) => Effect.Effect<A, E>
+      f: (
+        repo: NotificationDelivery['Service']
+      ) => Effect.Effect<A, E, SqlClient.SqlClient>
     ) => run(Effect.flatMap(NotificationDelivery, f))
 
     const insertRows = async (rows: ReadonlyArray<SeedRow>) => {
@@ -198,6 +209,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         DelegationRepositoryLive
       ).pipe(
         Layer.provide(DrizzleLive),
+        Layer.provideMerge(PgLive),
         Layer.provide(
           ConfigProvider.layer(
             ConfigProvider.fromUnknown({ DATABASE_URL: url })
@@ -320,8 +332,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const [a, b] = await withRepo((repo) =>
           Effect.all(
             [
-              repo.claimForDelivery(ids, dequeueOf('msg-a')),
-              repo.claimForDelivery(ids, dequeueOf('msg-b')),
+              claimIn(repo, ids, dequeueOf('msg-a')),
+              claimIn(repo, ids, dequeueOf('msg-b')),
             ],
             { concurrency: 'unbounded' }
           )
@@ -332,7 +344,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
         const winner = a.length > 0 ? 'msg-a' : 'msg-b'
         const again = await withRepo((repo) =>
-          repo.claimForDelivery(ids, dequeueOf(winner))
+          claimIn(repo, ids, dequeueOf(winner))
         )
         expect(new Set(again)).toEqual(new Set(ids))
       })
@@ -342,14 +354,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
         await withRepo((repo) =>
           Effect.andThen(
-            repo.claimForDelivery(ids, dequeueOf('msg-a')),
+            claimIn(repo, ids, dequeueOf('msg-a')),
             repo.markManyAsSent(
               ids.map((id) => ({ id, title: 'New follower', body: 'Ada' }))
             )
           )
         )
         const late = await withRepo((repo) =>
-          repo.claimForDelivery(ids, dequeueOf('msg-a'))
+          claimIn(repo, ids, dequeueOf('msg-a'))
         )
         await withRepo((repo) => repo.markManyAsFailed(ids, 'too late'))
 
@@ -365,8 +377,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const [taken, lost, started] = await withRepo((repo) =>
           Effect.all([
             Effect.andThen(
-              repo.claimForDelivery(ids, first),
-              repo.claimForDelivery(ids, redelivery)
+              claimIn(repo, ids, first),
+              claimIn(repo, ids, redelivery)
             ),
             repo.startPush(ids, first.claim),
             repo.startPush(ids, redelivery.claim),
@@ -384,14 +396,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const [started, again, redelivered] = await withRepo((repo) =>
           Effect.all([
             Effect.andThen(
-              repo.claimForDelivery(ids, {
+              claimIn(repo, ids, {
                 messageId: 'msg-a',
                 claim: 'first-dequeue',
               }),
               repo.startPush(ids, 'first-dequeue')
             ),
             repo.startPush(ids, 'first-dequeue'),
-            repo.claimForDelivery(ids, {
+            claimIn(repo, ids, {
               messageId: 'msg-a',
               claim: 'second-dequeue',
             }),
@@ -534,7 +546,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             withRepo((repo) => repo.releaseUnclaimedOlderThan(minutesAgo(10))),
           () =>
             withRepo((repo) =>
-              repo.claimForDelivery([earlier, later], dequeueOf('msg-late'))
+              claimIn(repo, [earlier, later], dequeueOf('msg-late'))
             )
         )
 

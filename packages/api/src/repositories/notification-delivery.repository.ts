@@ -1,3 +1,5 @@
+import { pinAccounts } from '@lily/api/kernel/locks'
+import type { Transaction } from '@lily/api/kernel/transact'
 import {
   transitionEach,
   transitionEachEither,
@@ -8,7 +10,7 @@ import {
   type NotificationRow,
 } from '@lily/api/repositories/helpers/notification-row'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
-import { notifications } from '@lily/db/schema'
+import { notifications, users } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
 import type { NotificationStatus } from '@lily/shared/notification'
 import {
@@ -76,11 +78,17 @@ export class NotificationDelivery extends Context.Service<
      * unless that one started its push. The dequeue that started a push
      * still holds its rows, so the discard of a message that died in its
      * push can fail them.
+     *
+     * It first reads the account of each row `FOR KEY SHARE`. A purge holds
+     * the account while its cascade deletes the rows in another order than
+     * the claim locks them, so the two would deadlock on a message of
+     * several rows. Under the hold the purge waits for the claim, or the
+     * claim waits for the purge and finds no row.
      */
     readonly claimForDelivery: (
       ids: ReadonlyArray<string>,
       attempt: DeliveryAttempt
-    ) => Effect.Effect<ReadonlyArray<string>, SqlError>
+    ) => Effect.Effect<ReadonlyArray<string>, SqlError, Transaction>
     /**
      * Records that the push of the rows this dequeue still holds begins, and
      * returns them. Only those may be pushed. No dequeue can claim a row
@@ -228,6 +236,20 @@ export const NotificationDeliveryLive = Layer.effect(
       claimForDelivery: Effect.fn('NotificationDelivery.claimForDelivery')(
         function* (ids: ReadonlyArray<string>, attempt: DeliveryAttempt) {
           if (ids.length === 0) return []
+          yield* pinAccounts(
+            db
+              .select({ id: users.id })
+              .from(users)
+              .where(
+                inArray(
+                  users.id,
+                  db
+                    .select({ userId: notifications.userId })
+                    .from(notifications)
+                    .where(inArray(notifications.id, [...ids]))
+                )
+              )
+          )
           const locked = yield* lockedInIdOrder(
             db,
             and(

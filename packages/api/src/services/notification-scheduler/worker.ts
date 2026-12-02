@@ -284,9 +284,11 @@ export const processMessage = Effect.fn('notification-worker.process')(
     const deviceTokenRepo = yield* DeviceTokenRepository
     const notificationRepo = yield* NotificationDelivery
 
-    const claimedIds = yield* notificationRepo.claimForDelivery(
-      notificationIds,
-      { messageId: message.id, claim }
+    const claimedIds = yield* transactQuietly(
+      notificationRepo.claimForDelivery(notificationIds, {
+        messageId: message.id,
+        claim,
+      })
     )
     if (Array.isReadonlyArrayEmpty(claimedIds)) {
       yield* Effect.log(
@@ -622,7 +624,7 @@ const discardPoisonMessage = (
     // One transaction, so a redelivery finds the dead letter and the failed
     // rows together or not at all. The first write runs in a savepoint: a
     // payload Postgres refuses must not abort the write of its raw text.
-    const written = yield* sql.withTransaction(
+    const written = yield* transactQuietly(
       Effect.gen(function* () {
         const claimedIds = yield* Option.match(ids.messageId, {
           onNone: () => Effect.succeed<ReadonlyArray<string>>([]),

@@ -3173,6 +3173,7 @@ describe('Notification Worker', () => {
       const plant = createTestPlant({ id: 'plant-1', userId: 'user-1' })
       const layer = Layer.mergeAll(
         MockAlerterLive,
+        MockSqlClientLive,
         createMockPushService({
           onSendLiveActivity: (m) => laMessages.push(m),
         }),
