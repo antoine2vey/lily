@@ -223,7 +223,8 @@ const readjustPlantSchedule = (
       },
       weatherCtx,
       nowMs,
-      latitude
+      latitude,
+      plant.careTimezone
     )
 
     yield* Effect.log(
