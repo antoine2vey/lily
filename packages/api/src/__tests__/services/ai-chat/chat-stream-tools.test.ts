@@ -6,6 +6,7 @@ import { createCarePlanRows } from '@lily/api/__tests__/mocks/care-plan.reposito
 import { createMockCareScheduleRepository } from '@lily/api/__tests__/mocks/care-schedule.repository'
 import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
+import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -33,14 +34,14 @@ const USER_ID = 'user-1'
 const PLANT_ID = 'plant-1'
 const CALL_ID = 'call-1'
 
-const conversation: PlantConversation = {
+const conversation = ownedConversation<PlantConversation>({
   id: 'conversation-1',
   userId: USER_ID,
   kind: 'plant',
   plantId: PLANT_ID,
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   lastMessageAt: new Date('2026-11-01T00:00:00.000Z'),
-}
+})
 
 const question: UIMessage = {
   id: 'message-1',

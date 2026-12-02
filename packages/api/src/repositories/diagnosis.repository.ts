@@ -1,3 +1,4 @@
+import type { OwnedConversationId } from '@lily/api/kernel/checked-ids'
 import { lockRowsNamed } from '@lily/api/kernel/locks'
 import {
   extractCount,
@@ -59,7 +60,7 @@ export interface IDiagnosisRepository {
    * committed, and the diagnosis is written without the photo.
    */
   readonly holdConversation: (
-    conversationId: string
+    conversationId: OwnedConversationId
   ) => Effect.Effect<boolean, SqlError>
   readonly create: (
     data: CreateDiagnosisData

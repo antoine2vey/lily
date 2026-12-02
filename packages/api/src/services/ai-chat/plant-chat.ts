@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai'
-import type { Conversation } from '@lily/api/repositories/chat.repository'
+import type { OwnedConversation } from '@lily/api/repositories/chat.repository'
 import {
   generalChatContext,
   plantChatContext,
@@ -68,7 +68,7 @@ export interface PlantChatImageOptions {
 }
 
 export const chatStream = (
-  conversation: Conversation,
+  conversation: OwnedConversation,
   messages: UIMessage[],
   imageOptions?: PlantChatImageOptions
 ) =>

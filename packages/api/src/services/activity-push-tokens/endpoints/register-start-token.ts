@@ -21,18 +21,18 @@ export const registerStartToken = (
   Effect.gen(function* () {
     const repo = yield* ActivityPushTokenRepository
     const { id: userId } = yield* CurrentUser
-    yield* requireOwnDeviceToken(request.deviceTokenId)
+    const deviceTokenId = yield* requireOwnDeviceToken(request.deviceTokenId)
 
     const upserted = yield* repo.upsertStartToken({
       userId,
-      deviceTokenId: request.deviceTokenId,
+      deviceTokenId,
       token: request.startToken,
     })
 
     // Drop orphan start-rows tied to dead device_tokens for this user — the
     // device_token's `is_active = false` predicate keeps multi-device users
     // safe.
-    yield* repo.endOrphanStartTokens(userId, request.deviceTokenId)
+    yield* repo.endOrphanStartTokens(userId, deviceTokenId)
 
     return upserted
   }).pipe(Effect.withSpan('ActivityPushTokensService.registerStartToken'))

@@ -1,3 +1,4 @@
+import type { OwnedDeviceTokenId } from '@lily/api/kernel/checked-ids'
 import { DeviceTokenRepository } from '@lily/api/repositories/device-token.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { DeviceTokenNotFoundError } from '@lily/shared'
@@ -10,7 +11,7 @@ import type { SqlError } from 'effect/sql/SqlError'
 export const requireOwnDeviceToken = (
   deviceTokenId: string
 ): Effect.Effect<
-  void,
+  OwnedDeviceTokenId,
   DeviceTokenNotFoundError | SqlError,
   DeviceTokenRepository | CurrentUser
 > =>
@@ -24,4 +25,5 @@ export const requireOwnDeviceToken = (
     ) {
       return yield* new DeviceTokenNotFoundError()
     }
+    return deviceTokenId as OwnedDeviceTokenId
   })

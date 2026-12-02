@@ -1,5 +1,6 @@
 import { CarePlans } from '@lily/api/contexts/care'
 import { EventBus, publishWithRetry } from '@lily/api/events'
+import type { OwnedConversationId } from '@lily/api/kernel/checked-ids'
 import {
   ChatRepository,
   type MessageToSave,
@@ -15,7 +16,7 @@ import { generateMessageId } from './generate-message-id'
 import type { StepData } from './plant-chat'
 
 export interface PersistChatCompletionParams {
-  readonly conversation: ChatConversation
+  readonly conversation: ChatConversation & { readonly id: OwnedConversationId }
   readonly userId: string
   readonly userMessage: MessageToSave
   readonly steps: readonly StepData[]
@@ -35,7 +36,7 @@ const extractUserText = (message: UIMessage): string =>
   )
 
 const maybeGenerateTitle = (
-  conversation: ChatConversation,
+  conversation: PersistChatCompletionParams['conversation'],
   userMessage: UIMessage,
   assistantReply: string
 ) =>

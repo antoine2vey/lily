@@ -1,4 +1,5 @@
 import { ConversationKindDefect } from '@lily/api/errors/defects'
+import type { OwnedConversationId } from '@lily/api/kernel/checked-ids'
 import {
   extractCount,
   getPaginationParams,
@@ -59,7 +60,7 @@ export interface MessageToSave {
 }
 
 export interface SaveChatParams {
-  conversationId: string
+  conversationId: OwnedConversationId
   userId: string
   messages: ReadonlyArray<MessageToSave>
 }
@@ -107,6 +108,11 @@ export interface GeneralConversation extends ConversationFields {
 }
 
 export type Conversation = PlantConversation | GeneralConversation
+
+/** A conversation the access check found owned by the current user. */
+export type OwnedConversation = Conversation & {
+  readonly id: OwnedConversationId
+}
 
 export const conversationFromRow = (
   row: ChatConversationRow
@@ -187,9 +193,11 @@ export interface IChatRepository {
     id: string
     userId: string
   }) => Effect.Effect<void, SqlError>
-  readonly touchLastMessageAt: (id: string) => Effect.Effect<void, SqlError>
+  readonly touchLastMessageAt: (
+    id: OwnedConversationId
+  ) => Effect.Effect<void, SqlError>
   readonly updateConversationTitle: (params: {
-    id: string
+    id: OwnedConversationId
     title: string
   }) => Effect.Effect<void, SqlError>
 

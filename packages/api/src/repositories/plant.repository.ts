@@ -7,6 +7,7 @@ import {
   type StoredSchedule,
   seePlantCare,
 } from '@lily/api/contexts/care'
+import type { FittingRoomId } from '@lily/api/kernel/checked-ids'
 import { lockRowsNamed } from '@lily/api/kernel/locks'
 import type { Transaction } from '@lily/api/kernel/transact'
 import { careTimezoneSql } from '@lily/api/repositories/helpers/care-timezone'
@@ -147,7 +148,6 @@ type EditablePlantColumn =
   | 'remindersEnabled'
   | 'potWidthCm'
   | 'potHeightCm'
-  | 'roomId'
 
 /**
  * The columns `update` may set, and no other. Every other column of a plant
@@ -158,7 +158,7 @@ export type UpdatePlantData = {
   readonly [Column in EditablePlantColumn]?:
     | (typeof plants.$inferInsert)[Column]
     | undefined
-}
+} & { readonly roomId?: FittingRoomId | null | undefined }
 
 export interface FindPhotosParams {
   plantId: string

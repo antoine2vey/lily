@@ -5,6 +5,7 @@ import { createCarePlanRows } from '@lily/api/__tests__/mocks/care-plan.reposito
 import { createMockCareScheduleRepository } from '@lily/api/__tests__/mocks/care-schedule.repository'
 import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
+import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -28,13 +29,13 @@ vi.mock('@ai-sdk/openai', async (importOriginal) => {
 const USER_ID = 'user-1'
 const SIGNED_URL = 'https://storage.example.com/signed/leaf.jpg'
 
-const conversation = {
+const conversation = ownedConversation({
   id: 'conversation-1',
   userId: USER_ID,
   kind: 'general' as const,
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   lastMessageAt: new Date('2026-11-01T00:00:00.000Z'),
-}
+})
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },

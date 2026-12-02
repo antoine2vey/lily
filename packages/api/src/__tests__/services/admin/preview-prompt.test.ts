@@ -13,6 +13,7 @@ import { createMockCareScheduleRepository } from '@lily/api/__tests__/mocks/care
 import { createMockChatRepository } from '@lily/api/__tests__/mocks/chat.repository'
 import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
+import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -48,14 +49,14 @@ const PLANT_ID = 'plant-1'
 const ZONE = ZoneName.make('Pacific/Auckland')
 const QUESTION = 'Should I keep going with the plan?'
 
-const conversation = {
+const conversation = ownedConversation({
   id: 'conversation-1',
   userId: USER_ID,
   kind: 'plant' as const,
   plantId: PLANT_ID,
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   lastMessageAt: new Date('2026-11-01T00:00:00.000Z'),
-}
+})
 
 const plant = createTestPlant({
   id: PLANT_ID,

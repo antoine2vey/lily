@@ -1,6 +1,7 @@
+import type { OwnedConversationId } from '@lily/api/kernel/checked-ids'
 import {
   ChatRepository,
-  type Conversation,
+  type OwnedConversation,
 } from '@lily/api/repositories/chat.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { ConversationNotFoundError } from '@lily/shared/ai-chat'
@@ -10,7 +11,7 @@ import type { SqlError } from 'effect/sql/SqlError'
 export const withConversationAuth = (
   conversationId: string
 ): Effect.Effect<
-  Conversation,
+  OwnedConversation,
   ConversationNotFoundError | SqlError,
   ChatRepository | CurrentUser
 > =>
@@ -21,7 +22,7 @@ export const withConversationAuth = (
     if (!conversation || conversation.userId !== userId) {
       return yield* new ConversationNotFoundError({ id: conversationId })
     }
-    return conversation
+    return { ...conversation, id: conversation.id as OwnedConversationId }
   }).pipe(
     Effect.withSpan('withConversationAuth', {
       attributes: { 'conversation.id': conversationId },

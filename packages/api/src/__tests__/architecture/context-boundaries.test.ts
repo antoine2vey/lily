@@ -295,8 +295,10 @@ describe('bounded contexts', () => {
     expect(cycles).toEqual([])
   })
 
-  it('receive permits, owner proofs and seen rows built only where their check runs', () => {
-    const CASTS = castsTo('PlantPermit|RecordPermit|PlanPermit|OwnerHeld|Seen')
+  it('receive permits, owner proofs, seen rows and checked ids built only where their check runs', () => {
+    const CASTS = castsTo(
+      'PlantPermit|RecordPermit|PlanPermit|OwnerHeld|Seen|OwnedDeviceTokenId|FittingRoomId|OwnedConversation|OwnedConversationId'
+    )
     const builders = new Set(
       files.flatMap((file) =>
         CASTS.flatMap((cast) =>
@@ -309,8 +311,11 @@ describe('bounded contexts', () => {
 
     expect(
       [...builders].sort(),
-      'Get a permit through withPlantAuth, withPlantPermit, withRecordPermit or withCarePlanAuth, an OwnerHeld through withOwnerLock and a Seen row through seenByCaller. Building one anywhere else skips the role check, the lock or the redaction.'
+      'Get a permit through withPlantAuth, withPlantPermit, withRecordPermit or withCarePlanAuth, an OwnerHeld through withOwnerLock, a Seen row through seenByCaller, an OwnedDeviceTokenId through requireOwnDeviceToken, a FittingRoomId through assertRoomFits and an OwnedConversation through withConversationAuth. Building one anywhere else skips the role check, the ownership check, the lock or the redaction.'
     ).toEqual([
+      'FittingRoomId in services/plants/helpers/assert-room-fits.ts',
+      'OwnedConversationId in services/ai-chat/helpers/assert-can-access-conversation.ts',
+      'OwnedDeviceTokenId in services/activity-push-tokens/helpers/require-own-device-token.ts',
       `OwnerHeld in ${OWNER_LOCK}`,
       'PlanPermit in services/care-plans/helpers/with-care-plan-auth.ts',
       'PlantPermit in services/plants/helpers/with-plant-access.ts',

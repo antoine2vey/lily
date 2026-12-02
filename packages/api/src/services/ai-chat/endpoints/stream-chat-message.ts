@@ -8,8 +8,8 @@ import type { CarePlanRepository } from '@lily/api/repositories/care-plan.reposi
 import type { CareScheduleRepository } from '@lily/api/repositories/care-schedule.repository'
 import {
   ChatRepository,
-  type Conversation,
   type MessageToSave,
+  type OwnedConversation,
 } from '@lily/api/repositories/chat.repository'
 import type { DelegationRepository } from '@lily/api/repositories/delegation.repository'
 import type { DiagnosisRepository } from '@lily/api/repositories/diagnosis.repository'
@@ -183,7 +183,7 @@ const isEmptyReply = (steps: readonly StepData[]) =>
   )
 
 export const streamChatMessage = (
-  conversation: Conversation,
+  conversation: OwnedConversation,
   request: StreamChatRequest
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
