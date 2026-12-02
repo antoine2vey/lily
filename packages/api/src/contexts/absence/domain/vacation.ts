@@ -5,6 +5,7 @@ import {
 } from '@lily/api/kernel/transact'
 import {
   CareDays,
+  PickedDays,
   VACATION_MAX_DURATION_DAYS,
   type VacationStatus,
   type ZoneName,
@@ -213,7 +214,7 @@ export const daysAway = (
   Math.max(
     0,
     CareDays.daysBetween(
-      CareDays.of(away.start, timezone),
+      PickedDays.of(away.start),
       CareDays.of(endedAt, timezone)
     )
   )
@@ -221,18 +222,23 @@ export const daysAway = (
 const sameInstant = (first: DateTime.Utc, second: DateTime.Utc) =>
   DateTime.toEpochMillis(first) === DateTime.toEpochMillis(second)
 
+interface Today {
+  readonly timezone: ZoneName
+  readonly now: DateTime.Utc
+}
+
+const hasBegun = (picked: DateTime.Utc, { timezone, now }: Today) =>
+  PickedDays.hasBegun(picked, timezone, now)
+
 const REFUSED_FOR_ITS_RANGE: ReadonlyArray<
-  readonly [BadRange, (requested: Away, now: DateTime.Utc) => boolean]
+  readonly [BadRange, (requested: Away, today: Today) => boolean]
 > = [
   [
     'EndNotAfterStart',
     (requested) =>
       DateTime.isGreaterThanOrEqualTo(requested.start, requested.end),
   ],
-  [
-    'EndInPast',
-    (requested, now) => DateTime.isLessThanOrEqualTo(requested.end, now),
-  ],
+  ['EndInPast', (requested, today) => hasBegun(requested.end, today)],
   [
     'TooLong',
     (requested) =>
@@ -244,11 +250,11 @@ const REFUSED_FOR_ITS_RANGE: ReadonlyArray<
 
 const inRange = (
   requested: Away,
-  now: DateTime.Utc
+  today: Today
 ): Result.Result<Away, RefusalOf<'BadRange'>> =>
   pipe(
     Array.findFirst(REFUSED_FOR_ITS_RANGE, ([, refused]) =>
-      refused(requested, now)
+      refused(requested, today)
     ),
     Option.match({
       onNone: () => Result.succeed(requested),
@@ -315,18 +321,20 @@ const ended = (
     ]
   )
 
-const hasStarted = (away: Away, now: DateTime.Utc) =>
-  DateTime.isLessThanOrEqualTo(away.start, now)
+const todayOf = (held: Held, now: DateTime.Utc): Today => ({
+  timezone: held.timezone,
+  now,
+})
 
 const ENDED_AT = {
-  Now: (_, now) => now,
-  StoredEnd: (away) => away.end,
-} satisfies Record<EndsAt, (away: Away, now: DateTime.Utc) => DateTime.Utc>
+  Now: (_, { now }) => now,
+  StoredEnd: (away, { timezone }) => PickedDays.startOf(away.end, timezone),
+} satisfies Record<EndsAt, (away: Away, today: Today) => DateTime.Utc>
 
 const IS_OVER = {
   Always: () => true,
-  OnceEndPassed: (away, now) => DateTime.isLessThanOrEqualTo(away.end, now),
-} satisfies Record<EndsWhen, (away: Away, now: DateTime.Utc) => boolean>
+  OnceEndPassed: (away, today) => hasBegun(away.end, today),
+} satisfies Record<EndsWhen, (away: Away, today: Today) => boolean>
 
 const whileAway = (
   held: Held,
@@ -358,7 +366,7 @@ const answered = (
     Match.tagsExhaustive({
       Take: () =>
         Result.succeed(
-          hasStarted(requested, now)
+          hasBegun(requested.start, todayOf(held, now))
             ? started(held, requested)
             : kept(held, Vacation.Scheduled(requested))
         ),
@@ -382,23 +390,25 @@ const advanced = (
   rule: NeverRefused,
   held: Held,
   now: DateTime.Utc
-): Decision<After> =>
-  Match.value(rule).pipe(
+): Decision<After> => {
+  const today = todayOf(held, now)
+  return Match.value(rule).pipe(
     Match.tagsExhaustive({
       Stay: () => unchanged(held),
       Clear: () => kept(held, Vacation.None()),
       StartOnceDue: () =>
         whileAway(held, (away) =>
-          hasStarted(away, now) ? started(held, away) : unchanged(held)
+          hasBegun(away.start, today) ? started(held, away) : unchanged(held)
         ),
       End: ({ at, when, ...writing }) =>
         whileAway(held, (away) =>
-          IS_OVER[when](away, now)
-            ? ended(held, away, ENDED_AT[at](away, now), writing)
+          IS_OVER[when](away, today)
+            ? ended(held, away, ENDED_AT[at](away, today), writing)
             : unchanged(held)
         ),
     })
   )
+}
 
 const followed = (
   rule: OnWhatIsHeld,
@@ -410,7 +420,7 @@ const followed = (
     : Result.succeed(advanced(rule, held, now))
 
 export const request = (held: Held, asked: Away, now: DateTime.Utc) =>
-  Result.flatMap(inRange(asked, now), (requested) =>
+  Result.flatMap(inRange(asked, todayOf(held, now)), (requested) =>
     answered(RULES.Set[held.vacation._tag], held, requested, now)
   )
 

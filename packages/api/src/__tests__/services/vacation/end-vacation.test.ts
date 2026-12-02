@@ -21,8 +21,10 @@ import type { Notification } from '@lily/shared/notification'
 import { Array, DateTime, Effect, Option, pipe, References } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const VACATION_START = new Date('2026-08-09T22:30:00.000Z')
-const EFFECTIVE_END = new Date('2026-08-17T06:00:00.000Z')
+const VACATION_START = new Date('2026-08-10T00:00:00.000Z')
+const VACATION_END = new Date('2026-08-17T00:00:00.000Z')
+const PARIS_MIDNIGHT_OF_THE_END = new Date('2026-08-16T22:00:00.000Z')
+const NOW = new Date('2026-08-17T06:00:00.000Z')
 
 const endDueVacations = Effect.flatMap(
   Absence,
@@ -38,7 +40,7 @@ const buildScenario = (
     careReminders: true,
     vacationStatus: 'active',
     vacationStart: VACATION_START,
-    vacationEnd: EFFECTIVE_END,
+    vacationEnd: VACATION_END,
   })
   const caretaker = createTestUser({ id: 'caretaker-1', careReminders: true })
 
@@ -118,7 +120,7 @@ const run = <A>(effect: Effect.Effect<A, unknown, never>): Promise<A> =>
 describe('ending a vacation that is over', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.setSystemTime(EFFECTIVE_END)
+    vi.setSystemTime(NOW)
   })
 
   afterEach(() => {
@@ -138,7 +140,7 @@ describe('ending a vacation that is over', () => {
             plantId,
             careType,
             move: DueMove.AfterAbsence({
-              endedAt: DateTime.makeUnsafe(EFFECTIVE_END),
+              endedAt: DateTime.makeUnsafe(PARIS_MIDNIGHT_OF_THE_END),
               days: 7,
             }),
           }))
@@ -195,7 +197,7 @@ describe('ending a vacation that is over', () => {
   })
 
   it('should ask for no move when the vacation was extended after the tick listed it', async () => {
-    const extendedEnd = new Date('2026-08-24T06:00:00.000Z')
+    const extendedEnd = new Date('2026-08-24T00:00:00.000Z')
     const { users, care, layer, events } = buildScenario((store) => ({
       ...store,
       dueVacations: (edge, now) =>
@@ -230,7 +232,7 @@ describe('ending a vacation that is over', () => {
         _tag: 'VacationEnded',
         userId: owner.id,
         start: VACATION_START,
-        endedAt: EFFECTIVE_END,
+        endedAt: PARIS_MIDNIGHT_OF_THE_END,
       },
     ])
   })
@@ -242,7 +244,7 @@ describe('ending a vacation that is over', () => {
       careReminders: true,
       vacationStatus: 'active',
       vacationStart: VACATION_START,
-      vacationEnd: EFFECTIVE_END,
+      vacationEnd: VACATION_END,
     })
     const housemate = createTestUser({ id: 'housemate-1', careReminders: true })
     const members = [
@@ -306,7 +308,7 @@ describe('ending a vacation that is over', () => {
       careReminders: true,
       vacationStatus: 'active',
       vacationStart: VACATION_START,
-      vacationEnd: EFFECTIVE_END,
+      vacationEnd: VACATION_END,
     })
     const members = [createTestMembership({ userId: owner.id, role: 'owner' })]
     const dueToday = createTestPlant({

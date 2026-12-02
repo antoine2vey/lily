@@ -40,7 +40,12 @@ const sam: Recipient = {
   id: 'sam',
   active: true,
   careReminders: true,
-  vacation: { vacationStatus: 'none', vacationStart: null, vacationEnd: null },
+  vacation: {
+    timezone: null,
+    vacationStatus: 'none',
+    vacationStart: null,
+    vacationEnd: null,
+  },
   sendTimes: new Map(),
 }
 
@@ -135,6 +140,7 @@ describe('planOverdueDigest', () => {
       'on-vacation',
       {
         vacation: {
+          timezone: null,
           vacationStatus: 'active',
           vacationStart: new Date('2026-11-10T00:00:00Z'),
           vacationEnd: new Date('2026-11-20T00:00:00Z'),

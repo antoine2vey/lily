@@ -22,7 +22,8 @@ import { describe, expect, it } from 'vitest'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const daysFromNow = (days: number): Date => new Date(Date.now() + days * DAY_MS)
+const daysFromNow = (days: number): Date =>
+  new Date((Math.floor(Date.now() / DAY_MS) + days) * DAY_MS)
 
 const findUser = (users: User[], id: string) =>
   pipe(

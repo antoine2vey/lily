@@ -37,6 +37,7 @@ import {
   DelegationNotFoundError,
   DelegationOverlapError,
   UserNotFoundError,
+  ZoneName,
 } from '@lily/shared'
 import { PlantNotAuthorizedError } from '@lily/shared/errors/plant'
 import { Array, DateTime, Option, Result, Struct } from 'effect'
@@ -46,8 +47,18 @@ const start = DateTime.makeUnsafe('2026-11-10T00:00:00Z')
 const end = DateTime.makeUnsafe('2026-11-20T00:00:00Z')
 const afterTheEnd = DateTime.makeUnsafe('2026-12-01T00:00:00Z')
 
-const alex: Party = { id: 'alex', name: Option.some('Alex'), language: 'en' }
-const lily: Party = { id: 'lily', name: Option.some('Lily'), language: 'fr' }
+const alex: Party = {
+  id: 'alex',
+  name: Option.some('Alex'),
+  language: 'en',
+  timezone: ZoneName.make('America/Los_Angeles'),
+}
+const lily: Party = {
+  id: 'lily',
+  name: Option.some('Lily'),
+  language: 'fr',
+  timezone: ZoneName.make('Pacific/Kiritimati'),
+}
 
 const terms: Terms = {
   id: 'delegation-1',
@@ -239,6 +250,8 @@ describe('what a command does to a delegation', () => {
 })
 
 describe('what the scheduler waits for', () => {
+  const ownerMidnightOfStart = DateTime.makeUnsafe('2026-11-10T08:00:00Z')
+  const ownerMidnightOfEnd = DateTime.makeUnsafe('2026-11-20T08:00:00Z')
   const justBefore = (instant: DateTime.Utc) =>
     DateTime.subtract(instant, { milliseconds: 1 })
   const advance = (state: Delegation, now: DateTime.Utc) =>
@@ -248,13 +261,13 @@ describe('what the scheduler waits for', () => {
     )
 
   it('leaves a request nobody answered until its start', () => {
-    expect(advance(Delegation.Pending(terms), justBefore(start))).toEqual(
-      Result.succeed(Option.none())
-    )
+    expect(
+      advance(Delegation.Pending(terms), justBefore(ownerMidnightOfStart))
+    ).toEqual(Result.succeed(Option.none()))
   })
 
   it('cancels a request nobody answered at its start', () => {
-    expect(advance(Delegation.Pending(terms), start)).toEqual(
+    expect(advance(Delegation.Pending(terms), ownerMidnightOfStart)).toEqual(
       Result.succeed(Option.some('Canceled'))
     )
   })
@@ -263,7 +276,7 @@ describe('what the scheduler waits for', () => {
     const lapsed = transition(
       Delegation.Pending(terms),
       DelegationCommand.Advance(),
-      start
+      ownerMidnightOfStart
     )
 
     expect(Result.map(lapsed, (decided) => decided.notices)).toEqual(
@@ -283,25 +296,25 @@ describe('what the scheduler waits for', () => {
   })
 
   it('leaves an accepted delegation until its start', () => {
-    expect(advance(Delegation.Accepted(terms), justBefore(start))).toEqual(
-      Result.succeed(Option.none())
-    )
+    expect(
+      advance(Delegation.Accepted(terms), justBefore(ownerMidnightOfStart))
+    ).toEqual(Result.succeed(Option.none()))
   })
 
   it('starts an accepted delegation at its start', () => {
-    expect(advance(Delegation.Accepted(terms), start)).toEqual(
+    expect(advance(Delegation.Accepted(terms), ownerMidnightOfStart)).toEqual(
       Result.succeed(Option.some('Active'))
     )
   })
 
   it('leaves a running delegation until its end', () => {
-    expect(advance(Delegation.Active(terms), justBefore(end))).toEqual(
-      Result.succeed(Option.none())
-    )
+    expect(
+      advance(Delegation.Active(terms), justBefore(ownerMidnightOfEnd))
+    ).toEqual(Result.succeed(Option.none()))
   })
 
   it('completes a running delegation at its end', () => {
-    expect(advance(Delegation.Active(terms), end)).toEqual(
+    expect(advance(Delegation.Active(terms), ownerMidnightOfEnd)).toEqual(
       Result.succeed(Option.some('Completed'))
     )
   })

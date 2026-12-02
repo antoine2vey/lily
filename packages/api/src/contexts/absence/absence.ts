@@ -132,15 +132,15 @@ export class Absence extends Context.Service<
       command: OnDelegation
     ) => Effect.Effect<void, DelegationError>
     /**
-     * One scheduler tick: starts every accepted delegation whose start has
-     * passed, then completes every running one whose end has passed, each in
-     * a transaction of its own. A delegation that fails or dies is counted
-     * and left for the next tick. Fails only when the due list cannot be
-     * read.
+     * One scheduler tick: starts every accepted delegation whose start day
+     * has begun for its owner, then completes every running one whose end day
+     * has, each in a transaction of its own. A delegation that fails or dies
+     * is counted and left for the next tick. Fails only when the due list
+     * cannot be read.
      */
     readonly advanceDelegations: Effect.Effect<Tally, SqlError>
     /**
-     * A start that has already passed begins the vacation at once. A running
+     * A start day that has begun for the user begins the vacation at once. A running
      * vacation keeps its start and only moves its end. Answers the vacation
      * the account holds afterwards.
      */
@@ -157,11 +157,11 @@ export class Absence extends Context.Service<
       readonly userId: string
     }) => Effect.Effect<void, CancelVacationError>
     /**
-     * One scheduler tick: starts every scheduled vacation whose start has
-     * passed, then ends every running one whose end has passed, at its
-     * stored end, each in a transaction of its own. A user whose vacation
-     * fails or dies is counted and left for the next tick. Fails only when
-     * the due list cannot be read.
+     * One scheduler tick: starts every scheduled vacation whose start day
+     * has begun for its user, then ends every running one whose end day has,
+     * at the user's midnight of that day, each in a transaction of its own. A
+     * user whose vacation fails or dies is counted and left for the next
+     * tick. Fails only when the due list cannot be read.
      */
     readonly advanceVacations: Effect.Effect<Tally, SqlError>
     /**

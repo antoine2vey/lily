@@ -41,9 +41,12 @@ import {
   exceptReminders,
   NotificationRepository,
 } from '@lily/api/repositories/notification.repository'
+import { resolveTimezone } from '@lily/api/services/helpers/resolve-timezone'
 import { careDelegations, users } from '@lily/db/schema'
 import {
   CARE_TYPES,
+  DEFAULT_ZONE,
+  PickedDays,
   VACATION_MUTED_TOPICS,
   type VacationFields,
 } from '@lily/shared'
@@ -138,6 +141,7 @@ export const createInMemoryAbsence = (
         id: account.id,
         name: Option.fromNullishOr(account.name),
         language: account.language ?? 'en',
+        timezone: resolveTimezone(account.timezone ?? null),
       })
     )
 
@@ -146,6 +150,7 @@ export const createInMemoryAbsence = (
       id: userId,
       name: Option.none(),
       language: 'en' as const,
+      timezone: DEFAULT_ZONE,
     }))
 
   const isLiving = (plantId: string) =>
@@ -376,8 +381,13 @@ export const createInMemoryAbsence = (
                 Array.filter(
                   (row) =>
                     Array.contains(DUE_AT[edge].statuses, row.status) &&
-                    (edge === 'start' ? row.startDate : row.endDate) <=
-                      DateTime.toDateUtc(now)
+                    PickedDays.hasBegun(
+                      DateTime.fromDateUnsafe(
+                        edge === 'start' ? row.startDate : row.endDate
+                      ),
+                      partyOrStranger(row.ownerId).timezone,
+                      now
+                    )
                 ),
                 Array.sort(byId),
                 Array.map((row) => row.id)
@@ -416,7 +426,11 @@ export const createInMemoryAbsence = (
                   return (
                     fields.vacationStatus === VACATION_DUE_AT[edge].status &&
                     passed !== null &&
-                    passed <= DateTime.toDateUtc(now) &&
+                    PickedDays.hasBegun(
+                      DateTime.fromDateUnsafe(passed),
+                      resolveTimezone(account.timezone ?? null),
+                      now
+                    ) &&
                     isReachable(account.id)
                   )
                 }),

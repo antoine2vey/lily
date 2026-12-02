@@ -49,6 +49,7 @@ const recipient = (
     active: true,
     careReminders: true,
     vacation: {
+      timezone: null,
       vacationStatus: 'none',
       vacationStart: null,
       vacationEnd: null,
@@ -377,6 +378,7 @@ describe('planPlant, a row already standing for the occasion', () => {
 
 describe('planPlant, entitlement', () => {
   const onVacation = {
+    timezone: null,
     vacationStatus: 'active',
     vacationStart: new Date('2026-11-10T00:00:00Z'),
     vacationEnd: new Date('2026-11-20T00:00:00Z'),
@@ -494,9 +496,10 @@ describe('planPlant, entitlement', () => {
   it('reminds again once a scheduled vacation is over', () => {
     const back = recipient('alex', {
       vacation: {
+        timezone: null,
         vacationStatus: 'scheduled',
         vacationStart: new Date('2026-11-01T00:00:00Z'),
-        vacationEnd: new Date('2026-11-12T08:00:00Z'),
+        vacationEnd: new Date('2026-11-12T00:00:00Z'),
       },
     })
     expect(planPlant(plant(), people(back), NOW)).toEqual([put(back, TODAY)])

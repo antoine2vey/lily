@@ -831,8 +831,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       }, 20_000)
 
       it('moves a vacation care row to the vacation end and sends a social row at once', async () => {
-        const vacationEnd = new Date(Date.now() + 2 * 24 * 60 * 60_000)
+        const dayMs = 24 * 60 * 60_000
+        const vacationEnd = new Date(
+          (Math.floor(Date.now() / dayMs) + 2) * dayMs
+        )
         const vacationUserId = await insertUser('vacation_user', {
+          timezone: ZoneName.make('UTC'),
           vacationStatus: 'active',
           vacationStart: minutesAgo(24 * 60),
           vacationEnd,

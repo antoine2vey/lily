@@ -253,11 +253,11 @@ describe('decide', () => {
   })
 
   it('defers care and engagement rows to the vacation end and sends social rows', async () => {
-    const vacationEnd = new Date(NOW.getTime() + 48 * HOUR)
+    const vacationEnd = new Date('2026-11-06T00:00:00Z')
     const away = Option.some(
       user({
         vacationStatus: 'active',
-        vacationStart: new Date(NOW.getTime() - 24 * HOUR),
+        vacationStart: new Date('2026-11-03T00:00:00Z'),
         vacationEnd,
       })
     )
@@ -269,15 +269,40 @@ describe('decide', () => {
     expect(
       await run(row({ type: 'new_follower', plantId: undefined }), away)
     ).toEqual(Decision.Send())
-    const booked = (vacationStart: Date) =>
+    const booked = (vacationStart: string) =>
       Option.some(
-        user({ vacationStatus: 'scheduled', vacationStart, vacationEnd })
+        user({
+          vacationStatus: 'scheduled',
+          vacationStart: new Date(vacationStart),
+          vacationEnd,
+        })
       )
-    expect(await run(row(), booked(NOW))).toEqual(deferred)
-    expect(await run(row(), booked(new Date(NOW.getTime() + HOUR)))).toEqual(
+    expect(await run(row(), booked('2026-11-04T00:00:00Z'))).toEqual(deferred)
+    expect(await run(row(), booked('2026-11-05T00:00:00Z'))).toEqual(
       Decision.Send()
     )
   })
+
+  it.each([
+    ['America/Los_Angeles', '2026-11-06T08:00:00Z'],
+    ['Pacific/Kiritimati', '2026-11-05T10:00:00Z'],
+  ])(
+    'defers a row of a user in %s to their midnight of the return day',
+    async (zone, midnight) => {
+      const away = Option.some(
+        user({
+          timezone: ZoneName.make(zone),
+          vacationStatus: 'active',
+          vacationStart: new Date('2026-11-03T00:00:00Z'),
+          vacationEnd: new Date('2026-11-06T00:00:00Z'),
+        })
+      )
+
+      expect(await run(row(), away)).toEqual(
+        Decision.Defer({ reason: 'vacation', until: new Date(midnight) })
+      )
+    }
+  )
 
   it('defers every category to the end of DND', async () => {
     const deferred = Decision.Defer({ reason: 'dnd', until: DND_END })

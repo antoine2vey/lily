@@ -34,6 +34,9 @@ const { Pool } = pg
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+const pickedDay = (daysFromToday: number) =>
+  new Date((Math.floor(Date.now() / DAY_MS) + daysFromToday) * DAY_MS)
+
 const injectedFailure = new SqlError({
   reason: new UnknownError({
     cause: new Error('injected'),
@@ -145,8 +148,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     it('rolls the start and its fact back when the pending-row delete fails, and the next tick completes it', async () => {
       const user = await insertUser({
         vacationStatus: 'scheduled',
-        vacationStart: new Date(Date.now() - DAY_MS),
-        vacationEnd: new Date(Date.now() + 6 * DAY_MS),
+        vacationStart: pickedDay(-1),
+        vacationEnd: pickedDay(6),
       })
 
       expect(await tick(FailingLive)).toEqual({
@@ -168,8 +171,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     it('rolls the end, the schedule shift, its event and the fact back when the sweep fails, and the next tick completes them', async () => {
       const user = await insertUser({
         vacationStatus: 'active',
-        vacationStart: new Date(Date.now() - 7 * DAY_MS),
-        vacationEnd: new Date(Date.now() - DAY_MS),
+        vacationStart: pickedDay(-7),
+        vacationEnd: pickedDay(-1),
       })
       const [plant] = await db
         .insert(schema.plants)

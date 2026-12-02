@@ -38,7 +38,8 @@ import { Array, DateTime, Option, Result, Struct } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const now = DateTime.makeUnsafe('2026-08-17T06:00:00Z')
-const daysFromNow = (days: number) => DateTime.add(now, { days })
+const today = DateTime.makeUnsafe('2026-08-17T00:00:00Z')
+const daysFromNow = (days: number) => DateTime.add(today, { days })
 
 const ahead: Away = { start: daysFromNow(2), end: daysFromNow(9) }
 const startedAlready: Away = { start: daysFromNow(-3), end: daysFromNow(4) }
@@ -576,57 +577,57 @@ describe('daysAway', () => {
 
   it.each([
     [
-      'whole days in the timezone of the user',
-      '2026-08-09T22:30:00Z',
-      '2026-08-17T06:00:00Z',
-      'Europe/Paris',
-      7,
-    ],
-    [
-      'up to the day it ended in the timezone of the user',
-      '2026-08-10T12:00:00Z',
+      'from the picked start day to the day it ended in the timezone of the user',
+      '2026-08-10T00:00:00Z',
       '2026-08-16T22:30:00Z',
       'Europe/Paris',
       7,
     ],
     [
-      'whole days in UTC for the same instants',
-      '2026-08-09T22:30:00Z',
-      '2026-08-17T06:00:00Z',
-      'UTC',
-      8,
+      'from the picked start day west of UTC, not from the day before',
+      '2026-08-10T00:00:00Z',
+      '2026-08-17T07:00:00Z',
+      'America/Los_Angeles',
+      7,
+    ],
+    [
+      'up to a midnight of the user that falls on the UTC day before',
+      '2026-08-10T00:00:00Z',
+      '2026-08-16T10:00:00Z',
+      'Pacific/Kiritimati',
+      7,
     ],
     [
       'across the hour gained when summer time ends',
-      '2026-10-21T10:00:00Z',
+      '2026-10-21T00:00:00Z',
       '2026-10-27T10:00:00Z',
       'Europe/Paris',
       6,
     ],
     [
       'across the hour lost when summer time starts',
-      '2026-03-25T10:00:00Z',
+      '2026-03-25T00:00:00Z',
       '2026-04-01T10:00:00Z',
       'Europe/Paris',
       7,
     ],
     [
       'the 23-hour day of 2026-03-29 as one day',
-      '2026-03-28T12:00:00Z',
+      '2026-03-28T00:00:00Z',
       '2026-03-30T12:00:00Z',
       'Europe/Paris',
       2,
     ],
     [
       'the 25-hour day of 2026-10-25 as one day',
-      '2026-10-24T12:00:00Z',
+      '2026-10-24T00:00:00Z',
       '2026-10-26T12:00:00Z',
       'Europe/Paris',
       2,
     ],
     [
       'nothing for a start and an end on one day',
-      '2026-08-17T01:00:00Z',
+      '2026-08-17T00:00:00Z',
       '2026-08-17T23:00:00Z',
       'UTC',
       0,

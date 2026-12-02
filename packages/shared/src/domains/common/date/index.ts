@@ -1,5 +1,6 @@
 export * from './compare'
 export * from './format'
 export * from './parse'
+export * from './picked-day'
 export * from './timezone'
 export * from './zone-name'
