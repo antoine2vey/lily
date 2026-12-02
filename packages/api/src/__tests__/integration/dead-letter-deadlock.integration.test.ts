@@ -561,6 +561,73 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
     })
 
+    const startPush = (ids: ReadonlyArray<string>) => () =>
+      endingOf(
+        transactQuietly(
+          Effect.flatMap(NotificationDelivery, (delivery) =>
+            delivery.startPush(ids, THIS_DEQUEUE.deliveryClaim)
+          )
+        )
+      )
+
+    it('purges the account while the start of a push holds the first row of a message and waits for the next', async () => {
+      const userId = await aUserWithADevice()
+      // The purge deletes the last row, then waits for the first. The start
+      // of the push holds the first, then waits for the last.
+      const last = await aQueuedPush(userId, {
+        id: anIdStarting('f'),
+        ...THIS_DEQUEUE,
+      })
+      const first = await aQueuedPush(userId, {
+        id: anIdStarting('0'),
+        ...THIS_DEQUEUE,
+      })
+      const next = await aQueuedPush(userId, {
+        id: anIdStarting('8'),
+        ...THIS_DEQUEUE,
+      })
+
+      const outcome = await racedBehindARow(
+        next,
+        startPush([first, next, last]),
+        purge(userId)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('purges the account while a push starts on the two rows of a message, of which the purge has deleted one', async () => {
+      const userId = await aUserWithADevice()
+      const deletedFirst = await aQueuedPush(userId, {
+        id: anIdStarting('f'),
+        ...THIS_DEQUEUE,
+      })
+      const startedFirst = await aQueuedPush(userId, {
+        id: anIdStarting('0'),
+        ...THIS_DEQUEUE,
+      })
+
+      const outcome = await raced(
+        `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
+        purge(userId),
+        startPush([startedFirst, deletedFirst])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
     it('names a plant that is left in the dead letter of a push failed for the last time when the first plant of the message is removed', async () => {
       const userId = await aUserWithADevice()
       const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
