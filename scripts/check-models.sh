@@ -152,7 +152,7 @@ start() {
 	started=$((started + 1))
 	# Quint downloads a missing evaluator on its first run, and two downloads
 	# at once would write the same files. So that run finishes alone.
-	[ -d "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-$QUINT_EVALUATOR_VERSION" ] || print_next
+	[ -x "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-$QUINT_EVALUATOR_VERSION/quint_evaluator" ] || print_next
 	print_finished
 }
 
