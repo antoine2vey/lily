@@ -55,7 +55,7 @@ import {
   Schema,
 } from 'effect'
 import pg from 'pg'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const { Pool } = pg
 
@@ -309,6 +309,39 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ])
       expect(await storedRow(stale.id)).toBeUndefined()
       expect(await storedRow(fresh.id)).toMatchObject({ status: 'sent' })
+    })
+
+    it('drops in the worker a notice that was queued before its usage month closed', async () => {
+      const user = await seedUser('usage-month-worker')
+      const { enqueued, pushes, run } = pipeline()
+      const [notice] = await db
+        .insert(schema.notifications)
+        .values({
+          type: 'approaching_limit',
+          scheduledAt: new Date('2026-10-31T23:58:00.000Z'),
+          userId: user.id,
+          params: { usageCount: 3, usageMax: 3, feature: 'plantIdentifies' },
+          createdAt: new Date('2026-10-31T22:30:00.000Z'),
+        })
+        .returning({ id: schema.notifications.id })
+      if (!notice) throw new Error('notification insert returned nothing')
+
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-10-31T23:59:00.000Z'))
+        await run(pollAndEnqueue)
+        expect(await storedRow(notice.id)).toMatchObject({ status: 'queued' })
+
+        vi.setSystemTime(new Date('2026-11-01T00:00:01.000Z'))
+        for (const message of enqueued) {
+          await run(processMessage(message, 'claim-1'))
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+
+      expect(pushes).toEqual([])
+      expect(await storedRow(notice.id)).toBeUndefined()
     })
 
     describe('when a row cannot be rendered', () => {
