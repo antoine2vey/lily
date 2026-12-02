@@ -1,35 +1,6 @@
 import { CurrentUser } from '@lily/api/services/auth/middleware'
-import { Session, type SessionContext } from '@lily/api/services/auth/session'
 import type { UserProfile } from '@lily/shared/auth'
 import { Layer, Option, pipe } from 'effect'
-
-export const createMockSession = (
-  options: Partial<SessionContext> = {}
-): Layer.Layer<Session> => {
-  const userId = pipe(
-    Option.fromNullishOr(options.userId),
-    Option.getOrElse(() => 'test-user-id')
-  )
-  const mockSession: SessionContext = {
-    userId,
-    user: pipe(
-      Option.fromNullishOr(options.user),
-      Option.getOrElse(() => ({
-        id: userId,
-        email: 'test@example.com',
-        name: 'Test User',
-        firstName: null,
-        lastName: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        role: 'user' as const,
-        status: 'active' as const,
-      }))
-    ),
-  }
-
-  return Layer.succeed(Session, mockSession)
-}
 
 export const createMockCurrentUser = (
   options: Partial<UserProfile> = {}
