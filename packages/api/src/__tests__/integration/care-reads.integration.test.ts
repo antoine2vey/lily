@@ -538,11 +538,38 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           expect(context.systemPrompt).toContain('Next watering: Tomorrow')
         })
 
+        it('counts the days for a caretaker from the day of the plant, not of the caretaker', async () => {
+          await addPlantDue('stored', '2026-11-12', 'Europe/Paris')
+          await db
+            .update(schema.users)
+            .set({ timezone: ZoneName.make('America/Los_Angeles') })
+            .where(eq(schema.users.id, memberId))
+
+          const context = await Effect.runPromise(
+            Effect.gen(function* () {
+              const repo = yield* PlantRepository
+              const plant = yield* repo.findById(plantIds.stored ?? '')
+              if (!plant) return yield* Effect.die('plant not found')
+              return yield* plantChatContext(
+                { plant, view: KnowledgeView.Personal({ viewerId: memberId }) },
+                { withImage: false }
+              )
+            }).pipe(Effect.provide(ReadersLive))
+          )
+
+          expect(context.systemPrompt).toContain('Next watering: Today')
+        })
+
         it('lists delegated tasks in the order of their stored due days', async () => {
           await moveOwnerTo('Pacific/Kiritimati')
           await addPlantDue('due later', '2026-11-14', 'Pacific/Kiritimati')
           await moveOwnerTo('Pacific/Pago_Pago')
           await addPlantDue('due sooner', '2026-11-13', 'Pacific/Pago_Pago')
+          const [unscheduled] = await db
+            .insert(schema.plants)
+            .values({ ...ratings, name: 'never watered', userId: parisUserId })
+            .returning()
+          if (!unscheduled) throw new Error('plant insert failed')
           const [delegation] = await db
             .insert(schema.careDelegations)
             .values({
@@ -555,6 +582,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             .returning()
           if (!delegation) throw new Error('delegation insert failed')
           await db.insert(schema.delegationPlants).values([
+            { delegationId: delegation.id, plantId: unscheduled.id },
             {
               delegationId: delegation.id,
               plantId: plantIds['due later'] ?? '',
@@ -574,6 +602,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           expect(Array.map(tasks, (task) => task.plantName)).toEqual([
             'due sooner',
             'due later',
+            'never watered',
           ])
         })
       })
