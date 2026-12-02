@@ -395,6 +395,7 @@ describe('status writes', () => {
             !KERNEL.includes(file) && /\btransitionDecided\b/.test(code)
         )
         .map(({ file }) => file)
+        .sort()
     ).toEqual([
       'api/src/contexts/absence/store.ts',
       'api/src/contexts/care/store/write.ts',
