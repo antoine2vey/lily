@@ -44,7 +44,16 @@ import { Rating, ZoneName } from '@lily/shared'
 import { NotificationsListResponse } from '@lily/shared/notification'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { Array, Effect, Exit, Layer, Logger, References, Schema } from 'effect'
+import {
+  Array,
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  References,
+  Schema,
+} from 'effect'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -262,6 +271,44 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           }),
         ])
       )
+    })
+
+    it('drops an approaching_limit row of a closed usage month and pushes one of the current month', async () => {
+      const user = await seedUser('usage-month')
+      const { enqueued, pushes, run } = pipeline()
+      const endOfLastUtcMonth = DateTime.toDateUtc(
+        DateTime.subtractDuration(
+          DateTime.startOf(DateTime.nowUnsafe(), 'month'),
+          '1 millis'
+        )
+      )
+      const recordedAt = async (createdAt: Date) => {
+        const [row] = await db
+          .insert(schema.notifications)
+          .values({
+            type: 'approaching_limit',
+            scheduledAt: new Date(Date.now() - 60_000),
+            userId: user.id,
+            params: { usageCount: 3, usageMax: 3, feature: 'plantIdentifies' },
+            createdAt,
+          })
+          .returning({ id: schema.notifications.id })
+        if (!row) throw new Error('notification insert returned nothing')
+        return row
+      }
+      const stale = await recordedAt(endOfLastUtcMonth)
+      const fresh = await recordedAt(new Date())
+
+      await run(pollAndEnqueue)
+      for (const message of enqueued) {
+        await run(processMessage(message, 'claim-1'))
+      }
+
+      expect(Array.map(pushes, ({ body }) => body)).toEqual([
+        "You've used 3/3 plant identifications this month. Go Premium for unlimited access!",
+      ])
+      expect(await storedRow(stale.id)).toBeUndefined()
+      expect(await storedRow(fresh.id)).toMatchObject({ status: 'sent' })
     })
 
     describe('when a row cannot be rendered', () => {

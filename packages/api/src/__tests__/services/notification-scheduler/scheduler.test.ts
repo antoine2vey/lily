@@ -2177,6 +2177,68 @@ describe('Notification Scheduler', () => {
       expect(enqueuedMessages[0]?.topic).toBe('delegation_activated')
     })
   })
+  describe('approaching_limit across the usage month', () => {
+    const DELIVERY = new Date('2026-11-01T18:06:00.000Z')
+    const parisUser = createTestUser({
+      id: 'user-1',
+      tips: true,
+      doNotDisturb: false,
+      timezone: ZoneName.make('Europe/Paris'),
+    })
+
+    const deliveredOf = async (createdAt: Date) => {
+      const notice = {
+        ...createTestNotification({
+          id: 'limit-1',
+          type: 'approaching_limit',
+          status: 'pending',
+          title: undefined,
+          body: undefined,
+          plantId: undefined,
+          userId: 'user-1',
+          createdAt,
+          scheduledAt: DELIVERY,
+        }),
+        params: { usageCount: 3, usageMax: 3, feature: 'plantIdentifies' },
+      }
+      const notifications = [notice]
+      const pushed: Delivered['push'][] = []
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(DELIVERY)
+      try {
+        await runPollAndEnqueue(notifications, [parisUser], (_, message) =>
+          pushed.push(message.push)
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+      return { pushed, stored: Arr.map(notifications, (row) => row.id) }
+    }
+
+    it('drops a notice recorded in a usage month that has closed', async () => {
+      const lastEveningOfOctoberInParis = new Date('2026-10-31T22:30:00.000Z')
+
+      expect(await deliveredOf(lastEveningOfOctoberInParis)).toEqual({
+        pushed: [],
+        stored: [],
+      })
+    })
+
+    it('sends a notice recorded in the usage month it is delivered in', async () => {
+      const firstMorningOfNovemberInParis = new Date('2026-11-01T08:00:00.000Z')
+
+      expect(await deliveredOf(firstMorningOfNovemberInParis)).toEqual({
+        pushed: [
+          {
+            title: "📈 You're close to your limit",
+            body: "You've used 3/3 plant identifications this month. Go Premium for unlimited access!",
+          },
+        ],
+        stored: ['limit-1'],
+      })
+    })
+  })
+
   describe('dead plants', () => {
     it('skips reminders for a dead plant and deletes the rows', async () => {
       const enqueuedMessages: {
