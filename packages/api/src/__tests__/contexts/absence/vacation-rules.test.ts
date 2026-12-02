@@ -582,6 +582,20 @@ describe('daysAway', () => {
       7,
     ],
     [
+      'the 23-hour day of 2026-03-29 as one day',
+      '2026-03-28T12:00:00Z',
+      '2026-03-30T12:00:00Z',
+      'Europe/Paris',
+      2,
+    ],
+    [
+      'the 25-hour day of 2026-10-25 as one day',
+      '2026-10-24T12:00:00Z',
+      '2026-10-26T12:00:00Z',
+      'Europe/Paris',
+      2,
+    ],
+    [
       'nothing for a start and an end on one day',
       '2026-08-17T01:00:00Z',
       '2026-08-17T23:00:00Z',
