@@ -22,6 +22,10 @@ module.exports = {
   // RNGH 3 detectors call into the native module on mount; this mocks it.
   setupFiles: ['react-native-gesture-handler/jestSetup'],
   setupFilesAfterEnv: ['./src/__tests__/setup.ts'],
+  // Reruns the care-day screens in two far zones. It hangs off the config and
+  // not the `test` script, because the app fingerprint hashes the scripts of
+  // package.json and a new fingerprint cuts installed builds off from OTAs.
+  globalTeardown: './jest.far-zones.js',
   testMatch: ['**/__tests__/**/*.test.ts', '**/__tests__/**/*.test.tsx'],
   transformIgnorePatterns: [
     'node_modules/(?!\\.bun|((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg|effect|@effect|nativewind|react-native-css-interop|msgpackr|@ronradtke/react-native-markdown-display|markdown-it|intl-messageformat|@formatjs/.*|ai|@ai-sdk/.*|@workflow/.*)',
