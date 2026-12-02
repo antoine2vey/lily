@@ -666,6 +666,32 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       }
     )
 
+    it('keeps both expiry clocks of an active start token the app registers again', async () => {
+      const startedAt = new Date(Date.now() - 5 * 86_400_000)
+      const lastConfirmedAt = new Date(Date.now() - 3 * 86_400_000)
+      await db.insert(schema.activityPushTokens).values({
+        userId,
+        deviceTokenId: devices[0],
+        kind: 'start',
+        token: 'start-0',
+        startedAt,
+        lastConfirmedAt,
+      })
+
+      await asDevice(
+        registerStartToken({ deviceTokenId: devices[0], startToken: 'start-0' })
+      )
+
+      const rows = await db
+        .select({
+          startedAt: schema.activityPushTokens.startedAt,
+          lastConfirmedAt: schema.activityPushTokens.lastConfirmedAt,
+        })
+        .from(schema.activityPushTokens)
+        .where(eq(schema.activityPushTokens.token, 'start-0'))
+      expect(rows).toEqual([{ startedAt, lastConfirmedAt }])
+    })
+
     it('leaves an expired card expired when its end arrives after the sweep', async () => {
       await db.insert(schema.activityPushTokens).values({
         userId,
