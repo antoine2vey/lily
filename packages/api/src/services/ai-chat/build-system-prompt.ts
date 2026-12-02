@@ -1,4 +1,5 @@
 import {
+  type CareDay,
   CareDays,
   formatDaysUntilHuman,
   formatIsoDate,
@@ -133,7 +134,7 @@ export interface SystemPromptPlantData {
     readonly careType: string
     readonly frequencyDays: number
     readonly lastCareAt: Date | null
-    readonly nextCareAt: Date
+    readonly dueDay: CareDay
   }>
 }
 
@@ -165,8 +166,7 @@ const formatScheduleBlock = (
   lastLabel: string,
   nextLabel: string,
   schedule: ScheduleEntry | undefined,
-  timezone: ZoneName,
-  now: DateTime.Utc
+  today: CareDay
 ): string => {
   const opt = Option.fromNullishOr(schedule)
   return `${label} Schedule:
@@ -187,11 +187,10 @@ const formatScheduleBlock = (
         ${nextLabel}: ${formatDaysUntilHuman(
           pipe(
             opt,
-            Option.map((s) => s.nextCareAt),
+            Option.map((s) => s.dueDay),
             Option.getOrNull
           ),
-          now,
-          timezone
+          today
         )}`
 }
 
@@ -205,6 +204,7 @@ export const buildPlantSystemPrompt = (
   )
 
   const byType = schedulesByType(plant.schedules)
+  const today = CareDays.today(timezone, now)
 
   return `
       You are a helpful plant care expert assistant. You help users care for their plants by answering questions about watering, fertilizing, lighting, humidity, pruning, repotting, pest control, disease prevention, and general plant health.
@@ -230,13 +230,13 @@ export const buildPlantSystemPrompt = (
         Watering needs: ${plant.wateringRating}/100
         Pet toxicity: ${plant.petToxicityRating}/100 (${isPetSafe(plant.petToxicityRating) ? 'safe for pets' : 'may be toxic to pets'})
 
-      ${formatScheduleBlock('Watering', 'Last watered', 'Next watering', byType.watering, timezone, now)}
+      ${formatScheduleBlock('Watering', 'Last watered', 'Next watering', byType.watering, today)}
 
-      ${formatScheduleBlock('Fertilization', 'Last fertilized', 'Next fertilization', byType.fertilization, timezone, now)}
+      ${formatScheduleBlock('Fertilization', 'Last fertilized', 'Next fertilization', byType.fertilization, today)}
 
-      ${formatScheduleBlock('Misting', 'Last misted', 'Next misting', byType.misting, timezone, now)}
+      ${formatScheduleBlock('Misting', 'Last misted', 'Next misting', byType.misting, today)}
 
-      ${formatScheduleBlock('Repotting', 'Last repotted', 'Next repotting', byType.repotting, timezone, now)}
+      ${formatScheduleBlock('Repotting', 'Last repotted', 'Next repotting', byType.repotting, today)}
 
       Recent Care History:
       ${pipe(

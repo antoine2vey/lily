@@ -69,7 +69,9 @@ export const findCareTasks = (
           Option.getOrNull
         ),
         type: care.careType,
-        dueDate: care.dueAt,
+        dueDate: DateTime.toDateUtc(
+          CareDays.startOf(care.dueDay, care.careTimezone)
+        ),
         dueDayOffset: CareDays.daysBetween(care.today, care.dueDay),
         localDueDate: care.dueDay,
         completed: false,

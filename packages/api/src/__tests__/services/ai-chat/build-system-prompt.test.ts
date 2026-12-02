@@ -1,5 +1,5 @@
 import { buildPlantSystemPrompt } from '@lily/api/services/ai-chat/build-system-prompt'
-import { ZoneName } from '@lily/shared'
+import { CareDay, ZoneName } from '@lily/shared'
 import { DateTime } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -57,27 +57,26 @@ describe('buildPlantSystemPrompt care requirements', () => {
 })
 
 describe('buildPlantSystemPrompt schedules', () => {
-  // The care store keeps `nextCareAt` at the local midnight of the due day.
   it.each([
     {
       zone: 'Europe/Paris',
       now: '2026-06-10T08:00:00Z',
-      nextCareAt: '2026-06-10T22:00:00Z',
+      dueDay: '2026-06-11',
       expected: 'Next watering: Tomorrow',
     },
     {
       zone: 'Europe/Paris',
       now: '2026-06-10T22:30:00Z',
-      nextCareAt: '2026-06-10T22:00:00Z',
+      dueDay: '2026-06-11',
       expected: 'Next watering: Today',
     },
     {
       zone: 'America/New_York',
       now: '2026-06-11T02:00:00Z',
-      nextCareAt: '2026-06-11T04:00:00Z',
+      dueDay: '2026-06-11',
       expected: 'Next watering: Tomorrow',
     },
-  ])('counts the next care in $zone days at $now', (row) => {
+  ])('counts the days to $dueDay from the $zone day at $now', (row) => {
     const prompt = buildPlantSystemPrompt({
       plant: {
         name: 'Calathea',
@@ -93,7 +92,7 @@ describe('buildPlantSystemPrompt schedules', () => {
             careType: 'watering',
             frequencyDays: 7,
             lastCareAt: null,
-            nextCareAt: new Date(row.nextCareAt),
+            dueDay: CareDay.make(row.dueDay),
           },
         ],
       },

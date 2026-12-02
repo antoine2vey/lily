@@ -78,14 +78,12 @@ export interface DueCare {
   readonly today: CareDay
   readonly careTimezone: ZoneName
   readonly status: CareStatus
-  readonly dueAt: Date
 }
 
 export interface ScheduledCare {
   readonly plant: DuePlant
   readonly careType: CareType
   readonly frequencyDays: number
-  readonly dueAt: Date
   readonly dueDay: CareDay
   readonly careTimezone: ZoneName
 }
@@ -200,7 +198,6 @@ export const CareReadsLive = Layer.effect(
           .select({
             careType: plantCareSchedules.careType,
             frequencyDays: plantCareSchedules.frequencyDays,
-            dueAt: plantCareSchedules.nextCareAt,
             dueDay: plantCareSchedules.dueDay,
             plant: {
               id: plants.id,
@@ -247,7 +244,6 @@ export const CareReadsLive = Layer.effect(
           return {
             careType: row.careType,
             frequencyDays: row.frequencyDays,
-            dueAt: row.dueAt,
             dueDay: CareDay.make(row.dueDay),
             careTimezone,
             plant: {
