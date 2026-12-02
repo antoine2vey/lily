@@ -14,6 +14,7 @@ import {
   type CareType,
   isOnVacation,
   type PlantOwner,
+  startOfMonthOf,
   TOPIC_CATEGORY,
 } from '@lily/shared'
 import { Array, Data, DateTime, Effect, Option, pipe } from 'effect'
@@ -154,14 +155,10 @@ const plantRule = (
     )
   )
 
-const usageMonth = (instant: Date) =>
-  DateTime.startOf(DateTime.makeUnsafe(instant), 'month')
-
-// Usage is counted per UTC month, and the notice quotes the count of the
-// month it was recorded in.
+// The notice quotes the count of the usage month it was recorded in.
 const usageMonthRule = (row: GateRow, now: Date): Option.Option<DropReason> =>
   row.type === 'approaching_limit' &&
-  !DateTime.Equivalence(usageMonth(row.createdAt), usageMonth(now))
+  startOfMonthOf(row.createdAt).getTime() !== startOfMonthOf(now).getTime()
     ? Option.some('usage-month-closed')
     : Option.none()
 
