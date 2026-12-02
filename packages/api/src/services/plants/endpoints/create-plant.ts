@@ -63,7 +63,7 @@ export const createPlant = (
 
     return yield* withOwnerLock(owner)((held) =>
       Effect.gen(function* () {
-        yield* assertRoomFits(request.roomId, owner)
+        const roomId = yield* assertRoomFits(request.roomId, owner)
         yield* limitChecker.checkPlantLimit(owner)
         const { plantId } = yield* life.plant({
           held,
@@ -93,7 +93,7 @@ export const createPlant = (
             ),
             potWidthCm: Option.fromNullishOr(request.potWidthCm),
             potHeightCm: Option.fromNullishOr(request.potHeightCm),
-            roomId: Option.fromNullishOr(request.roomId),
+            roomId: Option.fromNullishOr(roomId),
             remindersEnabled: pipe(
               Option.fromNullishOr(request.remindersEnabled),
               Option.getOrElse(() => true)

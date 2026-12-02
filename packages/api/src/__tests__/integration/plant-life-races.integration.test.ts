@@ -13,6 +13,7 @@ import { chatPermit } from '@lily/api/__tests__/mocks/care'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockGCSService } from '@lily/api/__tests__/mocks/gcs.service'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
+import { ownedConversationId } from '@lily/api/__tests__/mocks/permits'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -248,7 +249,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
                 key: mintStoredRef(
                   `users/${alex}/chat/${conversationId}/leaf.jpg`
                 ),
-                conversationId,
+                conversationId: ownedConversationId(conversationId),
               },
             }).execute?.(
               {

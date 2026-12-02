@@ -24,7 +24,7 @@ export const registerActivityToken = (
   Effect.gen(function* () {
     const repo = yield* ActivityPushTokenRepository
     const { id: userId } = yield* CurrentUser
-    yield* requireOwnDeviceToken(request.deviceTokenId)
+    const deviceTokenId = yield* requireOwnDeviceToken(request.deviceTokenId)
 
     const endsAt = DateTime.toDateUtc(
       DateTime.addDuration(DateTime.nowUnsafe(), ACTIVITY_TTL)
@@ -32,7 +32,7 @@ export const registerActivityToken = (
 
     const created = yield* repo.createActivity({
       userId,
-      deviceTokenId: request.deviceTokenId,
+      deviceTokenId,
       activityId: request.activityId,
       token: request.updateToken,
       endsAt,
@@ -42,7 +42,7 @@ export const registerActivityToken = (
     // actually delivered. Stamp it so the eviction sweep spares it.
     yield* repo.markStartTokenConfirmed(
       userId,
-      request.deviceTokenId,
+      deviceTokenId,
       Option.fromNullishOr(request.startId)
     )
 

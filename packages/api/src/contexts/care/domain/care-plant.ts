@@ -1,4 +1,5 @@
 import type { Plan } from '@lily/api/contexts/care/domain/plan'
+import type { FittingRoomId } from '@lily/api/kernel/checked-ids'
 import type {
   CareDay,
   CareType,
@@ -63,7 +64,7 @@ export interface PlantDraft {
   readonly wateringRating: Rating
   readonly potWidthCm: Option.Option<number>
   readonly potHeightCm: Option.Option<number>
-  readonly roomId: Option.Option<string>
+  readonly roomId: Option.Option<FittingRoomId>
   readonly remindersEnabled: boolean
 }
 

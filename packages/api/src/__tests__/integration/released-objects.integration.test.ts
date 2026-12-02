@@ -15,6 +15,7 @@ import {
 } from '@lily/api/__tests__/mocks/gcs.service'
 import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
+import { ownedConversationId } from '@lily/api/__tests__/mocks/permits'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -281,7 +282,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             userId: alex,
             permit: chatPermit(plantId, alex),
             plantName: 'Fern',
-            image: { key: mintStoredRef(key), conversationId },
+            image: {
+              key: mintStoredRef(key),
+              conversationId: ownedConversationId(conversationId),
+            },
           }).execute?.(
             {
               diseaseName: 'Root rot',

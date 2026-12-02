@@ -1,4 +1,4 @@
-import type { Conversation } from '@lily/api/repositories/chat.repository'
+import type { OwnedConversation } from '@lily/api/repositories/chat.repository'
 import {
   type GenerateConversationTitleInput,
   generateConversationTitle,
@@ -31,7 +31,7 @@ export class AiService extends Context.Service<AiService>()('AiService', {
       // errors (PlantNotFoundError), not OpenAI errors — the AI SDK streams
       // errors asynchronously outside the Effect channel.
       chatStream: (
-        conversation: Conversation,
+        conversation: OwnedConversation,
         messages: UIMessage[],
         imageOptions?: PlantChatImageOptions
       ) =>

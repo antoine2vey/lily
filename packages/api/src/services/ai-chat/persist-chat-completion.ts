@@ -3,10 +3,10 @@ import { EventBus, publishWithRetry } from '@lily/api/events'
 import {
   ChatRepository,
   type MessageToSave,
+  type OwnedConversation,
 } from '@lily/api/repositories/chat.repository'
 import { DiagnosisRepository } from '@lily/api/repositories/diagnosis.repository'
 import { AiService } from '@lily/api/services/ai/service'
-import type { ChatConversation } from '@lily/shared/ai-chat'
 import type { UIMessage } from 'ai'
 import { Array, Effect, Filter, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -15,7 +15,7 @@ import { generateMessageId } from './generate-message-id'
 import type { StepData } from './plant-chat'
 
 export interface PersistChatCompletionParams {
-  readonly conversation: ChatConversation
+  readonly conversation: OwnedConversation
   readonly userId: string
   readonly userMessage: MessageToSave
   readonly steps: readonly StepData[]
@@ -35,7 +35,7 @@ const extractUserText = (message: UIMessage): string =>
   )
 
 const maybeGenerateTitle = (
-  conversation: ChatConversation,
+  conversation: OwnedConversation,
   userMessage: UIMessage,
   assistantReply: string
 ) =>
@@ -155,18 +155,20 @@ export const persistChatCompletion = (
       Option.getOrUndefined
     )
 
+    const plantId =
+      conversation.kind === 'plant' ? conversation.plantId : undefined
+
     yield* publishWithRetry(
       eventBus.publish({
         _tag: 'ChatMessageSent',
         userId,
         conversationId: conversation.id,
-        ...(conversation.plantId ? { plantId: conversation.plantId } : {}),
+        ...(plantId ? { plantId } : {}),
         messageId: assistantUIMessage.id,
       })
     )
 
-    if (conversation.plantId && userMessageDbId) {
-      const plantId = conversation.plantId
+    if (plantId && userMessageDbId) {
       const createdDiagnoses = pipe(
         steps,
         Array.flatMap((step) =>

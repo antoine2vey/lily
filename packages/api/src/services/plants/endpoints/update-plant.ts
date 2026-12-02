@@ -50,7 +50,6 @@ const REQUEST_COLUMNS = [
   'remindersEnabled',
   'potWidthCm',
   'potHeightCm',
-  'roomId',
 ] as const satisfies ReadonlyArray<
   keyof PlantUpdateRequest & keyof UpdatePlantData
 >
@@ -83,7 +82,7 @@ export const updatePlant = (
     const repo = yield* PlantRepository
     const care = yield* Care
     yield* Effect.annotateCurrentSpan('plant.id', request.id)
-    yield* assertRoomFits(request.roomId, plant.owner)
+    const roomId = yield* assertRoomFits(request.roomId, plant.owner)
 
     const upload = Option.fromUndefinedOr(
       image ? yield* uploadToPlantFolder(request.id, image) : undefined
@@ -91,6 +90,7 @@ export const updatePlant = (
 
     const data: UpdatePlantData = {
       ...Struct.pick(request, REQUEST_COLUMNS),
+      roomId,
       ...Option.match(upload, {
         onNone: () => ({}),
         onSome: (imageUrl) => ({ imageUrl }),

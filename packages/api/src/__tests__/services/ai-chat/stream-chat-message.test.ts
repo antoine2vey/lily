@@ -21,6 +21,7 @@ import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delega
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockGCSService } from '@lily/api/__tests__/mocks/gcs.service'
+import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { MockRagServiceLive } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -336,7 +337,11 @@ describe('streamChatMessage', () => {
   it('should handle different plant IDs', async () => {
     const result = await Effect.runPromise(
       streamChatMessage(
-        { ...testConversation, id: 'conv-xyz', plantId: 'plant-xyz' },
+        ownedConversation({
+          ...testConversation,
+          id: 'conv-xyz',
+          plantId: 'plant-xyz',
+        }),
         { message: 'Hello' }
       ).pipe(Effect.provide(createTestLayer()))
     )

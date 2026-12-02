@@ -2,6 +2,7 @@ import { createTestCarePlant } from '@lily/api/__tests__/fixtures/care-plants'
 import { chatPermit, createInMemoryCare } from '@lily/api/__tests__/mocks/care'
 import { createCarePlanRows } from '@lily/api/__tests__/mocks/care-plan.repository'
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
+import { ownedConversationId } from '@lily/api/__tests__/mocks/permits'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import { LifeState } from '@lily/api/contexts/care/domain/care-plant'
 import { CarePlanRepository } from '@lily/api/repositories/care-plan.repository'
@@ -65,7 +66,7 @@ describe('createDiagnosisTool', () => {
       plantName: 'Monstera',
       image: {
         key: mintStoredRef('uploads/photo.jpg'),
-        conversationId: 'conversation-1',
+        conversationId: ownedConversationId('conversation-1'),
       },
     })
 

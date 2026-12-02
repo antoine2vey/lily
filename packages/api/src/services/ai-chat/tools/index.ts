@@ -1,4 +1,5 @@
 import type { CarePlans } from '@lily/api/contexts/care'
+import type { OwnedConversationId } from '@lily/api/kernel/checked-ids'
 import type { Outbox } from '@lily/api/kernel/outbox'
 import type { PlantPermit } from '@lily/api/kernel/permit'
 import type { DiagnosisRepository } from '@lily/api/repositories/diagnosis.repository'
@@ -22,7 +23,7 @@ export type ToolContext =
 /** A photo the user sent in the conversation the tools run for. */
 export interface ChatImage {
   readonly key: StoredObjectRef
-  readonly conversationId: string
+  readonly conversationId: OwnedConversationId
 }
 
 export interface ToolDeps {

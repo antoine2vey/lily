@@ -1,14 +1,15 @@
+import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import type { PlantConversation } from '@lily/api/repositories/chat.repository'
 import type { ChatMessage } from '@lily/shared/ai-chat'
 
-export const mockPlantConversation: PlantConversation = {
+export const mockPlantConversation = ownedConversation<PlantConversation>({
   id: 'conv-plant-1',
   userId: 'user-1',
   kind: 'plant',
   plantId: 'plant-1',
   createdAt: new Date('2024-01-15T09:00:00Z'),
   lastMessageAt: new Date('2024-01-15T10:02:00Z'),
-}
+})
 
 export const mockChatMessages: ChatMessage[] = [
   {

@@ -1,3 +1,4 @@
+import type { OwnedDeviceTokenId } from '@lily/api/kernel/checked-ids'
 import { transitionEach } from '@lily/api/kernel/transition'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { activityPushTokens, deviceTokens } from '@lily/db/schema'
@@ -18,13 +19,13 @@ import type { SqlError } from 'effect/sql/SqlError'
 
 export interface UpsertStartTokenData {
   userId: string
-  deviceTokenId: string
+  deviceTokenId: OwnedDeviceTokenId
   token: string
 }
 
 export interface CreateActivityTokenData {
   userId: string
-  deviceTokenId: string
+  deviceTokenId: OwnedDeviceTokenId
   activityId: string
   token: string
   endsAt: Date
