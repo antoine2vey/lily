@@ -185,6 +185,6 @@ describe('SettingsScreen', () => {
 
     renderWithQuery(<SettingsScreen />)
 
-    expect(screen.getByText(/^Until .*Thu, Jun 20/)).toBeTruthy()
+    expect(screen.getByText('Until Thu, Jun 20')).toBeTruthy()
   })
 })

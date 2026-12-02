@@ -37,7 +37,7 @@ describe('VacationModeScreen', () => {
 
     expect(
       screen.getByText(
-        /pause automatically from .*Mon, Jun 17.* to .*Thu, Jun 20/
+        'Reminders will pause automatically from Mon, Jun 17 to Thu, Jun 20.'
       )
     ).toBeTruthy()
     expect(screen.getByText('Mon, Jun 17')).toBeTruthy()
@@ -49,8 +49,14 @@ describe('VacationModeScreen', () => {
 
     render(<VacationModeScreen />)
 
-    expect(screen.getByText(/paused until .*Thu, Jun 20/)).toBeTruthy()
-    expect(screen.getByText(/^Started .*Mon, Jun 17/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Care reminders are paused until Thu, Jun 20. When your vacation ends, due dates are moved forward so you can ease back in.'
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByText('Started Mon, Jun 17 — only the return date can change.')
+    ).toBeTruthy()
   })
 
   it('sends the stored days back when the dates are saved untouched', () => {
