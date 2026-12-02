@@ -651,18 +651,24 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    const aMemberWithAPlantOnTheirCanopy = async () => {
+    const aMemberWithAPlantOnTheirCanopy = async (
+      seat: 'beside the owner' | 'alone' = 'beside the owner'
+    ) => {
       const userId = await aUserWithADevice()
-      const ownerId = await aUserWithADevice()
+      const ownerId = seat === 'alone' ? userId : await aUserWithADevice()
       const [canopy] = await db
         .insert(schema.canopies)
         .values({ name: 'Home' })
         .returning({ id: schema.canopies.id })
       if (!canopy) throw new Error('canopy insert returned nothing')
-      await db.insert(schema.canopyMembers).values([
-        { canopyId: canopy.id, userId: ownerId, role: 'owner' },
-        { canopyId: canopy.id, userId, role: 'member' },
-      ])
+      await db.insert(schema.canopyMembers).values(
+        seat === 'alone'
+          ? [{ canopyId: canopy.id, userId, role: 'owner' }]
+          : [
+              { canopyId: canopy.id, userId: ownerId, role: 'owner' },
+              { canopyId: canopy.id, userId, role: 'member' },
+            ]
+      )
       const [plant] = await db
         .insert(schema.plants)
         .values({
@@ -765,6 +771,82 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           paused: 1,
           first: 'Success',
           second: 'Success',
+          deadlocks: 0,
+        })
+        expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+      }
+    )
+
+    const onVacation = (userId: string) =>
+      db
+        .update(schema.users)
+        .set({
+          vacationStatus: 'active',
+          vacationStart: new Date(Date.now() - 24 * 60 * MINUTE),
+          vacationEnd: new Date(Date.now() + 5 * 24 * 60 * MINUTE),
+        })
+        .where(eq(schema.users.id, userId))
+
+    const aPendingPush = (userId: string) =>
+      aQueuedPush(userId, { status: 'pending', queuedAt: null })
+
+    it.each(Object.entries(DELIVERY_MOVES))(
+      'purges an account on vacation while %s writes the one row of a message, which the vacation mutes and no message holds yet',
+      async (_move, write) => {
+        const userId = await aUserWithADevice()
+        await onVacation(userId)
+        const muted = await aPendingPush(userId)
+
+        const outcome = await raced(
+          `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${muted}')`,
+          purge(userId),
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  write(delivery, [muted])
+                )
+              )
+            )
+        )
+
+        expect(outcome).toEqual({
+          paused: 1,
+          first: 'Success',
+          second: 'Success',
+          deadlocks: 0,
+        })
+        expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+      }
+    )
+
+    it.each(['beside the owner', 'alone'] as const)(
+      'purges a canopy member on vacation, %s in the canopy, and locks no notification of theirs before it deletes the account',
+      async (seat) => {
+        const { userId, plantId } = await aMemberWithAPlantOnTheirCanopy(seat)
+        await onVacation(userId)
+        const notifications = [
+          await aQueuedPush(userId, { type: 'nudge_to_water', plantId }),
+          await aQueuedPush(userId, {}),
+          await aPendingPush(userId),
+        ]
+
+        const outcome = await raced(
+          `BEFORE DELETE ON users FOR EACH ROW WHEN (OLD.id = '${userId}')`,
+          purge(userId),
+          async () => {
+            const { rows } = await pool.query<{ id: string }>(
+              'SELECT id FROM notifications WHERE user_id = $1 FOR UPDATE SKIP LOCKED',
+              [userId]
+            )
+            return Array.map(rows, (row) => row.id).sort()
+          }
+        )
+
+        expect(outcome).toEqual({
+          paused: 1,
+          first: 'Success',
+          second: [...notifications].sort(),
           deadlocks: 0,
         })
         expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
