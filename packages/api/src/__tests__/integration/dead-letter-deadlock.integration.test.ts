@@ -1,3 +1,4 @@
+import { casesAwaitedToTheirEnd } from '@lily/api/__tests__/integration/awaited-cases'
 import { settled } from '@lily/api/__tests__/integration/canopy-layers'
 import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
@@ -57,7 +58,7 @@ import {
 } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 import pg from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect } from 'vitest'
 
 const BaseLive = Layer.mergeAll(
   ActivityPushTokenRepositoryLive,
@@ -95,6 +96,7 @@ const THIS_DEQUEUE = {
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
   'A delete of what a dead letter names against the worker writing it - Integration',
   () => {
+    const it = casesAwaitedToTheirEnd()
     let pool: pg.Pool
     let db: ReturnType<typeof drizzle<typeof schema>>
     let runtime: ManagedRuntime.ManagedRuntime<
