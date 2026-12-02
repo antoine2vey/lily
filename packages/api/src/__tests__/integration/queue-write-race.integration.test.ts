@@ -169,7 +169,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         NotificationDelivery,
         Effect.gen(function* () {
           const base = yield* NotificationDelivery
-          return {
+          return NotificationDelivery.of({
             ...base,
             setQueuedContent: (
               ids: readonly string[],
@@ -181,20 +181,20 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
                 Effect.andThen(base.setQueuedContent(ids, title, body)),
                 Effect.andThen(Effect.promise(hooks.after ?? noop))
               ),
-          }
+          })
         })
       ).pipe(Layer.provide(NotificationDeliveryLive))
       const push = Layer.effect(
         PushService,
         Effect.gen(function* () {
           const base = yield* PushService
-          return {
+          return PushService.of({
             ...base,
             sendBatch: (messages: PushMessage[]) =>
               Effect.promise(hooks.onPush ?? noop).pipe(
                 Effect.andThen(base.sendBatch(messages))
               ),
-          }
+          })
         })
       ).pipe(
         Layer.provide(

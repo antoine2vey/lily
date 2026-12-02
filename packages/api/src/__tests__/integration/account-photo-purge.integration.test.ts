@@ -8,6 +8,9 @@ import {
 import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { AccountPhotoRepositoryLive } from '@lily/api/repositories/account-photo.repository'
@@ -105,11 +108,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
               createMockEventBus(),
               createMockLimitChecker(),
               createMockMessageQueue(),
+              createMockWeatherProvider(),
+              createMockWeatherCache(),
+              createMockWeatherRepository(),
               MockAlerterLive,
               Logger.layer([captureWarnings])
             )
           )
-        ) as Effect.Effect<unknown, unknown, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const sweep = () =>
@@ -121,11 +127,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
               createMockEventBus(),
               createMockLimitChecker(),
               createMockMessageQueue(),
+              createMockWeatherProvider(),
+              createMockWeatherCache(),
+              createMockWeatherRepository(),
               MockAlerterLive
             )
           ),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<unknown, unknown, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (name: string) => {

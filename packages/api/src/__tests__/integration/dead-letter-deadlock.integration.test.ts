@@ -13,6 +13,9 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createFailingPushService } from '@lily/api/__tests__/mocks/push.service'
 import { createInMemoryRedisQueue } from '@lily/api/__tests__/mocks/redis-queue'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
@@ -81,22 +84,32 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       Layer.Error<typeof BaseLive>
     >
 
-    const endingOf = async <A, E>(effect: Effect.Effect<A, E, unknown>) => {
+    const mocks = () =>
+      Layer.mergeAll(
+        createMockEventBus(),
+        createInMemoryGCS().layer,
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createFailingPushService(),
+        MockAlerterLive,
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository()
+      )
+
+    const endingOf = async <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        Base | Layer.Success<ReturnType<typeof mocks>>
+      >
+    ) => {
       const exit = await runtime.runPromiseExit(
         effect.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockEventBus(),
-              createInMemoryGCS().layer,
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createFailingPushService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks()),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Base>
+        )
       )
       return exit._tag
     }

@@ -1,5 +1,6 @@
 import { absenceOverStore } from '@lily/api/__tests__/integration/absence-layers'
 import {
+  type CanopyOnPostgresLive,
   canopyOverStore,
   dissolve,
   settled,
@@ -22,8 +23,14 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockPushService } from '@lily/api/__tests__/mocks/push.service'
 import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { hashInviteToken } from '@lily/api/contexts/canopy/domain/invitation'
+import { CanopyStore } from '@lily/api/contexts/canopy/store'
 import { CareReadsLive } from '@lily/api/contexts/care'
+import { CareStore } from '@lily/api/contexts/care/store'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import {
@@ -97,6 +104,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  FileSystem,
   Layer,
   ManagedRuntime,
   References,
@@ -147,10 +155,12 @@ const pausingCare =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      careOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      careOverStore((store) =>
+        CareStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const pausingCanopy =
@@ -158,10 +168,12 @@ const pausingCanopy =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      canopyOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      canopyOverStore((store) =>
+        CanopyStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const pausingAbsence =
@@ -169,61 +181,84 @@ const pausingAbsence =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      absenceOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      absenceOverStore((store) =>
+        AbsenceStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const readingThePlantBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(PlantRepository, (repo) =>
-      Effect.provideService(endpoint, PlantRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-        findWithRoomByIds: (ids) => behindTheRival(repo.findWithRoomByIds(ids)),
-      })
+      Effect.provideService(
+        endpoint,
+        PlantRepository,
+        PlantRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+          findWithRoomByIds: (ids) =>
+            behindTheRival(repo.findWithRoomByIds(ids)),
+        })
+      )
     )
 
 const readingTheCareBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CareLogRepository, (repo) =>
-      Effect.provideService(endpoint, CareLogRepository, {
-        ...repo,
-        findById: (id, plantId) => behindTheRival(repo.findById(id, plantId)),
-      })
+      Effect.provideService(
+        endpoint,
+        CareLogRepository,
+        CareLogRepository.of({
+          ...repo,
+          findById: (id, plantId) => behindTheRival(repo.findById(id, plantId)),
+        })
+      )
     )
 
 const readingThePlanBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CarePlanRepository, (repo) =>
-      Effect.provideService(endpoint, CarePlanRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        CarePlanRepository,
+        CarePlanRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 const readingTheCanopyBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CanopyRepository, (repo) =>
-      Effect.provideService(endpoint, CanopyRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        CanopyRepository,
+        CanopyRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 const readingTheDelegationBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(DelegationRepository, (repo) =>
-      Effect.provideService(endpoint, DelegationRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        DelegationRepository,
+        DelegationRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
@@ -248,24 +283,34 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
+        createMockEventBus(),
+        createMockGCSService(),
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockPushService(),
+        createMockRateLimiterService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        FileSystem.layerNoop({}),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         effect.pipe(
           settled,
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
-              createMockEventBus(),
-              createMockGCSService(),
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const aUser = async () => {
@@ -428,8 +473,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       readonly asker: string
       readonly endpoint: (
         seams: Seams
-      ) => Effect.Effect<unknown, unknown, unknown>
-      readonly rival: Effect.Effect<unknown, unknown, unknown>
+      ) => Effect.Effect<unknown, unknown, Provided>
+      readonly rival: Effect.Effect<unknown, unknown, Provided>
     }
 
     const aPlantOfItsOwner = async (life: { readonly diedAt?: Date } = {}) => {

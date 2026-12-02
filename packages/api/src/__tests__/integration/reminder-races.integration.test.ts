@@ -4,6 +4,7 @@ import {
   returnFromVacation,
 } from '@lily/api/__tests__/integration/absence-layers'
 import {
+  type CanopyOnPostgresLive,
   delivered,
   leaveForDeletion,
 } from '@lily/api/__tests__/integration/canopy-layers'
@@ -30,6 +31,7 @@ import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
 import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { CanopyLive } from '@lily/api/contexts/canopy'
 import {
   CareReads,
@@ -152,25 +154,31 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let canopyId: string
     let plants: string[]
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, name: userId }),
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        createMockRateLimiterService(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         delivered(effect).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, name: userId }),
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockWeatherProvider(),
-              createMockWeatherCache(),
-              createMockWeatherRepository(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (name: string, timezone: ZoneName = DEFAULT_ZONE) => {
@@ -492,7 +500,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             )
           ),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<void, never, Layer.Success<typeof BaseLive>>
+        )
       )
       expect(sent.length).toBeGreaterThan(0)
       expect(`${sent[0]?.title} ${sent[0]?.body}`).not.toContain('Gone Cactus')
@@ -670,14 +678,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       const release = Deferred.makeUnsafe<void>()
       const PausedBeforeReplace = Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          writeReminders: (writes) =>
-            Deferred.succeed(reached, undefined).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.andThen(repo.writeReminders(writes))
-            ),
-        }))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            writeReminders: (writes) =>
+              Deferred.succeed(reached, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(repo.writeReminders(writes))
+              ),
+          })
+        )
       )
       const reconcile = as(
         sam,
@@ -749,24 +759,26 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     const overdueLandsAfterKeys = (userId: string, plantId: string) =>
       Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          lockReminders: (query) =>
-            Effect.promise(() =>
-              db.insert(schema.notifications).values({
-                type: 'overdue_reminder',
-                scheduledAt: new Date(),
-                userId,
-                plantId,
-                status: 'pending',
-              })
-            ).pipe(
-              Effect.when(
-                Effect.succeed(Arr.contains(query.plantIds, plantId))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            lockReminders: (query) =>
+              Effect.promise(() =>
+                db.insert(schema.notifications).values({
+                  type: 'overdue_reminder',
+                  scheduledAt: new Date(),
+                  userId,
+                  plantId,
+                  status: 'pending',
+                })
+              ).pipe(
+                Effect.when(
+                  Effect.succeed(Arr.contains(query.plantIds, plantId))
+                ),
+                Effect.andThen(repo.lockReminders(query))
               ),
-              Effect.andThen(repo.lockReminders(query))
-            ),
-        }))
+          })
+        )
       )
 
     const pausedBeforeLocking = (
@@ -776,16 +788,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          findAccountsForKeyShare: (ids) =>
-            Arr.contains(ids, userId)
-              ? Deferred.succeed(reached, undefined).pipe(
-                  Effect.andThen(Deferred.await(release)),
-                  Effect.andThen(repo.findAccountsForKeyShare(ids))
-                )
-              : repo.findAccountsForKeyShare(ids),
-        }))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            findAccountsForKeyShare: (ids) =>
+              Arr.contains(ids, userId)
+                ? Deferred.succeed(reached, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(repo.findAccountsForKeyShare(ids))
+                  )
+                : repo.findAccountsForKeyShare(ids),
+          })
+        )
       )
 
     it('a vacation that starts while a bulk care rebuilds a delegated plant never deadlocks', async () => {
@@ -818,16 +832,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const release = Deferred.makeUnsafe<void>()
         const PausedAfterFirstReplace = Layer.effect(
           ReminderStore,
-          Effect.map(ReminderStore, (repo) => ({
-            ...repo,
-            writeReminders: (writes) =>
-              repo
-                .writeReminders(writes)
-                .pipe(
-                  Effect.andThen(Deferred.succeed(reached, undefined)),
-                  Effect.andThen(Deferred.await(release))
-                ),
-          }))
+          Effect.map(ReminderStore, (repo) =>
+            ReminderStore.of({
+              ...repo,
+              writeReminders: (writes) =>
+                repo
+                  .writeReminders(writes)
+                  .pipe(
+                    Effect.andThen(Deferred.succeed(reached, undefined)),
+                    Effect.andThen(Deferred.await(release))
+                  ),
+            })
+          )
         )
         const care = as(
           owner,
@@ -1039,14 +1055,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const release = Deferred.makeUnsafe<void>()
         const PausedBeforeKeys = Layer.effect(
           ReminderStore,
-          Effect.map(ReminderStore, (repo) => ({
-            ...repo,
-            lockReminderPlants: (plantIds) =>
-              Deferred.succeed(reached, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(repo.lockReminderPlants(plantIds))
-              ),
-          }))
+          Effect.map(ReminderStore, (repo) =>
+            ReminderStore.of({
+              ...repo,
+              lockReminderPlants: (plantIds) =>
+                Deferred.succeed(reached, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(repo.lockReminderPlants(plantIds))
+                ),
+            })
+          )
         )
         const single = as(
           owner,
@@ -1087,14 +1105,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const release = Deferred.makeUnsafe<void>()
         const PausedBeforeKeys = Layer.effect(
           ReminderStore,
-          Effect.map(ReminderStore, (repo) => ({
-            ...repo,
-            lockReminderPlants: (plantIds) =>
-              Deferred.succeed(reached, undefined).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.andThen(repo.lockReminderPlants(plantIds))
-              ),
-          }))
+          Effect.map(ReminderStore, (repo) =>
+            ReminderStore.of({
+              ...repo,
+              lockReminderPlants: (plantIds) =>
+                Deferred.succeed(reached, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(repo.lockReminderPlants(plantIds))
+                ),
+            })
+          )
         )
         const careAs = (paused: boolean) =>
           as(
@@ -1304,30 +1324,34 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          lockReminderPlants: (plantIds) =>
-            repo
-              .lockReminderPlants(plantIds)
-              .pipe(
-                Effect.andThen(Deferred.succeed(reached, undefined)),
-                Effect.andThen(Deferred.await(release))
-              ),
-        }))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            lockReminderPlants: (plantIds) =>
+              repo
+                .lockReminderPlants(plantIds)
+                .pipe(
+                  Effect.andThen(Deferred.succeed(reached, undefined)),
+                  Effect.andThen(Deferred.await(release))
+                ),
+          })
+        )
       )
 
     const pausedHoldingDelegationRow = (
       reached: Deferred.Deferred<void>,
       release: Deferred.Deferred<void>
     ) =>
-      absenceOverStore((store) => ({
-        ...store,
-        apply: (writes) =>
-          store.apply(writes).pipe(
-            Effect.tap(() => Deferred.succeed(reached, undefined)),
-            Effect.tap(() => Deferred.await(release))
-          ),
-      }))
+      absenceOverStore((store) =>
+        AbsenceStore.of({
+          ...store,
+          apply: (writes) =>
+            store.apply(writes).pipe(
+              Effect.tap(() => Deferred.succeed(reached, undefined)),
+              Effect.tap(() => Deferred.await(release))
+            ),
+        })
+      )
 
     const pausedHoldingItsDelegations = (
       reached: Deferred.Deferred<void>,
@@ -1335,16 +1359,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.fresh(CanopyLive).pipe(
         Layer.provide(
-          absenceOverStore((store) => ({
-            ...store,
-            holdForDeletion: (userId) =>
-              store
-                .holdForDeletion(userId)
-                .pipe(
-                  Effect.andThen(Deferred.succeed(reached, undefined)),
-                  Effect.andThen(Deferred.await(release))
-                ),
-          }))
+          absenceOverStore((store) =>
+            AbsenceStore.of({
+              ...store,
+              holdForDeletion: (userId) =>
+                store
+                  .holdForDeletion(userId)
+                  .pipe(
+                    Effect.andThen(Deferred.succeed(reached, undefined)),
+                    Effect.andThen(Deferred.await(release))
+                  ),
+            })
+          )
         )
       )
 
@@ -1354,16 +1380,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          lockReminders: (
-            ...args: Parameters<typeof repo.lockReminders>
-          ): ReturnType<typeof repo.lockReminders> =>
-            repo.lockReminders(...args).pipe(
-              Effect.tap(() => Deferred.succeed(reached, undefined)),
-              Effect.tap(() => Deferred.await(release))
-            ),
-        }))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            lockReminders: (
+              ...args: Parameters<typeof repo.lockReminders>
+            ): ReturnType<typeof repo.lockReminders> =>
+              repo.lockReminders(...args).pipe(
+                Effect.tap(() => Deferred.succeed(reached, undefined)),
+                Effect.tap(() => Deferred.await(release))
+              ),
+          })
+        )
       )
 
     const delegated = async (
@@ -1396,11 +1424,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       (round: number) => Promise<{
         readonly first: readonly [
           string,
-          Effect.Effect<unknown, unknown, unknown>,
+          Effect.Effect<unknown, unknown, Provided>,
         ]
         readonly second: readonly [
           string,
-          Effect.Effect<unknown, unknown, unknown>,
+          Effect.Effect<unknown, unknown, Provided>,
         ]
         readonly deleting: 'first' | 'second'
         readonly pausedAt?:
@@ -1581,7 +1609,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       string,
       (round: number) => Promise<{
         readonly u: string
-        readonly first: Effect.Effect<unknown, unknown, unknown>
+        readonly first: Effect.Effect<unknown, unknown, Provided>
         readonly second: () => Promise<Exit.Exit<unknown, unknown>>
       }>
     > = {
@@ -1723,14 +1751,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           away,
           Effect.provide(
             returnFromVacation(away),
-            absenceOverStore((store) => ({
-              ...store,
-              lockVacation: (userId, now) =>
-                store.lockVacation(userId, now).pipe(
-                  Effect.tap(() => Deferred.succeed(reached, undefined)),
-                  Effect.tap(() => Deferred.await(release))
-                ),
-            }))
+            absenceOverStore((store) =>
+              AbsenceStore.of({
+                ...store,
+                lockVacation: (userId, now) =>
+                  store.lockVacation(userId, now).pipe(
+                    Effect.tap(() => Deferred.succeed(reached, undefined)),
+                    Effect.tap(() => Deferred.await(release))
+                  ),
+              })
+            )
           )
         )
         await Effect.runPromise(Deferred.await(reached))
@@ -1838,13 +1868,15 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             Effect.provide(
               Layer.effect(
                 CareScheduleRepository,
-                Effect.map(CareScheduleRepository, (repo) => ({
-                  ...repo,
-                  findReminderAudience: (plantIds: ReadonlyArray<string>) =>
-                    Effect.tap(repo.findReminderAudience(plantIds), () =>
-                      Effect.promise(careLands)
-                    ),
-                }))
+                Effect.map(CareScheduleRepository, (repo) =>
+                  CareScheduleRepository.of({
+                    ...repo,
+                    findReminderAudience: (plantIds: ReadonlyArray<string>) =>
+                      Effect.tap(repo.findReminderAudience(plantIds), () =>
+                        Effect.promise(careLands)
+                      ),
+                  })
+                )
               )
             )
           )
@@ -1885,20 +1917,28 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const InStep = Layer.mergeAll(
           Layer.effect(
             CareScheduleRepository,
-            Effect.map(CareScheduleRepository, (repo) => ({
-              ...repo,
-              findReminderAudience: (plantIds: ReadonlyArray<string>) =>
-                Effect.tap(repo.findReminderAudience(plantIds), () => scanned),
-            }))
+            Effect.map(CareScheduleRepository, (repo) =>
+              CareScheduleRepository.of({
+                ...repo,
+                findReminderAudience: (plantIds: ReadonlyArray<string>) =>
+                  Effect.tap(
+                    repo.findReminderAudience(plantIds),
+                    () => scanned
+                  ),
+              })
+            )
           ),
           Layer.effect(
             ReminderStore,
-            Effect.map(ReminderStore, (repo) => ({
-              ...repo,
-              hasOverdueReminderOn: (
-                query: Parameters<typeof repo.hasOverdueReminderOn>[0]
-              ) => Effect.tap(repo.hasOverdueReminderOn(query), () => checked),
-            }))
+            Effect.map(ReminderStore, (repo) =>
+              ReminderStore.of({
+                ...repo,
+                hasOverdueReminderOn: (
+                  query: Parameters<typeof repo.hasOverdueReminderOn>[0]
+                ) =>
+                  Effect.tap(repo.hasOverdueReminderOn(query), () => checked),
+              })
+            )
           )
         )
         const pass = () =>
@@ -2045,16 +2085,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             Effect.provide(
               Layer.effect(
                 CareReads,
-                Effect.map(CareReads, (reads) => ({
-                  due: (query: DueQuery) =>
-                    Effect.tap(reads.due(query), () =>
-                      Effect.promise(async () => {
-                        if (query.scope._tag !== 'Plants') return
-                        care = as(alex, waterAsCurrentUser(cared, new Date()))
-                        await waitsForALock(pool, care)
-                      })
-                    ),
-                }))
+                Effect.map(CareReads, (reads) =>
+                  CareReads.of({
+                    due: (query: DueQuery) =>
+                      Effect.tap(reads.due(query), () =>
+                        Effect.promise(async () => {
+                          if (query.scope._tag !== 'Plants') return
+                          care = as(alex, waterAsCurrentUser(cared, new Date()))
+                          await waitsForALock(pool, care)
+                        })
+                      ),
+                  })
+                )
               )
             )
           )

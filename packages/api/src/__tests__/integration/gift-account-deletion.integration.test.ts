@@ -55,18 +55,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ),
       Layer.merge(createMockMessageQueue()),
       Layer.merge(
-        Layer.succeed(AdminUser, {
-          id: mockAdminUser.id,
-          email: mockAdminUser.email,
-          name: mockAdminUser.name,
-          firstName: null,
-          lastName: null,
-          username: undefined,
-          createdAt: mockAdminUser.createdAt,
-          updatedAt: mockAdminUser.updatedAt,
-          role: mockAdminUser.role,
-          status: mockAdminUser.status,
-        })
+        Layer.succeed(
+          AdminUser,
+          AdminUser.of({
+            id: mockAdminUser.id,
+            email: mockAdminUser.email,
+            name: mockAdminUser.name,
+            firstName: null,
+            lastName: null,
+            username: undefined,
+            createdAt: mockAdminUser.createdAt,
+            updatedAt: mockAdminUser.updatedAt,
+            role: mockAdminUser.role,
+            status: mockAdminUser.status,
+          })
+        )
       )
     )
 
@@ -75,7 +78,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       UserRepository,
       Effect.gen(function* () {
         const repo = yield* UserRepository
-        return {
+        return UserRepository.of({
           ...repo,
           findById: (id: string) =>
             Effect.tap(repo.findById(id), () =>
@@ -83,7 +86,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
                 pool.query('DELETE FROM users WHERE id = $1', [id])
               )
             ),
-        }
+        })
       })
     ).pipe(Layer.provide(AppLive))
 

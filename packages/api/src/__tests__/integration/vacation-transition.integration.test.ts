@@ -1,4 +1,5 @@
 import {
+  type AbsenceOnPostgresLive,
   absenceOverStore,
   leaveOnVacation,
   returnFromVacation,
@@ -385,6 +386,10 @@ const VacationServicesLive = Layer.mergeAll(
   createMockWeatherRepository()
 ).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
 
+type Provided =
+  | Layer.Success<typeof VacationServicesLive>
+  | Layer.Success<typeof AbsenceOnPostgresLive>
+
 const BROKEN_WRITE = {
   fails: Effect.fail(
     new SqlError({
@@ -484,12 +489,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    const run = <A, E>(effect: Effect.Effect<A, E, Provided>) =>
       Effect.runPromiseExit(
         settled(effect).pipe(
           Effect.provide(VacationServicesLive),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E>
+        )
       )
 
     const statusOf = async (userId: string) => {
@@ -528,20 +533,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             start: dueToStart.vacationStart,
             end: dueToStart.vacationEnd,
           }),
-          absenceOverStore((store) => ({
-            ...store,
-            lockVacation: (userId, now) =>
-              store
-                .lockVacation(userId, now)
-                .pipe(
-                  Effect.tap(() =>
-                    Effect.andThen(
-                      Deferred.succeed(reached, undefined),
-                      Deferred.await(release)
+          absenceOverStore((store) =>
+            AbsenceStore.of({
+              ...store,
+              lockVacation: (userId, now) =>
+                store
+                  .lockVacation(userId, now)
+                  .pipe(
+                    Effect.tap(() =>
+                      Effect.andThen(
+                        Deferred.succeed(reached, undefined),
+                        Deferred.await(release)
+                      )
                     )
-                  )
-                ),
-          }))
+                  ),
+            })
+          )
         )
       )
       await Effect.runPromise(Deferred.await(reached))
@@ -575,17 +582,19 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const tally = await run(
           Effect.provide(
             tickVacations,
-            absenceOverStore((store) => ({
-              ...store,
-              apply: (writes) =>
-                Arr.some(
-                  writes,
-                  (write) =>
-                    write._tag === 'SetVacation' && write.userId === first.id
-                )
-                  ? BROKEN_WRITE[how]
-                  : store.apply(writes),
-            }))
+            absenceOverStore((store) =>
+              AbsenceStore.of({
+                ...store,
+                apply: (writes) =>
+                  Arr.some(
+                    writes,
+                    (write) =>
+                      write._tag === 'SetVacation' && write.userId === first.id
+                  )
+                    ? BROKEN_WRITE[how]
+                    : store.apply(writes),
+              })
+            )
           )
         )
 

@@ -1,10 +1,16 @@
-import { settled } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  type CanopyOnPostgresLive,
+  settled,
+} from '@lily/api/__tests__/integration/canopy-layers'
 import { NoStoredPhotosLive } from '@lily/api/__tests__/mocks/account-photo.repository'
 import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockPushService } from '@lily/api/__tests__/mocks/push.service'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Canopy } from '@lily/api/contexts/canopy'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
@@ -82,6 +88,24 @@ const BaseLive = Layer.mergeAll(
   SubscriptionRepositoryLive,
   UserRepositoryLive
 ).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
+
+const mocks = () =>
+  Layer.mergeAll(
+    createMockEventBus(),
+    NoStoredPhotosLive,
+    createMockLimitChecker(),
+    createMockMessageQueue(),
+    createMockPushService(),
+    MockAlerterLive,
+    createMockWeatherProvider(),
+    createMockWeatherCache(),
+    createMockWeatherRepository()
+  )
+
+type Provided =
+  | Layer.Success<typeof BaseLive>
+  | Layer.Success<typeof CanopyOnPostgresLive>
+  | Layer.Success<ReturnType<typeof mocks>>
 
 const plantValues = {
   name: 'Monstera',
@@ -549,7 +573,7 @@ const delegation = async (
 interface ExitPath {
   readonly name: string
   readonly policy: keyof UserDependent
-  readonly run: (w: World) => Effect.Effect<unknown, unknown, unknown>
+  readonly run: (w: World) => Effect.Effect<unknown, unknown, Provided>
 }
 
 const EXITS: ReadonlyArray<ExitPath> = [
@@ -652,22 +676,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       Layer.Error<typeof BaseLive>
     >
 
-    const run = (effect: Effect.Effect<unknown, unknown, unknown>) =>
+    const run = (effect: Effect.Effect<unknown, unknown, Provided>) =>
       runtime.runPromise(
         effect.pipe(
           settled,
-          Effect.provide(
-            Layer.mergeAll(
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks()),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<unknown, unknown, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const reset = () =>

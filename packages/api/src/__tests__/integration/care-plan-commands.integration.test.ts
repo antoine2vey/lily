@@ -114,14 +114,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         )
       )
 
-    const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.runPromise(
-        effect.pipe(Effect.provide(layer())) as Effect.Effect<A, E>
-      )
+    type Provided = Layer.Success<ReturnType<typeof layer>>
 
-    const atOnce = <A, B, E1, E2, R1, R2>(
-      one: Effect.Effect<A, E1, R1>,
-      other: Effect.Effect<B, E2, R2>
+    const run = <A, E>(effect: Effect.Effect<A, E, Provided>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(layer())))
+
+    const atOnce = <A, B, E1, E2>(
+      one: Effect.Effect<A, E1, Provided>,
+      other: Effect.Effect<B, E2, Provided>
     ) =>
       run(
         Effect.all([Effect.result(one), Effect.result(other)], {

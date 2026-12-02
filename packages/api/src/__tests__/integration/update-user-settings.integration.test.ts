@@ -47,21 +47,25 @@ const injected = (message: string) =>
 
 const RemindersCannotBePlanned = Layer.effect(
   ReminderStore,
-  Effect.map(ReminderStore, (store) => ({
-    ...store,
-    lockReminders: () => injected('injected replan failure'),
-  }))
+  Effect.map(ReminderStore, (store) =>
+    ReminderStore.of({
+      ...store,
+      lockReminders: () => injected('injected replan failure'),
+    })
+  )
 ).pipe(Layer.provide(ReminderStoreLive))
 
 const EngagementDeleteFails = Layer.effect(
   NotificationRepository,
-  Effect.map(NotificationRepository, (repo) => ({
-    ...repo,
-    deletePendingByUserIdAndTypes: (userId, types) =>
-      Array.contains(types, 'daily_tip')
-        ? injected('injected engagement delete failure')
-        : repo.deletePendingByUserIdAndTypes(userId, types),
-  }))
+  Effect.map(NotificationRepository, (repo) =>
+    NotificationRepository.of({
+      ...repo,
+      deletePendingByUserIdAndTypes: (userId, types) =>
+        Array.contains(types, 'daily_tip')
+          ? injected('injected engagement delete failure')
+          : repo.deletePendingByUserIdAndTypes(userId, types),
+    })
+  )
 ).pipe(Layer.provide(NotificationRepositoryLive))
 
 const makeLayer = (

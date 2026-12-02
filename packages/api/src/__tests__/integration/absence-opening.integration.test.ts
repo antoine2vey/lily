@@ -1,5 +1,8 @@
 import { absenceOverStore } from '@lily/api/__tests__/integration/absence-layers'
-import { delivered } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  type CanopyOnPostgresLive,
+  delivered,
+} from '@lily/api/__tests__/integration/canopy-layers'
 import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
   sessionsWaitingForALock,
@@ -12,7 +15,11 @@ import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { mintPermit } from '@lily/api/__tests__/mocks/permits'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Absence } from '@lily/api/contexts/absence'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { CanopyLive } from '@lily/api/contexts/canopy'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
@@ -106,30 +113,36 @@ const here = ({ reached, release }: Pause) =>
   Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release))
 
 const openingPausedHoldingItsLocks = (pause: Pause) =>
-  absenceOverStore((store) => ({
-    ...store,
-    lockForOpening: (request) =>
-      store.lockForOpening(request).pipe(Effect.tap(() => here(pause))),
-  }))
+  absenceOverStore((store) =>
+    AbsenceStore.of({
+      ...store,
+      lockForOpening: (request) =>
+        store.lockForOpening(request).pipe(Effect.tap(() => here(pause))),
+    })
+  )
 
 const purgePausedAfterItsDelete = (pause: Pause) =>
   Layer.effect(
     UserRepository,
-    Effect.map(UserRepository, (repo) => ({
-      ...repo,
-      delete: (userId: string) =>
-        repo.delete(userId).pipe(Effect.tap(() => here(pause))),
-    }))
+    Effect.map(UserRepository, (repo) =>
+      UserRepository.of({
+        ...repo,
+        delete: (userId: string) =>
+          repo.delete(userId).pipe(Effect.tap(() => here(pause))),
+      })
+    )
   )
 
 const purgePausedBeforeItsDelete = (pause: Pause) =>
   Layer.effect(
     UserRepository,
-    Effect.map(UserRepository, (repo) => ({
-      ...repo,
-      delete: (userId: string) =>
-        Effect.andThen(here(pause), repo.delete(userId)),
-    }))
+    Effect.map(UserRepository, (repo) =>
+      UserRepository.of({
+        ...repo,
+        delete: (userId: string) =>
+          Effect.andThen(here(pause), repo.delete(userId)),
+      })
+    )
   )
 
 const sharePausedAfterItsReads = (pause: Pause) =>
@@ -137,13 +150,15 @@ const sharePausedAfterItsReads = (pause: Pause) =>
     Layer.provide(
       Layer.effect(
         DelegationRepository,
-        Effect.map(DelegationRepository, (repo) => ({
-          ...repo,
-          hasOpenDelegationForPlant: (plantId: string) =>
-            repo
-              .hasOpenDelegationForPlant(plantId)
-              .pipe(Effect.tap(() => here(pause))),
-        }))
+        Effect.map(DelegationRepository, (repo) =>
+          DelegationRepository.of({
+            ...repo,
+            hasOpenDelegationForPlant: (plantId: string) =>
+              repo
+                .hasOpenDelegationForPlant(plantId)
+                .pipe(Effect.tap(() => here(pause))),
+          })
+        )
       )
     )
   )
@@ -161,21 +176,30 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let caretaker: string
     let plant: string
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, name: userId }),
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         delivered(effect).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, name: userId }),
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (name: string) => {

@@ -1,4 +1,5 @@
 import {
+  type AbsenceOnPostgresLive,
   returnFromVacation,
   settled,
 } from '@lily/api/__tests__/integration/absence-layers'
@@ -68,20 +69,29 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     const todayStart = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS)
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId }),
+        createMockEventBus(),
+        createMockMessageQueue(),
+        createMockRateLimiterService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository()
+      )
+
+    type Provided =
+      | Layer.Success<typeof ServicesLive>
+      | Layer.Success<typeof AbsenceOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromise(
         effect.pipe(
           settled,
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId }),
-              createMockEventBus(),
-              createMockMessageQueue(),
-              createMockRateLimiterService()
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof ServicesLive>>
+        )
       )
 
     const user = async (

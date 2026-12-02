@@ -1,0 +1,8 @@
+// A suite that casts the effect it runs to a fixed requirement type still
+// compiles after it stops providing a layer the effect needs (#430).
+language js
+
+`$_ as $type` as $hit where {
+  $type <: r"^Effect\.Effect\b[\s\S]*",
+  register_diagnostic(span=$hit, message="Type the runner's effect by the services it provides (Provided) instead of casting it; a cast hides a layer the suite does not provide.")
+}
