@@ -1,7 +1,8 @@
 import type { PlantForScheduleDelta } from '@lily/api/services/weather/algorithm/adjustment'
 import type { WeatherContext } from '@lily/api/services/weather/helpers/get-weather-context'
 import {
-  DEFAULT_ZONE,
+  CareDay,
+  CareDays,
   type WeatherData,
   type WeatherForecast,
 } from '@lily/shared'
@@ -1108,7 +1109,10 @@ export const buildWeatherCtx = (
   forecast,
 })
 
-const oneDayMs = 24 * 60 * 60 * 1000
+export const SCHEDULE_TODAY = CareDay.make('2026-02-10')
+
+export const daysFromToday = (days: number): CareDay =>
+  CareDays.addDays(SCHEDULE_TODAY, days)
 
 export const makeSchedulePlant = (
   overrides: Partial<PlantForScheduleDelta> & {
@@ -1116,16 +1120,14 @@ export const makeSchedulePlant = (
     isOutdoor: boolean
   }
 ): PlantForScheduleDelta => {
-  const now = Date.now()
   const freq = overrides.wateringFrequencyDays
   return {
     id: 'test-plant',
     category: 'Foliage',
     wateringRating: 50,
-    careTimezone: DEFAULT_ZONE,
-    lastWateredAt: new Date(now - 3 * oneDayMs),
-    nextWateringAt: new Date(now + (freq - 3) * oneDayMs),
-    nextFertilizationAt: null,
+    lastWateredDay: daysFromToday(-3),
+    wateringDueDay: daysFromToday(freq - 3),
+    fertilizationDueDay: null,
     fertilizationFrequencyDays: null,
     ...overrides,
   }

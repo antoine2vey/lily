@@ -8,7 +8,7 @@ import {
   calculatePlantAdjustment,
   calculateScheduleDelta,
 } from '@lily/api/services/weather/algorithm/adjustment'
-import { DEFAULT_ZONE, type WeatherData } from '@lily/shared'
+import { CareDay, CareDays, type WeatherData } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 const day = (date: string, fields: Partial<WeatherData> = {}): WeatherData => ({
@@ -358,8 +358,7 @@ describe('calculatePlantAdjustment pinned watering days', () => {
   })
 })
 
-const NOW = 1797840000000
-const DAY_MS = 86400000
+const TODAY = CareDay.make('2026-12-21')
 
 const DELTAS = [
   {
@@ -449,16 +448,15 @@ describe('calculateScheduleDelta pinned watering deltas', () => {
     const delta = calculateScheduleDelta(
       {
         id: 'pinned-plant',
-        careTimezone: DEFAULT_ZONE,
         wateringRating: 50,
         ...pin.plant,
-        lastWateredAt: new Date(NOW - pin.lastWateredDaysAgo * DAY_MS),
-        nextWateringAt: new Date(NOW + pin.nextWateringInDays * DAY_MS),
-        nextFertilizationAt: null,
+        lastWateredDay: CareDays.addDays(TODAY, -pin.lastWateredDaysAgo),
+        wateringDueDay: CareDays.addDays(TODAY, pin.nextWateringInDays),
+        fertilizationDueDay: null,
         fertilizationFrequencyDays: null,
       },
       { currentWeather: day('2026-12-21'), recentHistory: [], forecast },
-      NOW,
+      TODAY,
       pin.latitude
     )
     expect(delta.wateringDaysDelta).toBe(pin.wateringDaysDelta)

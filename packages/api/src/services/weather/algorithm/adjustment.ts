@@ -20,11 +20,11 @@ import {
 import type { WeatherContext } from '@lily/api/services/weather/helpers/get-weather-context'
 import type { CareAdjustment, Orientation, WeatherData } from '@lily/shared'
 import {
+  type CareDay,
   CareDays,
   PRECIP_SKIP_MM,
   TEMP_FERT_HIGH_C,
   TEMP_FERT_LOW_C,
-  type ZoneName,
 } from '@lily/shared'
 import {
   adjustedWateringDays,
@@ -37,7 +37,7 @@ import {
   type IndoorDemandInput,
   PRECIP_DAMPENING_FACTOR,
 } from '@lily/shared/indoor-demand'
-import { Array, DateTime, Match, Option, pipe } from 'effect'
+import { Array, Match, Option, pipe } from 'effect'
 
 /**
  * Plant fields consumed by the indoor light/growth demand model. Optional so
@@ -64,10 +64,9 @@ export interface PlantForScheduleDelta extends IndoorPlantContext {
   readonly id: string
   readonly wateringFrequencyDays: number
   readonly wateringRating: number
-  readonly careTimezone: ZoneName
-  readonly lastWateredAt: Date
-  readonly nextWateringAt: Date
-  readonly nextFertilizationAt: Date | null
+  readonly lastWateredDay: CareDay
+  readonly wateringDueDay: CareDay
+  readonly fertilizationDueDay: CareDay | null
   readonly fertilizationFrequencyDays: number | null
 }
 
@@ -379,25 +378,27 @@ export function calculatePlantAdjustment(
  * Calculate how many days to shift a plant's watering and fertilization
  * schedule based on the full weather forecast.
  *
- * This is the core scheduler function. Instead of recalculating
- * `nextWateringAt = lastWateredAt + adjustedDays` from scratch each run
- * (which causes jitter and runaway delays), it computes a stable DELTA:
+ * This is the core scheduler function. Instead of recalculating the due day
+ * from scratch each run (which causes jitter and runaway delays), it computes
+ * a stable DELTA:
  *
  *   1. Average per-day multipliers across the entire forecast
  *   2. Compute ideal adjusted frequency from that average
- *   3. Derive the ideal due day: the care day of the last watering + adjustedDays
- *   4. Delta = care days from the current due day to the ideal one, in the
- *      plant's care timezone
+ *   3. Derive the ideal due day: the stored day of the last watering + adjustedDays
+ *   4. Delta = care days from the stored due day to the ideal one
  *   5. Cap the delta to prevent extreme swings
  *
  * The result is a small integer (+2, -1, 0, etc.) that the scheduler adds
- * to the current `nextWateringAt`. Re-running with the same weather produces
+ * to the stored due day. Re-running with the same weather produces
  * delta = 0 (no jitter).
+ *
+ * It takes stored care days and no zone: a stored day stays put when the
+ * owner changes timezone, and a day derived from an instant does not.
  */
 export function calculateScheduleDelta(
   plant: PlantForScheduleDelta,
   weatherCtx: WeatherContext,
-  nowMs: number,
+  today: CareDay,
   latitude: number | null = null
 ): ScheduleDelta {
   const { forecast, recentHistory } = weatherCtx
@@ -421,10 +422,7 @@ export function calculateScheduleDelta(
     avgMultiplier
   )
 
-  const careDayOf = (instant: Date | number) =>
-    CareDays.of(DateTime.makeUnsafe(instant), plant.careTimezone)
-  const lastWateredDay = careDayOf(plant.lastWateredAt)
-  const dueDay = careDayOf(plant.nextWateringAt)
+  const { lastWateredDay, wateringDueDay: dueDay } = plant
 
   const rawDelta = CareDays.daysBetween(
     dueDay,
@@ -438,7 +436,7 @@ export function calculateScheduleDelta(
   // watering, and an acceleration never moves it later.
   const toEarliestDay = CareDays.daysBetween(
     dueDay,
-    CareDays.latest(careDayOf(nowMs), CareDays.addDays(lastWateredDay, 1))
+    CareDays.latest(today, CareDays.addDays(lastWateredDay, 1))
   )
   const wateringDaysDelta =
     rawDelta < 0 && toEarliestDay >= 0
@@ -474,8 +472,8 @@ export function calculateScheduleDelta(
   let fertilizationReason: string | undefined
 
   if (
-    plant.nextFertilizationAt &&
-    plant.nextFertilizationAt.getTime() <= nowMs &&
+    plant.fertilizationDueDay !== null &&
+    !CareDays.isBefore(today, plant.fertilizationDueDay) &&
     fertCheck.skip
   ) {
     fertilizationDaysDelta = 1

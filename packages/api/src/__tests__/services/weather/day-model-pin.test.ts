@@ -10,7 +10,7 @@ import {
   calculateScheduleDelta,
   type IndoorPlantContext,
 } from '@lily/api/services/weather/algorithm/adjustment'
-import { DEFAULT_ZONE, type WeatherData } from '@lily/shared'
+import { CareDay, CareDays, type WeatherData } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 const day = (date: string, fields: Partial<WeatherData>): WeatherData => ({
@@ -79,8 +79,7 @@ const HISTORY = [
   day('2026-06-20', MILD),
 ]
 
-const NOW = Date.UTC(2026, 5, 21)
-const DAY_MS = 86_400_000
+const TODAY = CareDay.make('2026-06-21')
 const FREQUENCY = 7
 
 const forecastOf = (days: ReadonlyArray<Partial<WeatherData>>) =>
@@ -120,17 +119,16 @@ const scheduler = (
   const { wateringReason } = calculateScheduleDelta(
     {
       id: 'pinned-plant',
-      careTimezone: DEFAULT_ZONE,
       wateringFrequencyDays: FREQUENCY,
       wateringRating: 50,
       ...plant,
-      lastWateredAt: new Date(NOW - DAY_MS),
-      nextWateringAt: new Date(NOW + 60 * DAY_MS),
-      nextFertilizationAt: null,
+      lastWateredDay: CareDays.addDays(TODAY, -1),
+      wateringDueDay: CareDays.addDays(TODAY, 60),
+      fertilizationDueDay: null,
       fertilizationFrequencyDays: null,
     },
     { currentWeather: today, recentHistory: HISTORY, forecast },
-    NOW,
+    TODAY,
     latitude
   )
   const match = /multiplier ([\d.]+) .*adjusted (\d+)d/.exec(

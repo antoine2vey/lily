@@ -29,7 +29,7 @@ import {
   weatherScopes,
 } from '@lily/api/services/weather-scheduler/readjust-care-schedules'
 import type { CareType, WeatherData } from '@lily/shared'
-import { Rating, ZoneName } from '@lily/shared'
+import { CareDay, CareDays, Rating, ZoneName } from '@lily/shared'
 import { Array, Effect, Layer, Number, pipe } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -135,6 +135,7 @@ const readjustAndApply = async (
       schedule.nextCareAt = new Date(
         schedule.nextCareAt.getTime() + days * oneDayMs
       )
+      schedule.dueDay = CareDays.addDays(CareDay.make(schedule.dueDay), days)
     }
   }
   return days
