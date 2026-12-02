@@ -13,7 +13,7 @@ export default {
   scheduled: {
     title: 'Vacances programmées',
     description:
-      'Les rappels seront automatiquement en pause du {{start}} au {{end}}.',
+      'Les rappels seront automatiquement en pause du {start} au {end}.',
     cancel: 'Annuler les vacances',
     cancelConfirmTitle: 'Annuler les vacances ?',
     cancelConfirmMessage:
@@ -22,13 +22,13 @@ export default {
   active: {
     title: 'Mode vacances activé',
     description:
-      'Les rappels d’entretien sont en pause jusqu’au {{end}}. À la fin de vos vacances, les échéances sont décalées pour reprendre en douceur.',
+      'Les rappels d’entretien sont en pause jusqu’au {end}. À la fin de vos vacances, les échéances sont décalées pour reprendre en douceur.',
     endNow: 'Terminer les vacances maintenant',
     endConfirmTitle: 'Terminer les vacances ?',
     endConfirmMessage:
       'Les rappels reprennent et les calendriers de vos plantes redémarrent à partir de demain.',
     startLocked:
-      'Commencées le {{start}} — seule la date de retour peut changer.',
+      'Commencées le {start} — seule la date de retour peut changer.',
   },
   delegation: {
     title: 'Quelqu’un pour arroser vos plantes ?',
