@@ -1,5 +1,6 @@
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { notificationMocks } from '@lily/api/__tests__/mocks/notification-table'
+import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { NotificationDelivery } from '@lily/api/repositories/notification-delivery.repository'
 import {
   dispatchNow,
@@ -25,7 +26,11 @@ const recordAndDispatch = (
     }).pipe(
       Effect.flatMap(dispatchNow),
       Effect.provide(
-        Layer.mergeAll(notificationMocks(notifications).notices, queue)
+        Layer.mergeAll(
+          notificationMocks(notifications).notices,
+          queue,
+          MockSqlClientLive
+        )
       ),
       Effect.provideService(References.MinimumLogLevel, 'None')
     )
@@ -207,6 +212,7 @@ describe('dispatchNow', () => {
         Effect.provide(
           Layer.mergeAll(
             releaseFails,
+            MockSqlClientLive,
             createMockMessageQueue({
               enqueueFailure: new QueueConnectionError({
                 message: 'redis down',

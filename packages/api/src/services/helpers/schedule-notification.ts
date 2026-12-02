@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import { NotificationRepository } from '@lily/api/repositories/notification.repository'
 import { NotificationDelivery } from '@lily/api/repositories/notification-delivery.repository'
 import { MessageQueue } from '@lily/api/services/message-queue/service'
@@ -117,7 +118,7 @@ export const dispatchNow = (notification: RecordedNotification) =>
         'Failed to enqueue notification, left for the scheduler',
         { type, userId, error }
       ).pipe(
-        Effect.andThen(notifications.releaseUnclaimed([id])),
+        Effect.andThen(transactQuietly(notifications.releaseUnclaimed([id]))),
         Effect.catchTag('SqlError', (releaseError) =>
           Effect.logWarning(
             'Failed to release notification, left for the recovery sweep',

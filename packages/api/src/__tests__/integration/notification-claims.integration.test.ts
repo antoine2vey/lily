@@ -464,10 +464,15 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         ])
 
         const released = await withRepo((repo) =>
-          repo.releaseUnclaimedOlderThan(minutesAgo(10))
+          transactQuietly(repo.releaseUnclaimedOlderThan(minutesAgo(10)))
         )
         const failed = await withRepo((repo) =>
-          repo.failAbandonedDeliveries(minutesAgo(60), 'delivery not confirmed')
+          transactQuietly(
+            repo.failAbandonedDeliveries(
+              minutesAgo(60),
+              'delivery not confirmed'
+            )
+          )
         )
 
         expect(released).toBe(1)
@@ -518,9 +523,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const { waiting, result } = await whileLaterIsHeld(
           () =>
             withRepo((repo) =>
-              repo.failAbandonedDeliveries(
-                minutesAgo(60),
-                'delivery not confirmed'
+              transactQuietly(
+                repo.failAbandonedDeliveries(
+                  minutesAgo(60),
+                  'delivery not confirmed'
+                )
               )
             ),
           () =>
@@ -547,7 +554,9 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
         const { waiting, result } = await whileLaterIsHeld(
           () =>
-            withRepo((repo) => repo.releaseUnclaimedOlderThan(minutesAgo(10))),
+            withRepo((repo) =>
+              transactQuietly(repo.releaseUnclaimedOlderThan(minutesAgo(10)))
+            ),
           () =>
             withRepo((repo) =>
               claimIn(repo, [earlier, later], dequeueOf('msg-late'))
@@ -584,9 +593,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             [earlier]
           )
           const sweep = withRepo((repo) =>
-            repo.failAbandonedDeliveries(
-              minutesAgo(60),
-              'delivery not confirmed'
+            transactQuietly(
+              repo.failAbandonedDeliveries(
+                minutesAgo(60),
+                'delivery not confirmed'
+              )
             )
           )
 
@@ -617,7 +628,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             [earlier]
           )
           const sweep = withRepo((repo) =>
-            repo.releaseUnclaimedOlderThan(minutesAgo(10))
+            transactQuietly(repo.releaseUnclaimedOlderThan(minutesAgo(10)))
           )
 
           expect(await waitsForALock(pool, sweep)).toBe(false)
