@@ -1,3 +1,4 @@
+import { casesAwaitedToTheirEnd } from '@lily/api/__tests__/integration/awaited-cases'
 import { settled } from '@lily/api/__tests__/integration/canopy-layers'
 import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
@@ -55,9 +56,10 @@ import {
   Option,
   References,
 } from 'effect'
+import * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 import pg from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect } from 'vitest'
 
 const BaseLive = Layer.mergeAll(
   ActivityPushTokenRepositoryLive,
@@ -95,6 +97,7 @@ const THIS_DEQUEUE = {
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
   'A delete of what a dead letter names against the worker writing it - Integration',
   () => {
+    const it = casesAwaitedToTheirEnd()
     let pool: pg.Pool
     let db: ReturnType<typeof drizzle<typeof schema>>
     let runtime: ManagedRuntime.ManagedRuntime<
@@ -629,6 +632,17 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
     })
 
+    // Postgres reads two ids of a large table through the primary key, in id
+    // order. It reads them of a small one in the order they were written,
+    // which is the order of the purge. This makes the transaction read a
+    // small table as it reads a large one.
+    const readingByThePrimaryKey = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+      Effect.andThen(
+        sql`SET LOCAL enable_seqscan = off`,
+        sql`SET LOCAL enable_bitmapscan = off`
+      )
+    )
+
     const WRITES = {
       deferUntil: (delivery, ids) =>
         delivery.deferUntil(
@@ -643,13 +657,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         delivery.markManyAsFailed(ids, 'the push failed'),
       setQueuedContent: (delivery, ids) =>
         delivery.setQueuedContent(ids, 'Tip', 'Rotate'),
-      deleteByIds: (delivery, ids) => delivery.deleteByIds(ids),
+      deleteByIds: (delivery, ids) =>
+        Effect.andThen(readingByThePrimaryKey, delivery.deleteByIds(ids)),
     } satisfies Record<
       string,
       (
         delivery: NotificationDelivery['Service'],
         ids: ReadonlyArray<string>
-      ) => Effect.Effect<unknown, SqlError, Transaction>
+      ) => Effect.Effect<unknown, SqlError, Transaction | SqlClient.SqlClient>
     >
 
     const purgedWhileWriting = async (
@@ -711,18 +726,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       }
     )
 
-    it('purges the account while deleteByIds deletes the two rows of a message in a large table, of which the purge has deleted one', async () => {
-      // Postgres reads two ids of a table this large through the primary
-      // key, in id order. In a smaller one it reads them in the order they
-      // were written, which is the order of the purge.
-      const other = await aUserWithADevice()
-      await db.execute(sql`
-        INSERT INTO notifications (type, user_id, scheduled_at, status)
-        SELECT 'daily_tip', ${other}::uuid, now(), 'sent'
-        FROM generate_series(1, 200000)
-      `)
-      await db.execute(sql`ANALYZE notifications`)
-
+    it('purges the account while deleteByIds deletes the two rows of a message through the primary key, of which the purge has deleted one', async () => {
       const now = new Date()
       expect(
         await purgedWhileWriting('deleteByIds', {
