@@ -34,6 +34,7 @@ jest.mock('@/contexts/AuthContext', () => ({
 
 import { useTheme } from '@/hooks/useTheme'
 import { useUser } from '@/hooks/useUser'
+import { useVacation } from '@/hooks/useVacation'
 import { SettingsScreen } from '../SettingsScreen'
 
 const mockedUseUser = useUser as jest.Mock
@@ -169,5 +170,21 @@ describe('SettingsScreen', () => {
 
     expect(screen.getByText('Light')).toBeTruthy()
     expect(screen.getByText('Dark')).toBeTruthy()
+  })
+
+  it('shows the picked return day of an active vacation', () => {
+    mockedUseUser.mockReturnValue({ data: mockUsers[0], isLoading: false })
+    ;(useVacation as jest.Mock).mockReturnValueOnce({
+      data: {
+        status: 'active',
+        startDate: new Date('2024-06-17T00:00:00.000Z'),
+        endDate: new Date('2024-06-20T00:00:00.000Z'),
+      },
+      isLoading: false,
+    })
+
+    renderWithQuery(<SettingsScreen />)
+
+    expect(screen.getByText(/^Until .*Thu, Jun 20/)).toBeTruthy()
   })
 })
