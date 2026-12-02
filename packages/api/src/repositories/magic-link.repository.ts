@@ -5,7 +5,6 @@ import { and, eq, gt, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import {
   Array,
   Context,
-  DateTime,
   Effect,
   String as EffectString,
   Layer,
@@ -65,24 +64,18 @@ export const MagicLinkRepositoryLive = Layer.effect(
 
       findValidByToken: Effect.fn('MagicLinkRepository.findValidByToken')(
         function* (token: string) {
-          const currentTime = nowAsDate()
           const results = yield* db
             .select()
             .from(magicLinks)
-            .where(and(eq(magicLinks.token, token), isNull(magicLinks.usedAt)))
-
-          const record = pipe(results, Array.head, Option.getOrNull)
-
-          if (
-            record &&
-            DateTime.isGreaterThan(
-              DateTime.makeUnsafe(record.expiresAt),
-              DateTime.makeUnsafe(currentTime)
+            .where(
+              and(
+                eq(magicLinks.token, token),
+                isNull(magicLinks.usedAt),
+                gt(magicLinks.expiresAt, nowAsDate())
+              )
             )
-          ) {
-            return record
-          }
-          return null
+
+          return pipe(results, Array.head, Option.getOrNull)
         }
       ),
 

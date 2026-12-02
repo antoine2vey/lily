@@ -1,6 +1,6 @@
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { weatherSnapshots } from '@lily/db/schema'
-import { and, desc, eq, lt } from 'drizzle-orm'
+import { and, desc, eq, gte, lt } from 'drizzle-orm'
 import { Array, Context, DateTime, Duration, Effect, Layer } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
@@ -74,20 +74,18 @@ export const WeatherRepositoryLive = Layer.effect(
             DateTime.nowUnsafe(),
             Duration.days(days)
           )
-          const cutoffDateStr = DateTime.formatIsoDateUtc(cutoffDt)
 
-          const results = yield* db
+          return yield* db
             .select()
             .from(weatherSnapshots)
             .where(
               and(
                 eq(weatherSnapshots.latitude, lat),
-                eq(weatherSnapshots.longitude, lng)
+                eq(weatherSnapshots.longitude, lng),
+                gte(weatherSnapshots.date, DateTime.formatIsoDateUtc(cutoffDt))
               )
             )
             .orderBy(desc(weatherSnapshots.date))
-
-          return Array.filter(results, (r) => r.date >= cutoffDateStr)
         }),
 
       cleanupOldSnapshots: (olderThanDays) =>
