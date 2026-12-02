@@ -207,7 +207,6 @@ describe('Storage Utilities', () => {
     it('should fail if any storage operation fails', async () => {
       mockDeleteItemAsync.mockResolvedValueOnce(undefined)
       mockDeleteItemAsync.mockRejectedValueOnce(new Error('Storage error'))
-      mockDeleteItemAsync.mockResolvedValueOnce(undefined)
 
       const result = await Effect.runPromiseExit(clearAuthStorage)
 
