@@ -8,16 +8,26 @@
 # in SAMPLES seeded traces of STEPS steps. A gap too deep to sample is listed
 # as "scenarios": a named run in its module ends in the violation.
 # The Rust backend needs no Java.
-# Usage: scripts/check-models.sh [file.qnt]
+# A seeded `quint run` uses one thread, whatever --n-threads says, so the
+# checks run JOBS at a time, one per processor by default.
+# The evaluator draws from a counter that starts at the seed. A seed close to
+# another one can replay its traces: seeds 0x1, 0x11 and 0xff all find the
+# violation of la_cooldown10h in the same trace. To sample other traces, move
+# the seed by more than the draws of one run.
+# Usage: [JOBS=n] scripts/check-models.sh [file.qnt]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 source scripts/quint.env
-QUINT=(npx -y "@informalsystems/quint@$QUINT_VERSION")
 STEPS=30
 SAMPLES=30000
 SEED=0x11
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
+if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+	echo "JOBS must be a positive number (got '$JOBS')." >&2
+	exit 2
+fi
 
 # file module invariants verdict # why
 MODELS='
@@ -72,8 +82,9 @@ packages/api/models/queue-claims.qnt queue_alert_first alertedOnce breaks # befo
 packages/api/models/queue-claims.qnt queue_alert_first alertOnlyAfterDeadLetter breaks # before 2717607b
 '
 
-wanted=$(npx -y -p "@informalsystems/quint@$QUINT_VERSION" -c \
-	'node -p "require(process.argv[1]).QUINT_EVALUATOR_VERSION" "$(dirname "$(command -v quint)")/../@informalsystems/quint/dist/src/rust/binaryManager.js"') || wanted=
+quint=$(npx -y -p "@informalsystems/quint@$QUINT_VERSION" -c 'command -v quint') || quint=
+wanted=$(node -p 'require(process.argv[1]).QUINT_EVALUATOR_VERSION' \
+	"$(dirname "$quint")/../@informalsystems/quint/dist/src/rust/binaryManager.js") || wanted=
 if ! [[ "$wanted" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	echo "Could not read which evaluator Quint $QUINT_VERSION runs (got '$wanted')." >&2
 	exit 2
@@ -83,8 +94,82 @@ if [ "$wanted" != "$QUINT_EVALUATOR_VERSION" ]; then
 	exit 2
 fi
 
-only=${1:-}
+check_verdict() {
+	local file=$1 module=$2 invariants=$3 verdict=$4 out got
+	out=$("$quint" run "$file" --main="$module" --invariants ${invariants//,/ } \
+		--max-steps=$STEPS --max-samples=$SAMPLES --seed=$SEED --backend=rust 2>&1) || true
+	if grep -qF '[ok] No violation found' <<<"$out"; then
+		got=holds
+	elif grep -qF '[violation]' <<<"$out" && grep -qF '[State 1]' <<<"$out"; then
+		got=breaks
+	elif grep -qF '[violation]' <<<"$out"; then
+		got='breaks in its first state'
+	else
+		got=errored
+	fi
+	if [ "$got" = "$verdict" ]; then
+		echo "ok   $module $verdict $invariants (${SECONDS}s)"
+	else
+		echo "FAIL $module $got $invariants, expected $verdict"
+		tail -n 40 <<<"$out"
+		return 1
+	fi
+}
+
+check_scenarios() {
+	local file=$1 module=$2 out status
+	out=$("$quint" test "$file" --main="$module" 2>&1) && status=0 || status=$?
+	if [ "$status" -ne 0 ] || ! grep -qE '^ +[0-9]+ passing' <<<"$out" || grep -qE '^ +[0-9]+ failed' <<<"$out"; then
+		echo "FAIL $module scenario tests"
+		tail -n 40 <<<"$out"
+		return 1
+	fi
+	echo "ok   $module $(grep -cE '^ +ok ' <<<"$out") scenario test(s) (${SECONDS}s)"
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkfifo "$tmp/slots"
+exec 3<>"$tmp/slots"
+for ((slot = 0; slot < JOBS; slot++)); do echo >&3; done
+
+pids=()
+started=0
+printed=0
 fails=0
+
+start() {
+	read -r -u 3
+	(
+		SECONDS=0
+		status=0
+		"$@" >"$tmp/$started.out" 2>&1 || status=$?
+		touch "$tmp/$started.done"
+		echo >&3
+		exit "$status"
+	) </dev/null &
+	pids[started]=$!
+	started=$((started + 1))
+	# Quint downloads a missing evaluator on its first run, and two downloads
+	# at once would write the same files. So that run finishes alone.
+	[ -d "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-$QUINT_EVALUATOR_VERSION" ] || print_next
+	print_finished
+}
+
+# Prints the reports in list order, each as soon as every check before it is done.
+print_finished() {
+	while [ "$printed" -lt "$started" ] && [ -e "$tmp/$printed.done" ]; do
+		print_next
+	done
+}
+
+print_next() {
+	wait "${pids[printed]}" || fails=$((fails + 1))
+	cat "$tmp/$printed.out"
+	printed=$((printed + 1))
+}
+
+only=${1:-}
 ran=0
 
 tested=' '
@@ -94,37 +179,16 @@ while read -r file module invariants verdict _; do
 	[ -z "$only" ] || [ "$only" = "$file" ] || continue
 	ran=$((ran + 1))
 	if [ "$verdict" != scenarios ]; then
-		out=$("${QUINT[@]}" run "$file" --main="$module" --invariants ${invariants//,/ } \
-			--max-steps=$STEPS --max-samples=$SAMPLES --seed=$SEED --backend=rust 2>&1) || true
-		if grep -qF '[ok] No violation found' <<<"$out"; then
-			got=holds
-		elif grep -qF '[violation]' <<<"$out" && grep -qF '[State 1]' <<<"$out"; then
-			got=breaks
-		elif grep -qF '[violation]' <<<"$out"; then
-			got='breaks in its first state'
-		else
-			got=errored
-		fi
-		if [ "$got" = "$verdict" ]; then
-			echo "ok   $module $verdict $invariants"
-		else
-			echo "FAIL $module $got $invariants, expected $verdict"
-			tail -n 40 <<<"$out"
-			fails=$((fails + 1))
-		fi
+		start check_verdict "$file" "$module" "$invariants" "$verdict"
 	fi
 
 	case "$tested" in *" $file:$module "*) continue ;; esac
 	tested="$tested$file:$module "
-	out=$("${QUINT[@]}" test "$file" --main="$module" 2>&1) && status=0 || status=$?
-	if [ "$status" -ne 0 ] || ! grep -qE '^ +[0-9]+ passing' <<<"$out" || grep -qE '^ +[0-9]+ failed' <<<"$out"; then
-		echo "FAIL $module scenario tests"
-		tail -n 40 <<<"$out"
-		fails=$((fails + 1))
-	else
-		echo "ok   $module $(grep -cE '^ +ok ' <<<"$out") scenario test(s)"
-	fi
+	start check_scenarios "$file" "$module"
 done <<<"$MODELS"
+while [ "$printed" -lt "$started" ]; do
+	print_next
+done
 
 while read -r file; do
 	[ -z "$only" ] || [ "$only" = "$file" ] || continue
