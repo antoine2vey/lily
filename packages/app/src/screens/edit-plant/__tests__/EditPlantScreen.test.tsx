@@ -46,6 +46,10 @@ import { EditPlantScreen } from '../EditPlantScreen'
 describe('EditPlantScreen', () => {
   it('shows skeleton after delay when plant data is loading', () => {
     jest.useFakeTimers()
+    ;(usePlant as jest.Mock).mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    })
 
     render(<EditPlantScreen />)
 
