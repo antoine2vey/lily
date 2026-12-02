@@ -24,6 +24,8 @@ The knowledge search suite, `src/__tests__/integration/knowledge-search.integrat
 
 A suite that needs a database of its own creates and drops it with `createDatabase` and `dropDatabase` from `src/__tests__/integration/throwaway-database.ts`, and gives the hook that drops it `DROP_HOOK_TIMEOUT_MS`. Both statements run from a session on the `postgres` database of the same server. A session on the test database that is busy with a slow drop fails the idle wait of `deadlocks` (`src/__tests__/integration/lock-waits.ts`) in the next file.
 
+A suite whose cases race sessions and truncate tables in `beforeEach` takes its `it` from `casesAwaitedToTheirEnd` (`src/__tests__/integration/awaited-cases.ts`). Vitest leaves the body of a case that timed out running, and what the body still writes can deadlock with the `TRUNCATE` of the next case. That `it` awaits each body to its end before the next case starts.
+
 A suite's runner, such as `as(userId, effect)`, types its effect as `Effect.Effect<A, E, Provided>`, where `Provided` names the runtime's services, the outbox layer it drains and the mocks it provides (`src/__tests__/integration/reminder-races.integration.test.ts`). `Effect.provide` then narrows the effect to the runtime's services, so a suite that stops providing a layer fails `tsc`. `lint/no-effect-cast-in-suites.grit` fails a cast to `Effect.Effect` in `src/__tests__/integration/`. A service override goes through the service's `.of(...)`, which rejects a key the service does not have.
 
 ## Layout
