@@ -20,21 +20,15 @@ export const PostgresText = Schema.String.check(
   )
 )
 
-export const NotificationId = Schema.String.check(Schema.isUUID())
+const RowId = Schema.String.check(Schema.isGUID())
+
+export const NotificationId = RowId
 
 // One statement binds at most 65535 parameters. Producers send at most 100 ids.
 export const MAX_NOTIFICATION_IDS = 10_000
 
 export const RetryCount = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
-)
-
-// A uuid column as Postgres prints it. `Schema.isUUID` would refuse the ids
-// Postgres stores whose version or variant digit no RFC defines.
-const RowId = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i, {
-    message: 'Expected a uuid as Postgres prints it',
-  })
 )
 
 // The dead letter of a message names its account and its first plant in uuid

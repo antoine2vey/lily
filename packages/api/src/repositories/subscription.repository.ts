@@ -53,7 +53,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 // `users.id` is a uuid, and Postgres refuses to compare it with any other text,
 // such as the anonymous id RevenueCat gives a customer before they sign in.
-const isAccountId = Schema.is(Schema.String.check(Schema.isUUID()))
+const isAccountId = Schema.is(Schema.String.check(Schema.isGUID()))
 
 export const ReservationId = Schema.String.pipe(Schema.brand('ReservationId'))
 export type ReservationId = typeof ReservationId.Type
