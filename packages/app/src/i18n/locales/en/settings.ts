@@ -29,7 +29,7 @@ export default {
     push: 'Push Notifications',
     pushDescription: 'Receive reminders for plant care',
     vacationMode: 'Vacation Mode',
-    vacationActiveUntil: 'Until {{date}}',
+    vacationActiveUntil: 'Until {date}',
     careReminders: 'Care Reminders',
     careRemindersDescription:
       "Get reminded when it's time to water or fertilize",
