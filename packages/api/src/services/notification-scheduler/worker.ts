@@ -4,6 +4,7 @@ import {
   type CreateDeadLetterData,
   type DeadLetterMessage,
   DeadLetterRepository,
+  type Named,
 } from '@lily/api/repositories/dead-letter.repository'
 import { DeviceTokenRepository } from '@lily/api/repositories/device-token.repository'
 import type { NotificationRow } from '@lily/api/repositories/helpers/notification-row'
@@ -411,19 +412,11 @@ export const processMessage = Effect.fn('notification-worker.process')(
 
 const RETRY_DELAYS = [Duration.minutes(1), Duration.minutes(5)] as const
 
-/** The account and the plant the dead letter of `message` names. */
-const namedBy = (message: QueueMessage) => {
-  const firstPlantId = Array.head(message.payload.plantIds)
-  return {
-    userId: message.payload.userId,
-    ...(Option.isSome(firstPlantId) ? { plantId: firstPlantId.value } : {}),
-  }
-}
-
 const deadLetterFor = (
   message: QueueMessage,
   failed: Array.NonEmptyReadonlyArray<FailedAttempt>,
-  error: string
+  error: string,
+  named: Named
 ): CreateDeadLetterData => ({
   originalMessageId: message.id,
   topic: message.topic,
@@ -433,7 +426,7 @@ const deadLetterFor = (
     Array.map(failed, (row) => row.retryCount),
     Order.Number
   ),
-  ...namedBy(message),
+  ...named,
 })
 
 const readSqlState = Schema.decodeUnknownOption(
@@ -453,7 +446,7 @@ const retryLater = Effect.fn('notification-worker.retryLater')(function* (
   const error = String(cause)
   const recorded = transactQuietly(
     Effect.gen(function* () {
-      yield* deadLetterRepo.holdNamed(namedBy(message))
+      const named = yield* deadLetterRepo.holdNamed(message.payload)
       const written = yield* notificationRepo.retryLater(
         message.payload.notificationIds,
         claim,
@@ -464,7 +457,9 @@ const retryLater = Effect.fn('notification-worker.retryLater')(function* (
       )
       const failed = Array.filter(written, (row) => row.status === 'failed')
       if (Array.isReadonlyArrayNonEmpty(failed)) {
-        yield* deadLetterRepo.create(deadLetterFor(message, failed, error))
+        yield* deadLetterRepo.create(
+          deadLetterFor(message, failed, error, named)
+        )
       }
       return written
     })
@@ -521,7 +516,7 @@ const settleEarlierDelivery = Effect.fn(
   const { notificationIds } = message.payload
   yield* transactQuietly(
     Effect.gen(function* () {
-      yield* deadLetterRepo.holdNamed(namedBy(message))
+      const named = yield* deadLetterRepo.holdNamed(message.payload)
       const failed = yield* notificationRepo.failUnconfirmed(
         notificationIds,
         message.id,
@@ -530,7 +525,7 @@ const settleEarlierDelivery = Effect.fn(
       )
       if (Array.isReadonlyArrayNonEmpty(failed)) {
         yield* deadLetterRepo.create(
-          deadLetterFor(message, failed, UNCONFIRMED)
+          deadLetterFor(message, failed, UNCONFIRMED, named)
         )
       }
     })

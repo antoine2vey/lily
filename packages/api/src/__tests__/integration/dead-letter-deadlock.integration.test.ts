@@ -484,6 +484,31 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
+    it('removes the plant the dead letter names in place of a removed first plant while the worker is about to write it', async () => {
+      const userId = await aUserWithADevice()
+      const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
+      const plantId = await aPlantOf(userId)
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        retryCount: 2,
+      })
+
+      const outcome = await deleteWhileTheWorkerIsPaused(
+        userId,
+        () => consume(`exhausted-${id}`, userId, id, [removed, plantId]),
+        remove(userId, plantId)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        worker: 'Success',
+        delete: 'Success',
+        deadlocks: 0,
+      })
+      expect(await plantsLeft(plantId)).toBe(0)
+    })
+
     it('names no plant in the dead letter of a message whose every plant is removed', async () => {
       const userId = await aUserWithADevice()
       const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
