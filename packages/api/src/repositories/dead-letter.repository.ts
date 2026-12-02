@@ -1,8 +1,10 @@
-import { pinAccounts } from '@lily/api/kernel/locks'
+import { lockRowsNamed, pinAccounts } from '@lily/api/kernel/locks'
+import type { Transaction } from '@lily/api/kernel/transact'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import {
   deadLetterMessages,
   ONE_DEAD_LETTER_PER_MESSAGE,
+  plants,
   users,
 } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
@@ -33,7 +35,7 @@ export interface DeadLetterMessage {
   plantId: string | null
 }
 
-const isAccountId = Schema.is(Schema.String.check(Schema.isUUID()))
+const isRowId = Schema.is(Schema.String.check(Schema.isUUID()))
 
 const mapToDeadLetterMessage = (
   row: typeof deadLetterMessages.$inferSelect
@@ -57,13 +59,17 @@ export type AlertOwed =
 
 export interface IDeadLetterRepository {
   /**
-   * Reads the account `FOR KEY SHARE`, the lock the `user_id` of a dead
-   * letter takes at `create`. A transaction that locks notification rows
-   * before that `create` calls this first: an account purge holds the account
-   * while its cascade waits for those rows, so the two would deadlock. An id
-   * that is not a UUID names no account, so it reads nothing.
+   * Reads the account and the plant a dead letter names `FOR KEY SHARE`, the
+   * locks its `user_id` and `plant_id` take at `create`. A transaction that
+   * locks notification rows before that `create` calls this first: a delete
+   * of the account or of the plant holds that row while its cascade waits for
+   * the notification rows, so the two would deadlock. The account comes
+   * first, because a purge deletes the account and then, by cascade, its
+   * plants. An id that is not a UUID names no row, so it reads nothing.
    */
-  readonly holdAccount: (userId: string) => Effect.Effect<void, SqlError>
+  readonly holdNamed: (
+    named: Pick<CreateDeadLetterData, 'userId' | 'plantId'>
+  ) => Effect.Effect<void, SqlError, Transaction>
   /** `null` when the message already has a dead letter. */
   readonly create: (
     data: CreateDeadLetterData
@@ -97,13 +103,26 @@ export const DeadLetterRepositoryLive = Layer.effect(
     const db = yield* PgDrizzle.PgDrizzle
 
     return {
-      holdAccount: Effect.fn('DeadLetterRepository.holdAccount')(function* (
-        userId: string
-      ) {
-        if (!isAccountId(userId)) return
-        yield* pinAccounts(
-          db.select({ id: users.id }).from(users).where(eq(users.id, userId))
-        )
+      holdNamed: Effect.fn('DeadLetterRepository.holdNamed')(function* ({
+        userId,
+        plantId,
+      }) {
+        if (isRowId(userId)) {
+          yield* pinAccounts(
+            db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+          )
+        }
+        if (isRowId(plantId)) {
+          yield* lockRowsNamed(
+            'Plant',
+            'key share',
+            [plantId],
+            db
+              .select({ id: plants.id })
+              .from(plants)
+              .where(eq(plants.id, plantId))
+          )
+        }
       }),
 
       create: Effect.fn('DeadLetterRepository.create')(function* (

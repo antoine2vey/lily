@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import {
   type AlertOwed,
   type CreateDeadLetterData,
@@ -410,25 +411,30 @@ export const processMessage = Effect.fn('notification-worker.process')(
 
 const RETRY_DELAYS = [Duration.minutes(1), Duration.minutes(5)] as const
 
-const deadLetterFor = (
-  message: QueueMessage,
-  failed: Array.NonEmptyReadonlyArray<FailedAttempt>,
-  error: string
-): CreateDeadLetterData => {
+/** The account and the plant the dead letter of `message` names. */
+const namedBy = (message: QueueMessage) => {
   const firstPlantId = Array.head(message.payload.plantIds)
   return {
-    originalMessageId: message.id,
-    topic: message.topic,
-    payload: message.payload,
-    error,
-    retryCount: Array.max(
-      Array.map(failed, (row) => row.retryCount),
-      Order.Number
-    ),
     userId: message.payload.userId,
     ...(Option.isSome(firstPlantId) ? { plantId: firstPlantId.value } : {}),
   }
 }
+
+const deadLetterFor = (
+  message: QueueMessage,
+  failed: Array.NonEmptyReadonlyArray<FailedAttempt>,
+  error: string
+): CreateDeadLetterData => ({
+  originalMessageId: message.id,
+  topic: message.topic,
+  payload: message.payload,
+  error,
+  retryCount: Array.max(
+    Array.map(failed, (row) => row.retryCount),
+    Order.Number
+  ),
+  ...namedBy(message),
+})
 
 const readSqlState = Schema.decodeUnknownOption(
   Schema.Struct({ code: Schema.String })
@@ -443,12 +449,11 @@ const retryLater = Effect.fn('notification-worker.retryLater')(function* (
   const notificationRepo = yield* NotificationDelivery
   const deadLetterRepo = yield* DeadLetterRepository
   const alerter = yield* Alerter
-  const sql = yield* SqlClient.SqlClient
   const now = yield* DateTime.now
   const error = String(cause)
-  const recorded = sql.withTransaction(
+  const recorded = transactQuietly(
     Effect.gen(function* () {
-      yield* deadLetterRepo.holdAccount(message.payload.userId)
+      yield* deadLetterRepo.holdNamed(namedBy(message))
       const written = yield* notificationRepo.retryLater(
         message.payload.notificationIds,
         claim,
@@ -513,11 +518,10 @@ const settleEarlierDelivery = Effect.fn(
 )(function* (message: QueueMessage, dequeuedAt: Date) {
   const notificationRepo = yield* NotificationDelivery
   const deadLetterRepo = yield* DeadLetterRepository
-  const sql = yield* SqlClient.SqlClient
   const { notificationIds } = message.payload
-  yield* sql.withTransaction(
+  yield* transactQuietly(
     Effect.gen(function* () {
-      yield* deadLetterRepo.holdAccount(message.payload.userId)
+      yield* deadLetterRepo.holdNamed(namedBy(message))
       const failed = yield* notificationRepo.failUnconfirmed(
         notificationIds,
         message.id,

@@ -17,7 +17,7 @@ export const createMockDeadLetterRepository = (
   const unalerted = new Map<string, DeadLetterMessage>()
   const written = new Set<string>()
   const repo: IDeadLetterRepository = {
-    holdAccount: () => Effect.void,
+    holdNamed: () => Effect.void,
     create: (data) =>
       Effect.sync(() => {
         if (written.has(data.originalMessageId)) return null

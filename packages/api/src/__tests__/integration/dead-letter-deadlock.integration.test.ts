@@ -1,4 +1,5 @@
 import { settled } from '@lily/api/__tests__/integration/canopy-layers'
+import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
   deadlocks,
   sessionsWaitingForALock,
@@ -6,10 +7,12 @@ import {
 import { NoStoredPhotosLive } from '@lily/api/__tests__/mocks/account-photo.repository'
 import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
+import { createInMemoryGCS } from '@lily/api/__tests__/mocks/gcs.service'
 import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createFailingPushService } from '@lily/api/__tests__/mocks/push.service'
 import { createInMemoryRedisQueue } from '@lily/api/__tests__/mocks/redis-queue'
+import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
@@ -25,6 +28,7 @@ import { NotificationDeliveryLive } from '@lily/api/repositories/notification-de
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
 import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
+import { StoredRefRepositoryLive } from '@lily/api/repositories/stored-ref.repository'
 import { SubscriptionRepositoryLive } from '@lily/api/repositories/subscription.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
 import { MessageQueue } from '@lily/api/services/message-queue/service'
@@ -32,6 +36,7 @@ import { consumeNext } from '@lily/api/services/notification-scheduler/worker'
 import { purgeAccount } from '@lily/api/services/user/helpers/purge-account'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
+import { Rating } from '@lily/shared'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, ManagedRuntime, References } from 'effect'
@@ -54,6 +59,7 @@ const BaseLive = Layer.mergeAll(
   PlantRepositoryLive,
   RefreshTokenRepositoryLive,
   RoomRepositoryLive,
+  StoredRefRepositoryLive,
   SubscriptionRepositoryLive,
   UserRepositoryLive
 ).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
@@ -66,7 +72,7 @@ const PAUSE_KEYSPACE = 457_457
 const MINUTE = 60_000
 
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
-  'An account purge against a worker writing a dead letter - Integration',
+  'A delete of what a dead letter names against the worker writing it - Integration',
   () => {
     let pool: pg.Pool
     let db: ReturnType<typeof drizzle<typeof schema>>
@@ -81,6 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           Effect.provide(
             Layer.mergeAll(
               createMockEventBus(),
+              createInMemoryGCS().layer,
               NoStoredPhotosLive,
               createMockLimitChecker(),
               createMockMessageQueue(),
@@ -113,7 +120,25 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return user.id
     }
 
-    const aQueuedTip = async (
+    const aPlantOf = async (userId: string) => {
+      const [plant] = await db
+        .insert(schema.plants)
+        .values({
+          userId,
+          createdByUserId: userId,
+          name: 'Fern',
+          health: 'HEALTHY',
+          humidityRating: Rating.make(3),
+          lightingRating: Rating.make(3),
+          petToxicityRating: Rating.make(1),
+          wateringRating: Rating.make(3),
+        })
+        .returning({ id: schema.plants.id })
+      if (!plant) throw new Error('plant insert returned nothing')
+      return plant.id
+    }
+
+    const aQueuedPush = async (
       userId: string,
       delivery: Partial<typeof schema.notifications.$inferInsert>
     ) => {
@@ -134,12 +159,17 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return row.id
     }
 
-    const consume = (messageId: string, userId: string, id: string) => {
+    const consume = (
+      messageId: string,
+      userId: string,
+      id: string,
+      plantIds: ReadonlyArray<string> = []
+    ) => {
       const { queue } = createInMemoryRedisQueue([
         JSON.stringify({
           id: messageId,
           topic: 'daily_tip',
-          payload: { userId, notificationIds: [id], plantIds: [] },
+          payload: { userId, notificationIds: [id], plantIds },
           retryCount: 0,
           createdAt: new Date().toISOString(),
           scheduledAt: new Date().toISOString(),
@@ -151,13 +181,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     }
 
     /**
-     * Pauses the worker at its dead-letter insert, which comes after it locked
-     * the notification row, starts the purge, and lets the worker go once the
-     * purge waits or has ended.
+     * Starts `first`, which stops at the row trigger `pauseAt`, then `second`,
+     * and lets `first` go once `second` waits or has ended.
      */
-    const purgeWhileTheWorkerIsPaused = async (
-      userId: string,
-      worker: () => Promise<string>
+    const raced = async (
+      pauseAt: string,
+      first: () => Promise<string>,
+      second: () => Promise<string>
     ) => {
       const pause = `pause_dlq_${crypto.randomUUID().replaceAll('-', '')}`
       const before = await deadlocks(pool)
@@ -165,32 +195,64 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       try {
         await gate.query('SELECT pg_advisory_lock($1, 0)', [PAUSE_KEYSPACE])
         await pool.query(
-          `CREATE FUNCTION ${pause}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0); RETURN NEW; END $$`
+          `CREATE FUNCTION ${pause}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0); RETURN COALESCE(NEW, OLD); END $$`
         )
         await pool.query(
-          `CREATE TRIGGER ${pause} BEFORE INSERT ON dead_letter_messages FOR EACH ROW WHEN (NEW.user_id = '${userId}') EXECUTE FUNCTION ${pause}()`
+          `CREATE TRIGGER ${pause} ${pauseAt} EXECUTE FUNCTION ${pause}()`
         )
 
-        const working = worker()
+        const leading = first()
         const paused = await sessionsWaitingForALock(pool, 1)
         const ended = new AbortController()
-        const purging = endingOf(settled(purgeAccount(userId))).finally(() =>
-          ended.abort()
-        )
+        const following = second().finally(() => ended.abort())
         await sessionsWaitingForALock(pool, 2, ended.signal)
         await gate.query('SELECT pg_advisory_unlock_all()')
 
-        const outcome = {
+        const endings = { first: await leading, second: await following }
+        return {
           paused,
-          worker: await working,
-          purge: await purging,
+          ...endings,
+          deadlocks: (await deadlocks(pool)) - before,
         }
-        return { ...outcome, deadlocks: (await deadlocks(pool)) - before }
       } finally {
         await gate.query('SELECT pg_advisory_unlock_all()')
         gate.release()
         await pool.query(`DROP FUNCTION IF EXISTS ${pause}() CASCADE`)
       }
+    }
+
+    /**
+     * Pauses the worker at its dead-letter insert, which comes after it locked
+     * the notification row, and deletes meanwhile.
+     */
+    const deleteWhileTheWorkerIsPaused = async (
+      userId: string,
+      worker: () => Promise<string>,
+      rival: () => Promise<string>
+    ) => {
+      const { first, second, ...seen } = await raced(
+        `BEFORE INSERT ON dead_letter_messages FOR EACH ROW WHEN (NEW.user_id = '${userId}')`,
+        worker,
+        rival
+      )
+      return { ...seen, worker: first, delete: second }
+    }
+
+    const purge = (userId: string) => () =>
+      endingOf(settled(purgeAccount(userId)))
+
+    const remove = (userId: string, plantId: string) => () =>
+      endingOf(
+        settled(removeAsCurrentUser(plantId)).pipe(
+          Effect.provide(createMockCurrentUser({ id: userId }))
+        )
+      )
+
+    const plantsLeft = async (plantId: string) => {
+      const { rows } = await db.execute(
+        sql`SELECT 1 FROM plants WHERE id = ${plantId}::uuid`
+      )
+      return rows.length
     }
 
     const leftOf = async (userId: string) => {
@@ -224,16 +286,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     it('purges the account while the worker is between failing a push for the last time and writing its dead letter', async () => {
       const userId = await aUserWithADevice()
-      const id = await aQueuedTip(userId, { retryCount: 2 })
+      const id = await aQueuedPush(userId, { retryCount: 2 })
 
-      const outcome = await purgeWhileTheWorkerIsPaused(userId, () =>
-        consume(`exhausted-${id}`, userId, id)
+      const outcome = await deleteWhileTheWorkerIsPaused(
+        userId,
+        () => consume(`exhausted-${id}`, userId, id),
+        purge(userId)
       )
 
       expect(outcome).toEqual({
         paused: 1,
         worker: 'Success',
-        purge: 'Success',
+        delete: 'Success',
         deadlocks: 0,
       })
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
@@ -242,20 +306,102 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     it('purges the account while the worker is between failing an unconfirmed earlier push and writing its dead letter', async () => {
       const userId = await aUserWithADevice()
       const messageId = `redelivered-${crypto.randomUUID()}`
-      const id = await aQueuedTip(userId, {
+      const id = await aQueuedPush(userId, {
         deliveryMessageId: messageId,
         deliveryClaim: 'the-dequeue-before',
         pushStartedAt: new Date(Date.now() - MINUTE),
       })
 
-      const outcome = await purgeWhileTheWorkerIsPaused(userId, () =>
-        consume(messageId, userId, id)
+      const outcome = await deleteWhileTheWorkerIsPaused(
+        userId,
+        () => consume(messageId, userId, id),
+        purge(userId)
       )
 
       expect(outcome).toEqual({
         paused: 1,
         worker: 'Success',
-        purge: 'Success',
+        delete: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('removes the plant while the worker is between failing its push for the last time and writing its dead letter', async () => {
+      const userId = await aUserWithADevice()
+      const plantId = await aPlantOf(userId)
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        retryCount: 2,
+      })
+
+      const outcome = await deleteWhileTheWorkerIsPaused(
+        userId,
+        () => consume(`exhausted-${id}`, userId, id, [plantId]),
+        remove(userId, plantId)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        worker: 'Success',
+        delete: 'Success',
+        deadlocks: 0,
+      })
+      expect(await plantsLeft(plantId)).toBe(0)
+    })
+
+    it('removes the plant while the worker is between failing its unconfirmed earlier push and writing its dead letter', async () => {
+      const userId = await aUserWithADevice()
+      const plantId = await aPlantOf(userId)
+      const messageId = `redelivered-${crypto.randomUUID()}`
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        deliveryMessageId: messageId,
+        deliveryClaim: 'the-dequeue-before',
+        pushStartedAt: new Date(Date.now() - MINUTE),
+      })
+
+      const outcome = await deleteWhileTheWorkerIsPaused(
+        userId,
+        () => consume(messageId, userId, id, [plantId]),
+        remove(userId, plantId)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        worker: 'Success',
+        delete: 'Success',
+        deadlocks: 0,
+      })
+      expect(await plantsLeft(plantId)).toBe(0)
+    })
+
+    it('purges the account while the worker settles an unconfirmed push of a plant the purge has not reached yet', async () => {
+      const userId = await aUserWithADevice()
+      const plantId = await aPlantOf(userId)
+      const messageId = `redelivered-${crypto.randomUUID()}`
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        deliveryMessageId: messageId,
+        deliveryClaim: 'the-dequeue-before',
+        pushStartedAt: new Date(Date.now() - MINUTE),
+      })
+
+      // The purge deletes the account, then this row, then the plant, so it
+      // stops holding the account and not yet the plant.
+      const outcome = await raced(
+        `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${id}')`,
+        purge(userId),
+        () => consume(messageId, userId, id, [plantId])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: 'Success',
         deadlocks: 0,
       })
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
@@ -263,7 +409,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     it('retries a failed message whose user id is not an account id', async () => {
       const userId = await aUserWithADevice()
-      const id = await aQueuedTip(userId, {})
+      const id = await aQueuedPush(userId, {})
 
       const worker = await consume(`misnamed-${id}`, 'not-an-account', id)
 
