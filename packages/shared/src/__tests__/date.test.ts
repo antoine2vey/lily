@@ -56,6 +56,16 @@ const createFixedDateTime = (
     millisecond: 0,
   })
 
+const atDeviceWallTime = (
+  year: number,
+  month: number,
+  day: number,
+  hour: number
+): DateTime.DateTime =>
+  DateTime.makeUnsafe(new Date(year, month - 1, day, hour).getTime())
+
+const FIRST_AND_LAST_HOUR = [0, 23]
+
 describe('Date Utilities', () => {
   describe('parseApiDate', () => {
     it('should parse a Date object', () => {
@@ -307,31 +317,36 @@ describe('Date Utilities', () => {
   })
 
   describe('formatShortDate', () => {
-    it('should format with weekday, month, and day', () => {
-      const dateTime = createFixedDateTime(2024, 6, 17) // Monday
-      const result = formatShortDate(dateTime)
-      expect(result).toContain('17')
-      expect(result.length).toBeGreaterThan(0)
-    })
+    it.each(FIRST_AND_LAST_HOUR)(
+      'prints the day the device is in at %i:00',
+      (hour) => {
+        expect(
+          formatShortDate(atDeviceWallTime(2024, 6, 17, hour), 'en-US')
+        ).toBe('Mon, Jun 17')
+      }
+    )
   })
 
   describe('formatLongDate', () => {
-    it('should format with month, day, and year', () => {
-      const dateTime = createFixedDateTime(2024, 6, 15)
-      const result = formatLongDate(dateTime)
-      expect(result).toContain('2024')
-      expect(result).toContain('15')
-      expect(result.length).toBeGreaterThan(0)
-    })
+    it.each(FIRST_AND_LAST_HOUR)(
+      'prints the day the device is in at %i:00',
+      (hour) => {
+        expect(
+          formatLongDate(atDeviceWallTime(2024, 6, 15, hour), 'en-US')
+        ).toBe('June 15, 2024')
+      }
+    )
   })
 
   describe('formatDateWithWeekday', () => {
-    it('should include weekday in format', () => {
-      const dateTime = createFixedDateTime(2024, 6, 17) // Monday
-      const result = formatDateWithWeekday(dateTime)
-      expect(result).toContain('17')
-      expect(result.length).toBeGreaterThan(0)
-    })
+    it.each(FIRST_AND_LAST_HOUR)(
+      'prints the day the device is in at %i:00',
+      (hour) => {
+        expect(
+          formatDateWithWeekday(atDeviceWallTime(2024, 6, 17, hour), 'en-US')
+        ).toBe('Monday, Jun 17')
+      }
+    )
   })
 
   describe('formatMemberSince', () => {
@@ -745,11 +760,14 @@ describe('Date Utilities', () => {
       expect(result).toBe(1)
     })
 
-    it('should handle last day of month', () => {
-      const dec31 = createFixedDateTime(2024, 12, 31)
-      const formatted = formatShortDate(dec31)
-      expect(formatted).toContain('31')
-    })
+    it.each(FIRST_AND_LAST_HOUR)(
+      'keeps the last day of the year at %i:00 on the device',
+      (hour) => {
+        expect(
+          formatShortDate(atDeviceWallTime(2024, 12, 31, hour), 'en-US')
+        ).toBe('Tue, Dec 31')
+      }
+    )
   })
 
   describe('timezone-aware functions', () => {
