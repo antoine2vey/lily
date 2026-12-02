@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
   dropDatabase,
 } from '@lily/api/__tests__/integration/throwaway-database'
 import { runMigrations } from '@lily/db/migrator'
@@ -73,7 +74,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     afterAll(async () => {
       await pool.end()
       await dropDatabase(adminUrl, databaseName)
-    })
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('serves the same plants as CATALOG', () => {
       const database = scientificNames(rows)

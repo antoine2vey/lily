@@ -7,6 +7,7 @@ import {
 import { holdRowUntilWaited } from '@lily/api/__tests__/integration/lock-waits'
 import {
   createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
   dropDatabase,
 } from '@lily/api/__tests__/integration/throwaway-database'
 import {
@@ -111,7 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await runtime.dispose()
       await pool.end()
       await dropDatabase(adminUrl, databaseName)
-    })
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('applied the partial unique index over a table that already holds duplicates', async () => {
       const result = await pool.query<{ indexdef: string }>(

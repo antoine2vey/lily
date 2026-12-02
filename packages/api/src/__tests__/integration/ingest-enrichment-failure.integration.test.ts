@@ -6,6 +6,7 @@ import {
 } from '@lily/api/__tests__/integration/knowledge-tables'
 import {
   createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
   dropDatabase,
 } from '@lily/api/__tests__/integration/throwaway-database'
 import {
@@ -230,7 +231,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await runtime.dispose()
       await pool.end()
       await dropDatabase(adminUrl, databaseName)
-    })
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('stores raw chunks and completes the job when enrichment keeps hitting a quota error', async () => {
       mockedGenerateText.mockRejectedValue(quotaExceeded())

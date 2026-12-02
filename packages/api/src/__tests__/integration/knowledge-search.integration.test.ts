@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
   dropDatabase,
 } from '@lily/api/__tests__/integration/throwaway-database'
 import { createMockDeadLetterRepository } from '@lily/api/__tests__/mocks/dead-letter.repository'
@@ -170,7 +171,7 @@ describe.skipIf(!process.env.KNOWLEDGE_DATABASE_URL_TEST)(
       await runtime.dispose()
       await pool.end()
       await dropDatabase(adminUrl, databaseName)
-    })
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('returns a chunk that only full-text search found, after the vector hit, and nothing below the vector threshold', async () => {
       const vectorHit = await insertChunk(

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
   dropDatabase,
 } from '@lily/api/__tests__/integration/throwaway-database'
 import { Array, Option, Record, String } from 'effect'
@@ -88,7 +89,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
       await rm(workDir, { recursive: true, force: true })
       await dropDatabase(adminUrl, databaseName)
-    })
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('applies each pending file exactly once when two runners start together', async () => {
       await writeMigrations({
