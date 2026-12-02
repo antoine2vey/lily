@@ -108,8 +108,17 @@ jest.mock('@marceloterreiro/flash-calendar', () => {
 
   return {
     Calendar,
-    toDateId: (date: Date) => date.toISOString().split('T')[0],
-    fromDateId: (id: string) => new Date(`${id}T00:00:00.000Z`),
+    // Like the library, both read the day in the device zone.
+    toDateId: (date: Date) =>
+      [
+        date.getFullYear(),
+        `${date.getMonth() + 1}`.padStart(2, '0'),
+        `${date.getDate()}`.padStart(2, '0'),
+      ].join('-'),
+    fromDateId: (id: string) => {
+      const [year = 0, month = 1, day = 1] = id.split('-').map(Number)
+      return new Date(year, month - 1, day)
+    },
     useDateRange: ({
       startId,
       endId,

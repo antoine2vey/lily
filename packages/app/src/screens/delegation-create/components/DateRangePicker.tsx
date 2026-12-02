@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons'
-import { formatShortDate, parseApiDate } from '@lily/shared'
+import { formatPlainDateShort } from '@lily/shared'
 import { Calendar } from '@marceloterreiro/flash-calendar'
 import { DateTime, Option, pipe } from 'effect'
 import { useCallback, useRef } from 'react'
@@ -60,8 +60,7 @@ export function DateRangePicker({
   const formatDate = (dateId: string | null): string =>
     pipe(
       Option.fromNullishOr(dateId),
-      Option.flatMap((id) => parseApiDate(id)),
-      Option.map((dt) => formatShortDate(dt)),
+      Option.map(formatPlainDateShort),
       Option.getOrElse(() => t('dateRange.selectDate'))
     )
 
