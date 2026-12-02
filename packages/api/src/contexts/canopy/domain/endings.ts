@@ -47,10 +47,7 @@ const LEAVING_WITH: Record<
 /**
  * What becomes of the undelivered notices the leaver has on the canopy's
  * plants. `keep` is for a leaver whose account is deleted in the same
- * transaction: the delete of the account takes them, and it must be the first
- * lock that transaction takes on a notification of the account. A delivery
- * move holds the account before it locks such a row, so a row deleted ahead
- * of the account deadlocks with it.
+ * transaction, which takes them: see `AccountDeletion`.
  */
 export type LeaverNotices = 'drop' | 'keep'
 

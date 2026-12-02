@@ -20,6 +20,7 @@ import {
   type BadRange,
   callOff,
   discardForDeletedAccount,
+  discardForPurgedAccount,
   type Held,
   request,
   type Vacation,
@@ -33,6 +34,7 @@ import {
   type Releasable,
   statusOf,
 } from '@lily/api/contexts/absence/store'
+import type { AccountDeletion } from '@lily/api/kernel/account-deletion'
 import { eachIsolated, type Tally } from '@lily/api/kernel/each-isolated'
 import { Outbox } from '@lily/api/kernel/outbox'
 import { type RefusalTable, refusals } from '@lily/api/kernel/refusals'
@@ -173,11 +175,13 @@ export class Absence extends Context.Service<
     ) => Effect.Effect<void, SqlError, Transaction>
     /**
      * Cancels every open delegation of the user and ends their vacation.
-     * Tells nobody and moves no due day. Keeps `SqlError` so the cleanup can
-     * isolate one failing account.
+     * Tells nobody and moves no due day. A hard deletion sweeps no muted
+     * notice either. Keeps `SqlError` so the cleanup can isolate one failing
+     * account.
      */
     readonly releaseForDeletion: (
-      userId: string
+      userId: string,
+      account: AccountDeletion
     ) => Effect.Effect<void, SqlError, Transaction>
   }
 >()('absence/Absence') {}
@@ -325,9 +329,15 @@ const record = {
   ) => Effect.Effect<RecordedNotification, SqlError, NotificationRepository>
 >
 
+const DISCARDED_FOR = {
+  soft: discardForDeletedAccount,
+  hard: discardForPurgedAccount,
+} satisfies Record<AccountDeletion, typeof discardForDeletedAccount>
+
 export const releasedForDeletion = (
   { openDelegations, vacation }: Releasable,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  account: AccountDeletion
 ): KernelDecision<AbsenceWrite, AbsenceEvent, void> => {
   const decided: ReadonlyArray<
     KernelDecision<AbsenceWrite, AbsenceEvent, unknown, Notice>
@@ -336,7 +346,7 @@ export const releasedForDeletion = (
       releaseForDeletedAccount(delegation, now)
     ),
     ...Option.toArray(
-      Option.map(vacation, (held) => discardForDeletedAccount(held, now))
+      Option.map(vacation, (held) => DISCARDED_FOR[account](held, now))
     ),
   ]
   return decision(
@@ -508,10 +518,10 @@ export const AbsenceLive = Layer.effect(
         store
           .holdForDeletion(userId)
           .pipe(Effect.withSpan('absence.holdForDeletion')),
-      releaseForDeletion: (userId) =>
+      releaseForDeletion: (userId, account) =>
         Effect.flatMap(DateTime.now, (now) =>
           body(store.lockForRelease(userId, now), (held) =>
-            Result.succeed(releasedForDeletion(held, now))
+            Result.succeed(releasedForDeletion(held, now, account))
           )
         ).pipe(Effect.withSpan('absence.releaseForDeletion')),
     })

@@ -45,6 +45,7 @@ import {
   PlantScope,
   RoomScope,
 } from '@lily/api/contexts/canopy/store/lock-plan'
+import type { AccountDeletion } from '@lily/api/kernel/account-deletion'
 import { Outbox } from '@lily/api/kernel/outbox'
 import { Actor, type PlantPermit } from '@lily/api/kernel/permit'
 import { type RefusalTable, refusals } from '@lily/api/kernel/refusals'
@@ -102,12 +103,6 @@ import type { SqlError } from 'effect/sql/SqlError'
 interface InCanopy {
   readonly canopyId: CanopyId
 }
-
-/**
- * A soft deletion keeps the account row for the grace period. A hard one
- * deletes it, and every notification of the account with it.
- */
-export type AccountDeletion = 'soft' | 'hard'
 
 const NOTICES_OF_THE_DELETED = {
   soft: 'drop',

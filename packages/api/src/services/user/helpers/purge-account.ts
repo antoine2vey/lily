@@ -15,8 +15,7 @@ export const purgeAccount = (userId: string) =>
     const userRepo = yield* UserRepository
 
     // Nothing before the delete of the user may lock a notification of
-    // theirs: a delivery move holds the account, then waits for that row, and
-    // the delete of the user waits for the move. Hence the hard leave.
+    // theirs, hence `hard` twice: see `AccountDeletion`.
     const leaving = canopy.leaveForDeletion(userId, 'hard')
 
     // Deleted after the user: a webhook that holds the account makes that
@@ -25,7 +24,7 @@ export const purgeAccount = (userId: string) =>
     // Postgres answers in lowercase whatever case the caller gave.
     return yield* leaving(
       eraseAccountPhotos(userId).pipe(
-        Effect.andThen(absence.releaseForDeletion(userId)),
+        Effect.andThen(absence.releaseForDeletion(userId, 'hard')),
         Effect.andThen(userRepo.delete(userId)),
         Effect.tap((deleted) =>
           Option.match(Option.fromNullishOr(deleted), {
