@@ -5,6 +5,7 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockPushService } from '@lily/api/__tests__/mocks/push.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { CareReadsLive } from '@lily/api/contexts/care'
+import { Transaction } from '@lily/api/kernel/transact'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
 import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
@@ -179,7 +180,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
               Effect.promise(hooks.before ?? noop).pipe(
                 Effect.andThen(Effect.sync(() => writes.push({ title, body }))),
                 Effect.andThen(base.setQueuedContent(ids, title, body)),
-                Effect.andThen(Effect.promise(hooks.after ?? noop))
+                Effect.andThen(
+                  Effect.flatMap(Transaction, (transaction) =>
+                    transaction.afterCommit(Effect.promise(hooks.after ?? noop))
+                  )
+                )
               ),
           })
         })

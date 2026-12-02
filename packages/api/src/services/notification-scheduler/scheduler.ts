@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import type { NotificationRow } from '@lily/api/repositories/helpers/notification-row'
 import {
   type DeferredNotification,
@@ -143,8 +144,8 @@ export const pollAndEnqueue = Effect.gen(function* () {
     })
   }
 
-  yield* notificationRepo.deleteByIds(dropIds)
-  yield* notificationRepo.deferUntil(deferred, Option.none())
+  yield* transactQuietly(notificationRepo.deleteByIds(dropIds))
+  yield* transactQuietly(notificationRepo.deferUntil(deferred, Option.none()))
 
   if (validNotifications.length === 0) return filledBatch
 
@@ -214,10 +215,12 @@ export const pollAndEnqueue = Effect.gen(function* () {
           yield* Option.match(rendered, {
             onNone: () => Effect.void,
             onSome: ({ push }) =>
-              notificationRepo.setQueuedContent(
-                notificationIds,
-                push.title,
-                push.body
+              transactQuietly(
+                notificationRepo.setQueuedContent(
+                  notificationIds,
+                  push.title,
+                  push.body
+                )
               ),
           })
         }

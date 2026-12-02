@@ -355,15 +355,19 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         await withRepo((repo) =>
           Effect.andThen(
             claimIn(repo, ids, dequeueOf('msg-a')),
-            repo.markManyAsSent(
-              ids.map((id) => ({ id, title: 'New follower', body: 'Ada' }))
+            transactQuietly(
+              repo.markManyAsSent(
+                ids.map((id) => ({ id, title: 'New follower', body: 'Ada' }))
+              )
             )
           )
         )
         const late = await withRepo((repo) =>
           claimIn(repo, ids, dequeueOf('msg-a'))
         )
-        await withRepo((repo) => repo.markManyAsFailed(ids, 'too late'))
+        await withRepo((repo) =>
+          transactQuietly(repo.markManyAsFailed(ids, 'too late'))
+        )
 
         expect(late).toHaveLength(0)
         expect(await statusesOf(ids)).toEqual(['sent'])
@@ -380,8 +384,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
               claimIn(repo, ids, first),
               claimIn(repo, ids, redelivery)
             ),
-            repo.startPush(ids, first.claim),
-            repo.startPush(ids, redelivery.claim),
+            transactQuietly(repo.startPush(ids, first.claim)),
+            transactQuietly(repo.startPush(ids, redelivery.claim)),
           ])
         )
 
@@ -400,9 +404,9 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
                 messageId: 'msg-a',
                 claim: 'first-dequeue',
               }),
-              repo.startPush(ids, 'first-dequeue')
+              transactQuietly(repo.startPush(ids, 'first-dequeue'))
             ),
-            repo.startPush(ids, 'first-dequeue'),
+            transactQuietly(repo.startPush(ids, 'first-dequeue')),
             claimIn(repo, ids, {
               messageId: 'msg-a',
               claim: 'second-dequeue',
@@ -424,7 +428,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           body: `Body ${i}`,
         }))
 
-        await withRepo((repo) => repo.markManyAsSent(sent))
+        await withRepo((repo) => transactQuietly(repo.markManyAsSent(sent)))
 
         const stored = await db
           .select({
@@ -960,12 +964,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const queuedId = await insertRow('queued', null)
 
         await withRepo((repo) =>
-          repo.deferUntil(
-            Arr.map([sentId, claimedId, pendingId, queuedId], (id) => ({
-              id,
-              until,
-            })),
-            Option.none()
+          transactQuietly(
+            repo.deferUntil(
+              Arr.map([sentId, claimedId, pendingId, queuedId], (id) => ({
+                id,
+                until,
+              })),
+              Option.none()
+            )
           )
         )
 
@@ -1010,9 +1016,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const unclaimedId = await insertQueued(null)
 
         await withRepo((repo) =>
-          repo.deferUntil(
-            Arr.map([heldId, otherId, unclaimedId], (id) => ({ id, until })),
-            Option.some(claimOf('msg-mine'))
+          transactQuietly(
+            repo.deferUntil(
+              Arr.map([heldId, otherId, unclaimedId], (id) => ({ id, until })),
+              Option.some(claimOf('msg-mine'))
+            )
           )
         )
 

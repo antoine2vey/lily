@@ -71,7 +71,7 @@ export class NotificationDelivery extends Context.Service<
     readonly deferUntil: (
       rows: ReadonlyArray<DeferredNotification>,
       heldBy: Option.Option<string>
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
     /**
      * Gives the queued rows no message holds, or this message holds, to this
      * dequeue of it. A redelivery takes the rows from the dequeue before it,
@@ -79,11 +79,8 @@ export class NotificationDelivery extends Context.Service<
      * still holds its rows, so the discard of a message that died in its
      * push can fail them.
      *
-     * It first reads the account of each row `FOR KEY SHARE`. A purge holds
-     * the account while its cascade deletes the rows in another order than
-     * the claim locks them, so the two would deadlock on a message of
-     * several rows. Under the hold the delete of the account waits for the
-     * claim, or the claim waits for that delete and finds no row.
+     * Like every write here that names its rows, it holds their accounts
+     * first: see `holdingAccounts`.
      */
     readonly claimForDelivery: (
       ids: ReadonlyArray<string>,
@@ -97,7 +94,7 @@ export class NotificationDelivery extends Context.Service<
     readonly startPush: (
       ids: ReadonlyArray<string>,
       claim: string
-    ) => Effect.Effect<ReadonlyArray<string>, SqlError>
+    ) => Effect.Effect<ReadonlyArray<string>, SqlError, Transaction>
     /**
      * Fails the rows whose push an earlier dequeue of this message started
      * before `startedBefore` and never confirmed. A redelivery passes the
@@ -126,19 +123,19 @@ export class NotificationDelivery extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<FailedAttempt>, SqlError>
     readonly deleteByIds: (
       ids: ReadonlyArray<string>
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
     readonly markManyAsSent: (
       rows: ReadonlyArray<SentNotification>
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
     readonly markManyAsFailed: (
       ids: readonly string[],
       error: string
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
     readonly setQueuedContent: (
       ids: readonly string[],
       title: string,
       body: string
-    ) => Effect.Effect<void, SqlError>
+    ) => Effect.Effect<void, SqlError, Transaction>
   }
 >()('NotificationDelivery') {}
 
@@ -146,6 +143,29 @@ export const NotificationDeliveryLive = Layer.effect(
   NotificationDelivery,
   Effect.gen(function* () {
     const db = yield* PgDrizzle.PgDrizzle
+    /**
+     * Reads the account of each row `FOR KEY SHARE`, before a write locks the
+     * rows. A purge holds the account while its cascade deletes the rows in
+     * the order they were written, and a write here locks them in id order
+     * or in the order of its plan, so the two would deadlock on a message of
+     * several rows. Under the hold the delete of the account waits for the
+     * write, or the write waits for that delete and finds no row.
+     */
+    const holdingAccounts = (ids: ReadonlyArray<string>) =>
+      pinAccounts(
+        db
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            inArray(
+              users.id,
+              db
+                .select({ userId: notifications.userId })
+                .from(notifications)
+                .where(inArray(notifications.id, [...ids]))
+            )
+          )
+      )
     return NotificationDelivery.of({
       findByIds: Effect.fn('NotificationDelivery.findByIds')(function* (
         ids: ReadonlyArray<string>
@@ -203,6 +223,8 @@ export const NotificationDeliveryLive = Layer.effect(
         heldBy: Option.Option<string>
       ) {
         if (Array.isReadonlyArrayEmpty(rows)) return
+        const ids = Array.map(rows, (row) => row.id)
+        yield* holdingAccounts(ids)
         const scheduledAt = sql`CASE ${notifications.id} ${sql.join(
           Array.map(
             rows,
@@ -221,10 +243,7 @@ export const NotificationDeliveryLive = Layer.effect(
             scheduledAt,
           },
           where: and(
-            inArray(
-              notifications.id,
-              Array.map(rows, (row) => row.id)
-            ),
+            inArray(notifications.id, ids),
             Option.match(heldBy, {
               onNone: () => isNull(notifications.deliveryMessageId),
               onSome: (claim) => eq(notifications.deliveryClaim, claim),
@@ -236,20 +255,7 @@ export const NotificationDeliveryLive = Layer.effect(
       claimForDelivery: Effect.fn('NotificationDelivery.claimForDelivery')(
         function* (ids: ReadonlyArray<string>, attempt: DeliveryAttempt) {
           if (ids.length === 0) return []
-          yield* pinAccounts(
-            db
-              .select({ id: users.id })
-              .from(users)
-              .where(
-                inArray(
-                  users.id,
-                  db
-                    .select({ userId: notifications.userId })
-                    .from(notifications)
-                    .where(inArray(notifications.id, [...ids]))
-                )
-              )
-          )
+          yield* holdingAccounts(ids)
           const locked = yield* lockedInIdOrder(
             db,
             and(
@@ -282,6 +288,7 @@ export const NotificationDeliveryLive = Layer.effect(
         claim: string
       ) {
         if (ids.length === 0) return []
+        yield* holdingAccounts(ids)
         const locked = yield* lockedInIdOrder(
           db,
           and(
@@ -442,6 +449,7 @@ export const NotificationDeliveryLive = Layer.effect(
         ids: ReadonlyArray<string>
       ) {
         if (ids.length === 0) return
+        yield* holdingAccounts(ids)
         yield* db
           .delete(notifications)
           .where(inArray(notifications.id, [...ids]))
@@ -450,6 +458,8 @@ export const NotificationDeliveryLive = Layer.effect(
       markManyAsSent: Effect.fn('NotificationDelivery.markManyAsSent')(
         function* (rows: ReadonlyArray<SentNotification>) {
           if (Array.isReadonlyArrayEmpty(rows)) return
+          const ids = Array.map(rows, (row) => row.id)
+          yield* holdingAccounts(ids)
           const byId = (column: (row: SentNotification) => string) =>
             sql<string>`CASE ${notifications.id} ${sql.join(
               Array.map(rows, (row) => sql`WHEN ${row.id} THEN ${column(row)}`),
@@ -463,10 +473,7 @@ export const NotificationDeliveryLive = Layer.effect(
               title: byId((row) => row.title),
               body: byId((row) => row.body),
             },
-            where: inArray(
-              notifications.id,
-              Array.map(rows, (row) => row.id)
-            ),
+            where: inArray(notifications.id, ids),
           })
         }
       ),
@@ -474,6 +481,7 @@ export const NotificationDeliveryLive = Layer.effect(
       markManyAsFailed: Effect.fn('NotificationDelivery.markManyAsFailed')(
         function* (ids: readonly string[], error: string) {
           if (ids.length === 0) return
+          yield* holdingAccounts(ids)
           yield* transitionEach(db, 'Notification', {
             from: ['queued'],
             to: 'failed',
@@ -486,6 +494,7 @@ export const NotificationDeliveryLive = Layer.effect(
       setQueuedContent: Effect.fn('NotificationDelivery.setQueuedContent')(
         function* (ids: readonly string[], title: string, body: string) {
           if (ids.length === 0) return
+          yield* holdingAccounts(ids)
           yield* db
             .update(notifications)
             .set({ title, body })
