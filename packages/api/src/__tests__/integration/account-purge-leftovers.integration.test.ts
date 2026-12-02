@@ -107,10 +107,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     const purge = (userId: string) => exitOf(settled(purgeAccount(userId)))
 
-    const user = async (name: string) => {
+    const user = async (name: string, id?: string) => {
       const [row] = await db
         .insert(schema.users)
         .values({
+          ...(id === undefined ? {} : { id }),
           email: `${name}-${crypto.randomUUID()}@example.com`,
           name: `${name}_${crypto.randomUUID()}`,
           emailVerified: true,
@@ -230,6 +231,15 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
       expect(exit._tag).toBe('Success')
       expect(await webhookEventsOf(anonymous)).toEqual([])
+    })
+
+    it('records a RevenueCat event for an account whose id Postgres stores and no RFC defines', async () => {
+      const account = await user('sam', '11111111-1111-1111-1111-111111111111')
+
+      const exit = await deliver(account, 'expiration-stored')
+
+      expect(exit._tag).toBe('Success')
+      expect(await webhookEventsOf(account)).toEqual(['expiration-stored'])
     })
 
     it('leaves no event of the account when the purge starts while a webhook holds it and commits after the webhook', async () => {

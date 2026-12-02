@@ -69,7 +69,7 @@ describe('makeRedisMessageQueue dequeue', () => {
     }
   )
 
-  it('decodes a user id and a plant id that Postgres stores and no RFC defines', async () => {
+  it('decodes a user id, a notification id and a plant id that Postgres stores and no RFC defines', async () => {
     const stored = '11111111-1111-1111-1111-111111111111'
     const { queue } = createInMemoryRedisQueue([
       JSON.stringify({
@@ -77,6 +77,7 @@ describe('makeRedisMessageQueue dequeue', () => {
         payload: {
           ...validMessage.payload,
           userId: stored,
+          notificationIds: [stored],
           plantIds: [stored],
         },
       }),
@@ -86,6 +87,7 @@ describe('makeRedisMessageQueue dequeue', () => {
 
     expect(result?.message.payload).toMatchObject({
       userId: stored,
+      notificationIds: [stored],
       plantIds: [stored],
     })
   })
