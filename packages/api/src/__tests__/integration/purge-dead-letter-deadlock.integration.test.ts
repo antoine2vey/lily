@@ -1,0 +1,283 @@
+import { settled } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  deadlocks,
+  sessionsWaitingForALock,
+} from '@lily/api/__tests__/integration/lock-waits'
+import { NoStoredPhotosLive } from '@lily/api/__tests__/mocks/account-photo.repository'
+import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
+import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
+import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
+import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
+import { createFailingPushService } from '@lily/api/__tests__/mocks/push.service'
+import { createInMemoryRedisQueue } from '@lily/api/__tests__/mocks/redis-queue'
+import { CareReadsLive } from '@lily/api/contexts/care'
+import { ReminderStoreLive } from '@lily/api/contexts/reminders'
+import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
+import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
+import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
+import { CarePlanRepositoryLive } from '@lily/api/repositories/care-plan.repository'
+import { CareScheduleRepositoryLive } from '@lily/api/repositories/care-schedule.repository'
+import { DeadLetterRepositoryLive } from '@lily/api/repositories/dead-letter.repository'
+import { DelegationRepositoryLive } from '@lily/api/repositories/delegation.repository'
+import { DeviceTokenRepositoryLive } from '@lily/api/repositories/device-token.repository'
+import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
+import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
+import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
+import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
+import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
+import { SubscriptionRepositoryLive } from '@lily/api/repositories/subscription.repository'
+import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
+import { MessageQueue } from '@lily/api/services/message-queue/service'
+import { consumeNext } from '@lily/api/services/notification-scheduler/worker'
+import { purgeAccount } from '@lily/api/services/user/helpers/purge-account'
+import { DrizzleLive, PgLive } from '@lily/db'
+import * as schema from '@lily/db/schema'
+import { eq, sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { Effect, Layer, ManagedRuntime, References } from 'effect'
+import pg from 'pg'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+const BaseLive = Layer.mergeAll(
+  ActivityPushTokenRepositoryLive,
+  CanopyRepositoryLive,
+  CareLogRepositoryLive,
+  CarePlanRepositoryLive,
+  CareScheduleRepositoryLive,
+  CareReadsLive,
+  DeadLetterRepositoryLive,
+  DelegationRepositoryLive,
+  DeviceTokenRepositoryLive,
+  NotificationRepositoryLive,
+  NotificationDeliveryLive,
+  ReminderStoreLive,
+  PlantRepositoryLive,
+  RefreshTokenRepositoryLive,
+  RoomRepositoryLive,
+  SubscriptionRepositoryLive,
+  UserRepositoryLive
+).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
+
+type Base = Layer.Success<typeof BaseLive>
+
+// The advisory keyspace the pause trigger waits in. No kernel lock uses it.
+const PAUSE_KEYSPACE = 457_457
+
+const MINUTE = 60_000
+
+describe.skipIf(!process.env.DATABASE_URL_TEST)(
+  'An account purge against a worker writing a dead letter - Integration',
+  () => {
+    let pool: pg.Pool
+    let db: ReturnType<typeof drizzle<typeof schema>>
+    let runtime: ManagedRuntime.ManagedRuntime<
+      Base,
+      Layer.Error<typeof BaseLive>
+    >
+
+    const endingOf = async <A, E>(effect: Effect.Effect<A, E, unknown>) => {
+      const exit = await runtime.runPromiseExit(
+        effect.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              createMockEventBus(),
+              NoStoredPhotosLive,
+              createMockLimitChecker(),
+              createMockMessageQueue(),
+              createFailingPushService(),
+              MockAlerterLive
+            )
+          ),
+          Effect.provideService(References.MinimumLogLevel, 'None')
+        ) as Effect.Effect<A, E, Base>
+      )
+      return exit._tag
+    }
+
+    const aUserWithADevice = async () => {
+      const [user] = await db
+        .insert(schema.users)
+        .values({
+          email: `purge-dlq-${crypto.randomUUID()}@example.com`,
+          name: `purge_dlq_${crypto.randomUUID()}`,
+          emailVerified: true,
+          doNotDisturb: false,
+        })
+        .returning()
+      if (!user) throw new Error('user insert returned nothing')
+      await db.insert(schema.deviceTokens).values({
+        token: `ExponentPushToken[${crypto.randomUUID()}]`,
+        platform: 'ios',
+        userId: user.id,
+      })
+      return user.id
+    }
+
+    const aQueuedTip = async (
+      userId: string,
+      delivery: Partial<typeof schema.notifications.$inferInsert>
+    ) => {
+      const [row] = await db
+        .insert(schema.notifications)
+        .values({
+          type: 'daily_tip',
+          title: 'Tip',
+          body: 'Rotate your plants',
+          userId,
+          scheduledAt: new Date(Date.now() - 5 * MINUTE),
+          status: 'queued',
+          queuedAt: new Date(Date.now() - 2 * MINUTE),
+          ...delivery,
+        })
+        .returning({ id: schema.notifications.id })
+      if (!row) throw new Error('notification insert returned nothing')
+      return row.id
+    }
+
+    const consume = (messageId: string, userId: string, id: string) => {
+      const { queue } = createInMemoryRedisQueue([
+        JSON.stringify({
+          id: messageId,
+          topic: 'daily_tip',
+          payload: { userId, notificationIds: [id], plantIds: [] },
+          retryCount: 0,
+          createdAt: new Date().toISOString(),
+          scheduledAt: new Date().toISOString(),
+        }),
+      ])
+      return endingOf(
+        consumeNext.pipe(Effect.provideService(MessageQueue, queue))
+      )
+    }
+
+    /**
+     * Pauses the worker at its dead-letter insert, which comes after it locked
+     * the notification row, starts the purge, and lets the worker go once the
+     * purge waits or has ended.
+     */
+    const purgeWhileTheWorkerIsPaused = async (
+      userId: string,
+      worker: () => Promise<string>
+    ) => {
+      const pause = `pause_dlq_${crypto.randomUUID().replaceAll('-', '')}`
+      const before = await deadlocks(pool)
+      const gate = await pool.connect()
+      try {
+        await gate.query('SELECT pg_advisory_lock($1, 0)', [PAUSE_KEYSPACE])
+        await pool.query(
+          `CREATE FUNCTION ${pause}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0); RETURN NEW; END $$`
+        )
+        await pool.query(
+          `CREATE TRIGGER ${pause} BEFORE INSERT ON dead_letter_messages FOR EACH ROW WHEN (NEW.user_id = '${userId}') EXECUTE FUNCTION ${pause}()`
+        )
+
+        const working = worker()
+        const paused = await sessionsWaitingForALock(pool, 1)
+        const ended = new AbortController()
+        const purging = endingOf(settled(purgeAccount(userId))).finally(() =>
+          ended.abort()
+        )
+        await sessionsWaitingForALock(pool, 2, ended.signal)
+        await gate.query('SELECT pg_advisory_unlock_all()')
+
+        const outcome = {
+          paused,
+          worker: await working,
+          purge: await purging,
+        }
+        return { ...outcome, deadlocks: (await deadlocks(pool)) - before }
+      } finally {
+        await gate.query('SELECT pg_advisory_unlock_all()')
+        gate.release()
+        await pool.query(`DROP FUNCTION IF EXISTS ${pause}() CASCADE`)
+      }
+    }
+
+    const leftOf = async (userId: string) => {
+      const accounts = await db
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+      const { rows } = await db.execute(sql`
+        SELECT 1 FROM dead_letter_messages
+        WHERE user_id = ${userId}::uuid OR strpos(payload::text, ${userId}) > 0
+      `)
+      return { accounts: accounts.length, deadLetters: rows.length }
+    }
+
+    beforeAll(() => {
+      pool = new pg.Pool({ connectionString: process.env.DATABASE_URL_TEST })
+      db = drizzle(pool, { schema })
+      runtime = ManagedRuntime.make(BaseLive)
+    })
+
+    beforeEach(async () => {
+      await db.execute(
+        sql`TRUNCATE TABLE users, canopies, outbox, dead_letter_messages RESTART IDENTITY CASCADE`
+      )
+    })
+
+    afterAll(async () => {
+      await runtime.dispose()
+      await pool.end()
+    })
+
+    it('purges the account while the worker is between failing a push for the last time and writing its dead letter', async () => {
+      const userId = await aUserWithADevice()
+      const id = await aQueuedTip(userId, { retryCount: 2 })
+
+      const outcome = await purgeWhileTheWorkerIsPaused(userId, () =>
+        consume(`exhausted-${id}`, userId, id)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        worker: 'Success',
+        purge: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('purges the account while the worker is between failing an unconfirmed earlier push and writing its dead letter', async () => {
+      const userId = await aUserWithADevice()
+      const messageId = `redelivered-${crypto.randomUUID()}`
+      const id = await aQueuedTip(userId, {
+        deliveryMessageId: messageId,
+        deliveryClaim: 'the-dequeue-before',
+        pushStartedAt: new Date(Date.now() - MINUTE),
+      })
+
+      const outcome = await purgeWhileTheWorkerIsPaused(userId, () =>
+        consume(messageId, userId, id)
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        worker: 'Success',
+        purge: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    it('retries a failed message whose user id is not an account id', async () => {
+      const userId = await aUserWithADevice()
+      const id = await aQueuedTip(userId, {})
+
+      const worker = await consume(`misnamed-${id}`, 'not-an-account', id)
+
+      const [row] = await db
+        .select({
+          status: schema.notifications.status,
+          retryCount: schema.notifications.retryCount,
+        })
+        .from(schema.notifications)
+        .where(eq(schema.notifications.id, id))
+      expect({ worker, row }).toEqual({
+        worker: 'Success',
+        row: { status: 'pending', retryCount: 1 },
+      })
+    })
+  }
+)
