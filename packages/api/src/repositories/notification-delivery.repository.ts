@@ -10,7 +10,7 @@ import {
   type NotificationRow,
 } from '@lily/api/repositories/helpers/notification-row'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
-import { notifications, users } from '@lily/db/schema'
+import { notifications, plants, users } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
 import type { NotificationStatus } from '@lily/shared/notification'
 import {
@@ -21,6 +21,7 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   type SQL,
   sql,
@@ -148,12 +149,30 @@ export const NotificationDeliveryLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* PgDrizzle.PgDrizzle
     /**
-     * Reads the account of each row `FOR KEY SHARE`, before a write locks the
-     * rows. A purge holds the account while its cascade deletes the rows in
-     * the order they were written, and a write here locks them in id order
-     * or in the order of its plan, so the two would deadlock on a message of
-     * several rows. Under the hold the delete of the account waits for the
-     * write, or the write waits for that delete and finds no row.
+     * The accounts whose delete takes the rows `selected` with it. A row
+     * goes with its account and, on a plant of a user, with that user too:
+     * a caretaker has reminders on the plants of the owner they tend for.
+     */
+    const accountsDeletedWith = (selected: SQL | undefined) =>
+      db
+        .select({ id: notifications.userId })
+        .from(notifications)
+        .where(selected)
+        .union(
+          db
+            .select({ id: sql<string>`${plants.userId}` })
+            .from(notifications)
+            .innerJoin(plants, eq(plants.id, notifications.plantId))
+            .where(and(selected, isNotNull(plants.userId)))
+        )
+    /**
+     * Reads `FOR KEY SHARE` each account whose delete takes one of the rows,
+     * before a write locks the rows. A purge holds its account while its
+     * cascade deletes the rows in the order they were written, plant by
+     * plant, and a write here locks them in id order or in the order of its
+     * plan, so the two would deadlock on a message of several rows. Under
+     * the hold the delete of the account waits for the write, or the write
+     * waits for that delete and finds no row.
      */
     const holdingAccounts = (ids: ReadonlyArray<string>) =>
       pinAccounts(
@@ -163,19 +182,17 @@ export const NotificationDeliveryLive = Layer.effect(
           .where(
             inArray(
               users.id,
-              db
-                .select({ userId: notifications.userId })
-                .from(notifications)
-                .where(inArray(notifications.id, [...ids]))
+              accountsDeletedWith(inArray(notifications.id, [...ids]))
             )
           )
       )
     /**
      * Moves the queued rows `stale` selects, of any account, and counts
-     * them. It reads the accounts of those rows with no lock, holds them
-     * like `holdingAccounts`, then locks the rows of those accounts that are
-     * still stale. A row of another account that turns stale in between
-     * waits for the next sweep. The hold can wait for a purge, so the
+     * them. It reads the accounts those rows are deleted with, with no lock,
+     * holds them like `holdingAccounts`, then locks the rows that are still
+     * stale and are deleted with those accounts only. A row that turns
+     * stale in between, of another account or on a plant of another, waits
+     * for the next sweep. The hold can wait for a purge, so the
      * transaction must hold no notification row before it: the purge of
      * another account may be waiting for that row.
      *
@@ -187,20 +204,28 @@ export const NotificationDeliveryLive = Layer.effect(
       to: Extract<NotificationStatus, 'pending' | 'failed'>,
       also: Partial<typeof notifications.$inferInsert>
     ) {
-      const owners = yield* db
-        .selectDistinct({ id: notifications.userId })
-        .from(notifications)
-        .where(stale)
-      if (Array.isReadonlyArrayEmpty(owners)) return 0
-      const accounts = sql.param(Array.map(owners, (owner) => owner.id))
+      const deletedWith = yield* accountsDeletedWith(stale)
+      if (Array.isReadonlyArrayEmpty(deletedWith)) return 0
+      const accounts = sql.param(
+        Array.map(deletedWith, (account) => account.id)
+      )
       const among = (account: typeof users.id | typeof notifications.userId) =>
         sql`${account} = ANY(${accounts}::uuid[])`
       yield* pinAccounts(
         db.select({ id: users.id }).from(users).where(among(users.id))
       )
+      const onAPlantOfAnother = db
+        .select({ plantId: plants.id })
+        .from(plants)
+        .where(
+          and(
+            eq(plants.id, notifications.plantId),
+            sql`${plants.userId} <> ALL(${accounts}::uuid[])`
+          )
+        )
       const locked = yield* lockedInIdOrder(
         db,
-        and(stale, among(notifications.userId))
+        and(stale, among(notifications.userId), notExists(onAPlantOfAnother))
       )
       const rows = yield* transitionEach(db, 'Notification', {
         from: ['queued'],
