@@ -1930,6 +1930,7 @@ describe('Notification Worker', () => {
 
     it('leaves an undecodable entry unacked when no dead letter can be written', async () => {
       const failingDeadLetters = Layer.succeed(DeadLetterRepository, {
+        holdAccount: () => Effect.void,
         create: () => Effect.fail(dbDown()),
         takeAlert: () => Effect.succeed(null),
         deleteNaming: () => Effect.void,

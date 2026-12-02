@@ -1,11 +1,13 @@
+import { pinAccounts } from '@lily/api/kernel/locks'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import {
   deadLetterMessages,
   ONE_DEAD_LETTER_PER_MESSAGE,
+  users,
 } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Array, Context, Effect, Layer, Option } from 'effect'
+import { Array, Context, Effect, Layer, Option, Schema } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface CreateDeadLetterData {
@@ -31,6 +33,8 @@ export interface DeadLetterMessage {
   plantId: string | null
 }
 
+const isAccountId = Schema.is(Schema.String.check(Schema.isUUID()))
+
 const mapToDeadLetterMessage = (
   row: typeof deadLetterMessages.$inferSelect
 ): DeadLetterMessage => ({
@@ -52,6 +56,14 @@ export type AlertOwed =
   | { readonly originalMessageId: string }
 
 export interface IDeadLetterRepository {
+  /**
+   * Reads the account `FOR KEY SHARE`, the lock the `user_id` of a dead
+   * letter takes at `create`. A transaction that locks notification rows
+   * before that `create` calls this first: an account purge holds the account
+   * while its cascade waits for those rows, so the two would deadlock. An id
+   * that is not a UUID names no account, so it reads nothing.
+   */
+  readonly holdAccount: (userId: string) => Effect.Effect<void, SqlError>
   /** `null` when the message already has a dead letter. */
   readonly create: (
     data: CreateDeadLetterData
@@ -85,6 +97,15 @@ export const DeadLetterRepositoryLive = Layer.effect(
     const db = yield* PgDrizzle.PgDrizzle
 
     return {
+      holdAccount: Effect.fn('DeadLetterRepository.holdAccount')(function* (
+        userId: string
+      ) {
+        if (!isAccountId(userId)) return
+        yield* pinAccounts(
+          db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+        )
+      }),
+
       create: Effect.fn('DeadLetterRepository.create')(function* (
         data: CreateDeadLetterData
       ) {

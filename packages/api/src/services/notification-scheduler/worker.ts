@@ -448,6 +448,7 @@ const retryLater = Effect.fn('notification-worker.retryLater')(function* (
   const error = String(cause)
   const recorded = sql.withTransaction(
     Effect.gen(function* () {
+      yield* deadLetterRepo.holdAccount(message.payload.userId)
       const written = yield* notificationRepo.retryLater(
         message.payload.notificationIds,
         claim,
@@ -516,6 +517,7 @@ const settleEarlierDelivery = Effect.fn(
   const { notificationIds } = message.payload
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* deadLetterRepo.holdAccount(message.payload.userId)
       const failed = yield* notificationRepo.failUnconfirmed(
         notificationIds,
         message.id,
