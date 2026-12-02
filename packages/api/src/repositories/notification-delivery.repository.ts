@@ -6,6 +6,7 @@ import {
 } from '@lily/api/kernel/transition'
 import {
   lockedInIdOrder,
+  lockedInIdOrderWithPlant,
   mapToNotification,
   type NotificationRow,
 } from '@lily/api/repositories/helpers/notification-row'
@@ -21,7 +22,6 @@ import {
   isNull,
   lt,
   lte,
-  notExists,
   or,
   type SQL,
   sql,
@@ -209,23 +209,24 @@ export const NotificationDeliveryLive = Layer.effect(
       const accounts = sql.param(
         Array.map(deletedWith, (account) => account.id)
       )
-      const among = (account: typeof users.id | typeof notifications.userId) =>
-        sql`${account} = ANY(${accounts}::uuid[])`
+      const among = (
+        account:
+          | typeof users.id
+          | typeof notifications.userId
+          | typeof plants.userId
+      ) => sql`${account} = ANY(${accounts}::uuid[])`
       yield* pinAccounts(
         db.select({ id: users.id }).from(users).where(among(users.id))
       )
-      const onAPlantOfAnother = db
-        .select({ plantId: plants.id })
-        .from(plants)
-        .where(
-          and(
-            eq(plants.id, notifications.plantId),
-            sql`${plants.userId} <> ALL(${accounts}::uuid[])`
-          )
-        )
-      const locked = yield* lockedInIdOrder(
+      // Stated as what is held, not as what is not: Postgres misjudges
+      // `<> ALL` of a long list and plans a nested loop over every plant.
+      const locked = yield* lockedInIdOrderWithPlant(
         db,
-        and(stale, among(notifications.userId), notExists(onAPlantOfAnother))
+        and(
+          stale,
+          among(notifications.userId),
+          or(isNull(plants.userId), among(plants.userId))
+        )
       )
       const rows = yield* transitionEach(db, 'Notification', {
         from: ['queued'],
