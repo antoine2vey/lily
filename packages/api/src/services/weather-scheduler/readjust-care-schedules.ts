@@ -19,15 +19,7 @@ import {
   roundCoord,
   type ZoneName,
 } from '@lily/shared'
-import {
-  Array,
-  DateTime,
-  Effect,
-  Match,
-  Option,
-  pipe,
-  String as Str,
-} from 'effect'
+import { Array, Effect, Match, Option, pipe, String as Str } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
@@ -188,7 +180,7 @@ const readjustPlantSchedule = (
       Option.getOrNull
     )
 
-    if (!wateringSchedule?.lastCareAt) {
+    if (!wateringSchedule?.lastCareDay) {
       yield* Effect.log(
         `[Readjust] Skipping plant "${plant.name}" (${plant.id}): no watering schedule or no care yet`
       )
@@ -196,11 +188,8 @@ const readjustPlantSchedule = (
     }
 
     yield* Effect.log(
-      `[Readjust] Evaluating plant "${plant.name}" (${plant.id}): freq=${wateringSchedule.frequencyDays}d, lastWatered=${wateringSchedule.lastCareAt.toISOString()}, nextWatering=${wateringSchedule.nextCareAt.toISOString()}`
+      `[Readjust] Evaluating plant "${plant.name}" (${plant.id}): freq=${wateringSchedule.frequencyDays}d, lastWatered=${wateringSchedule.lastCareDay}, due=${wateringSchedule.dueDay}, today=${plant.today}`
     )
-
-    const nowDt = DateTime.nowUnsafe()
-    const nowMs = Number(DateTime.toEpochMillis(nowDt))
 
     const delta = calculateScheduleDelta(
       {
@@ -208,12 +197,11 @@ const readjustPlantSchedule = (
         wateringFrequencyDays: wateringSchedule.frequencyDays,
         wateringRating: plant.wateringRating,
         ...toIndoorPlantContext(plant),
-        careTimezone: plant.careTimezone,
-        lastWateredAt: wateringSchedule.lastCareAt,
-        nextWateringAt: wateringSchedule.nextCareAt,
-        nextFertilizationAt: pipe(
+        lastWateredDay: wateringSchedule.lastCareDay,
+        wateringDueDay: wateringSchedule.dueDay,
+        fertilizationDueDay: pipe(
           Option.fromNullishOr(fertSchedule),
-          Option.map((s) => s.nextCareAt),
+          Option.map((s) => s.dueDay),
           Option.getOrNull
         ),
         fertilizationFrequencyDays: pipe(
@@ -223,7 +211,7 @@ const readjustPlantSchedule = (
         ),
       },
       weatherCtx,
-      nowMs,
+      plant.today,
       latitude
     )
 

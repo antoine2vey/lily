@@ -19,8 +19,8 @@ const moderateWeek = buildWeatherCtx(
   }))
 )
 
-const startOf = (day: string) =>
-  DateTime.toDateUtc(CareDays.startOf(CareDay.make(day), PARIS))
+const parisDayOf = (instant: string) =>
+  CareDays.of(DateTime.makeUnsafe(instant), PARIS)
 
 const wateringDelta = (care: {
   readonly wateredAt: string
@@ -32,14 +32,13 @@ const wateringDelta = (care: {
 }) =>
   calculateScheduleDelta(
     makeSchedulePlant({
-      careTimezone: PARIS,
       wateringFrequencyDays: care.frequency,
       isOutdoor: care.isOutdoor,
-      lastWateredAt: new Date(care.wateredAt),
-      nextWateringAt: startOf(care.dueDay),
+      lastWateredDay: parisDayOf(care.wateredAt),
+      wateringDueDay: CareDay.make(care.dueDay),
     }),
     care.weather,
-    new Date(care.now).getTime()
+    parisDayOf(care.now)
   ).wateringDaysDelta
 
 const dueThreeDaysAfter = (wateredAt: string, dueDay: string) =>
@@ -52,7 +51,7 @@ const dueThreeDaysAfter = (wateredAt: string, dueDay: string) =>
     weather: moderateWeek,
   })
 
-describe('calculateScheduleDelta counts care days in the zone of the plant', () => {
+describe('calculateScheduleDelta counts in care days', () => {
   it.each([
     {
       change: 'summer time starts on 2026-03-29',
