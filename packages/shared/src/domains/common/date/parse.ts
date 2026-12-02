@@ -118,14 +118,14 @@ export const now = (): DateTime.Utc => DateTime.nowUnsafe()
 export const nowAsDate = (): Date => DateTime.toDateUtc(DateTime.nowUnsafe())
 
 /**
- * Get start of current month as Date.
- * Used for subscription period calculations.
+ * The start of the UTC month an instant falls in. Monthly usage is counted
+ * per such month, so two instants share a usage period exactly when this
+ * answers the same instant for both.
  *
- * @returns First day of current month at 00:00:00.000
+ * @returns First day of that month at 00:00:00.000 UTC
  */
-export const startOfMonthAsDate = (): Date => {
-  const current = DateTime.nowUnsafe()
-  const parts = DateTime.toParts(current)
+export const startOfMonthOf = (instant: Date): Date => {
+  const parts = DateTime.toParts(DateTime.makeUnsafe(instant))
   return DateTime.toDateUtc(
     DateTime.makeUnsafe({
       year: parts.year,
@@ -138,6 +138,14 @@ export const startOfMonthAsDate = (): Date => {
     })
   )
 }
+
+/**
+ * Get start of current month as Date.
+ * Used for subscription period calculations.
+ *
+ * @returns First day of current month at 00:00:00.000
+ */
+export const startOfMonthAsDate = (): Date => startOfMonthOf(nowAsDate())
 
 /**
  * Get end of current month as Date.

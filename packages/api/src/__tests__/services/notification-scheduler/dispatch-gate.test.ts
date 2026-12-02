@@ -59,6 +59,7 @@ const row = (overrides: Partial<GateRow> = {}): GateRow => ({
   type: 'watering_reminder',
   userId: 'user-1',
   plantId: 'plant-1',
+  createdAt: NOW,
   ...overrides,
 })
 
@@ -122,6 +123,33 @@ describe('decide', () => {
     expect(
       await run(row({ type: 'nudge_to_water' }), undefined, new Map())
     ).toEqual(Decision.Drop({ reason: 'plant-gone' }))
+  })
+
+  it('drops an approaching-limit notice once the UTC month it was recorded in has closed', async () => {
+    const notice = (createdAt: string) =>
+      row({
+        type: 'approaching_limit',
+        plantId: undefined,
+        createdAt: new Date(createdAt),
+      })
+    const closed = Decision.Drop({ reason: 'usage-month-closed' })
+
+    expect(await run(notice('2026-11-01T00:00:00.000Z'))).toEqual(
+      Decision.Send()
+    )
+    expect(await run(notice('2026-10-31T23:59:59.999Z'))).toEqual(closed)
+    expect(await run(notice('2025-11-04T12:00:00.000Z'))).toEqual(closed)
+  })
+
+  it('keeps a row of any other topic whatever the month it was recorded in', async () => {
+    const october = new Date('2026-10-31T22:30:00.000Z')
+
+    expect(await run(row({ createdAt: october }))).toEqual(Decision.Send())
+    expect(
+      await run(
+        row({ type: 'trial_ending', plantId: undefined, createdAt: october })
+      )
+    ).toEqual(Decision.Send())
   })
 
   it('sends a row with no plant without looking plants up', async () => {

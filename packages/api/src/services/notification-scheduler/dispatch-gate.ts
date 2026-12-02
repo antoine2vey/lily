@@ -14,6 +14,7 @@ import {
   type CareType,
   isOnVacation,
   type PlantOwner,
+  startOfMonthOf,
   TOPIC_CATEGORY,
 } from '@lily/shared'
 import { Array, Data, DateTime, Effect, Option, pipe } from 'effect'
@@ -24,7 +25,7 @@ const DAYS_A_RECIPIENT_CAN_BE_AHEAD = 1
 
 export type GateRow = Pick<
   NotificationRow,
-  'id' | 'type' | 'userId' | 'plantId' | 'occasionDay'
+  'id' | 'type' | 'userId' | 'plantId' | 'occasionDay' | 'createdAt'
 >
 
 export type RecipientSettings = Pick<
@@ -75,6 +76,7 @@ export type DropReason =
   | 'no-longer-overdue'
   | 'no-longer-due'
   | 'superseded'
+  | 'usage-month-closed'
   | 'care-reminders-off'
   | 'tips-off'
 
@@ -97,6 +99,8 @@ export const DROP_MESSAGE: Record<DropReason, string> = {
   'no-longer-overdue': 'Dropping overdue reminder - plant no longer overdue',
   'no-longer-due': 'Dropping care reminder - care no longer due',
   superseded: 'Dropping care reminder - the care has a newer due day',
+  'usage-month-closed':
+    'Dropping approaching-limit notice - its usage month has closed',
   'care-reminders-off': 'Dropping care reminder - user disabled',
   'tips-off': 'Dropping engagement notification - user disabled tips',
 }
@@ -151,6 +155,13 @@ const plantRule = (
     )
   )
 
+// The notice quotes the count of the usage month it was recorded in.
+const usageMonthRule = (row: GateRow, now: Date): Option.Option<DropReason> =>
+  row.type === 'approaching_limit' &&
+  startOfMonthOf(row.createdAt).getTime() !== startOfMonthOf(now).getTime()
+    ? Option.some('usage-month-closed')
+    : Option.none()
+
 const LOCKED: Record<GateRecipient['status'], Option.Option<DropReason>> = {
   active: Option.none(),
   suspended: Option.some('suspended'),
@@ -203,8 +214,12 @@ export const decide = (
   plants: ReadonlyMap<string, PlantFacts>,
   now: Date
 ): Decision => {
-  const dropped = Option.orElse(plantRule(row, plants), () =>
-    Option.flatMap(recipient, (user) => preferenceRule(row, user))
+  const dropped = pipe(
+    plantRule(row, plants),
+    Option.orElse(() => usageMonthRule(row, now)),
+    Option.orElse(() =>
+      Option.flatMap(recipient, (user) => preferenceRule(row, user))
+    )
   )
   if (Option.isSome(dropped)) return Decision.Drop({ reason: dropped.value })
   return pipe(
