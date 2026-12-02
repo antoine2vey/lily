@@ -8,8 +8,8 @@ import {
   users,
 } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
-import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Array, Context, Effect, Layer, Option } from 'effect'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { Array, Context, Effect, Layer, Option, String } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface CreateDeadLetterData {
@@ -50,6 +50,9 @@ const mapToDeadLetterMessage = (
   plantId: row.plantId,
 })
 
+/** The account and the plant a dead letter names. */
+export type Named = Pick<CreateDeadLetterData, 'userId' | 'plantId'>
+
 /** The dead letter just written, or the one a message already had. */
 export type AlertOwed =
   | { readonly id: string }
@@ -57,17 +60,23 @@ export type AlertOwed =
 
 export interface IDeadLetterRepository {
   /**
-   * Reads the account and the plant a dead letter names `FOR KEY SHARE`, the
-   * locks its `user_id` and `plant_id` take at `create`. A transaction that
-   * locks notification rows before that `create` calls this first: a delete
-   * of the account or of the plant holds that row while its cascade waits for
-   * the notification rows, so the two would deadlock. The account comes
-   * first, because a purge deletes the account and then, by cascade, its
-   * plants.
+   * Reads the account and the plants of a message `FOR KEY SHARE`, and
+   * returns what its dead letter names: the account, and the first plant of
+   * the message that still has a row. A removed plant fails the foreign key
+   * of `plant_id`, and a message can outlive its first plant while a
+   * notification of another one is still queued.
+   *
+   * `create` takes the same locks on `user_id` and `plant_id`. A transaction
+   * that locks notification rows before that `create` calls this first: a
+   * delete of the account or of the plant holds that row while its cascade
+   * waits for the notification rows, so the two would deadlock. The account
+   * comes first, because a purge deletes the account and then, by cascade,
+   * its plants.
    */
-  readonly holdNamed: (
-    named: Pick<CreateDeadLetterData, 'userId' | 'plantId'>
-  ) => Effect.Effect<void, SqlError, Transaction>
+  readonly holdNamed: (message: {
+    readonly userId: string
+    readonly plantIds: ReadonlyArray<string>
+  }) => Effect.Effect<Named, SqlError, Transaction>
   /** `null` when the message already has a dead letter. */
   readonly create: (
     data: CreateDeadLetterData
@@ -103,24 +112,31 @@ export const DeadLetterRepositoryLive = Layer.effect(
     return {
       holdNamed: Effect.fn('DeadLetterRepository.holdNamed')(function* ({
         userId,
-        plantId,
+        plantIds,
       }) {
-        if (userId !== undefined) {
-          yield* pinAccounts(
-            db.select({ id: users.id }).from(users).where(eq(users.id, userId))
-          )
-        }
-        if (plantId !== undefined) {
-          yield* lockRowsNamed(
-            'Plant',
-            'key share',
-            [plantId],
-            db
-              .select({ id: plants.id })
-              .from(plants)
-              .where(eq(plants.id, plantId))
-          )
-        }
+        yield* pinAccounts(
+          db.select({ id: users.id }).from(users).where(eq(users.id, userId))
+        )
+        if (Array.isReadonlyArrayEmpty(plantIds)) return { userId }
+        const left = yield* lockRowsNamed(
+          'Plant',
+          'key share',
+          plantIds,
+          db
+            .select({ id: plants.id })
+            .from(plants)
+            .where(inArray(plants.id, plantIds))
+        )
+        const leftIds = Array.map(left, (row) => row.id)
+        return Option.match(
+          Array.findFirst(plantIds, (id) =>
+            Array.contains(leftIds, String.toLowerCase(id))
+          ),
+          {
+            onNone: (): Named => ({ userId }),
+            onSome: (plantId) => ({ userId, plantId }),
+          }
+        )
       }),
 
       create: Effect.fn('DeadLetterRepository.create')(function* (
