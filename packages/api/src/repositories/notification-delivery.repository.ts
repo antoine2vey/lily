@@ -82,8 +82,10 @@ export class NotificationDelivery extends Context.Service<
      * It first reads the account of each row `FOR KEY SHARE`. A purge holds
      * the account while its cascade deletes the rows in another order than
      * the claim locks them, so the two would deadlock on a message of
-     * several rows. Under the hold the purge waits for the claim, or the
-     * claim waits for the purge and finds no row.
+     * several rows. Under the hold the delete of the account waits for the
+     * claim, or the claim waits for that delete and finds no row. The rows
+     * the purge of a canopy member deletes before its account are not
+     * covered (issue #490).
      */
     readonly claimForDelivery: (
       ids: ReadonlyArray<string>,
