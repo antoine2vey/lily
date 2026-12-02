@@ -181,14 +181,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     }
 
     /**
-     * Pauses the worker at its dead-letter insert, which comes after it locked
-     * the notification row, starts the delete, and lets the worker go once the
-     * delete waits or has ended.
+     * Starts `first`, which stops at the row trigger `pauseAt`, then `second`,
+     * and lets `first` go once `second` waits or has ended.
      */
-    const deleteWhileTheWorkerIsPaused = async (
-      userId: string,
-      worker: () => Promise<string>,
-      rival: () => Promise<string>
+    const raced = async (
+      pauseAt: string,
+      first: () => Promise<string>,
+      second: () => Promise<string>
     ) => {
       const pause = `pause_dlq_${crypto.randomUUID().replaceAll('-', '')}`
       const before = await deadlocks(pool)
@@ -196,30 +195,47 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       try {
         await gate.query('SELECT pg_advisory_lock($1, 0)', [PAUSE_KEYSPACE])
         await pool.query(
-          `CREATE FUNCTION ${pause}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0); RETURN NEW; END $$`
+          `CREATE FUNCTION ${pause}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0); RETURN COALESCE(NEW, OLD); END $$`
         )
         await pool.query(
-          `CREATE TRIGGER ${pause} BEFORE INSERT ON dead_letter_messages FOR EACH ROW WHEN (NEW.user_id = '${userId}') EXECUTE FUNCTION ${pause}()`
+          `CREATE TRIGGER ${pause} ${pauseAt} EXECUTE FUNCTION ${pause}()`
         )
 
-        const working = worker()
+        const leading = first()
         const paused = await sessionsWaitingForALock(pool, 1)
         const ended = new AbortController()
-        const deleting = rival().finally(() => ended.abort())
+        const following = second().finally(() => ended.abort())
         await sessionsWaitingForALock(pool, 2, ended.signal)
         await gate.query('SELECT pg_advisory_unlock_all()')
 
-        const outcome = {
+        const endings = { first: await leading, second: await following }
+        return {
           paused,
-          worker: await working,
-          delete: await deleting,
+          ...endings,
+          deadlocks: (await deadlocks(pool)) - before,
         }
-        return { ...outcome, deadlocks: (await deadlocks(pool)) - before }
       } finally {
         await gate.query('SELECT pg_advisory_unlock_all()')
         gate.release()
         await pool.query(`DROP FUNCTION IF EXISTS ${pause}() CASCADE`)
       }
+    }
+
+    /**
+     * Pauses the worker at its dead-letter insert, which comes after it locked
+     * the notification row, and deletes meanwhile.
+     */
+    const deleteWhileTheWorkerIsPaused = async (
+      userId: string,
+      worker: () => Promise<string>,
+      rival: () => Promise<string>
+    ) => {
+      const { first, second, ...seen } = await raced(
+        `BEFORE INSERT ON dead_letter_messages FOR EACH ROW WHEN (NEW.user_id = '${userId}')`,
+        worker,
+        rival
+      )
+      return { ...seen, worker: first, delete: second }
     }
 
     const purge = (userId: string) => () =>
@@ -360,6 +376,35 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         deadlocks: 0,
       })
       expect(await plantsLeft(plantId)).toBe(0)
+    })
+
+    it('purges the account while the worker settles an unconfirmed push of a plant the purge has not reached yet', async () => {
+      const userId = await aUserWithADevice()
+      const plantId = await aPlantOf(userId)
+      const messageId = `redelivered-${crypto.randomUUID()}`
+      const id = await aQueuedPush(userId, {
+        type: 'plant_anniversary',
+        plantId,
+        deliveryMessageId: messageId,
+        deliveryClaim: 'the-dequeue-before',
+        pushStartedAt: new Date(Date.now() - MINUTE),
+      })
+
+      // The purge deletes the account, then this row, then the plant, so it
+      // stops holding the account and not yet the plant.
+      const outcome = await raced(
+        `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${id}')`,
+        purge(userId),
+        () => consume(messageId, userId, id, [plantId])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: 'Success',
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
     })
 
     it('retries a failed message whose user id is not an account id', async () => {
