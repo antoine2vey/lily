@@ -1,6 +1,5 @@
 import { buildPlantSystemPrompt } from '@lily/api/services/ai-chat/build-system-prompt'
-import { CareDay, ZoneName } from '@lily/shared'
-import { DateTime } from 'effect'
+import { CareDay } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 const promptFor = (ratings: {
@@ -20,8 +19,7 @@ const promptFor = (ratings: {
     },
     daysSinceAdded: 10,
     careHistoryText: '',
-    timezone: ZoneName.make('UTC'),
-    now: DateTime.makeUnsafe('2026-06-10T08:00:00Z'),
+    today: CareDay.make('2026-06-10'),
   })
 
 describe('buildPlantSystemPrompt care requirements', () => {
@@ -58,25 +56,10 @@ describe('buildPlantSystemPrompt care requirements', () => {
 
 describe('buildPlantSystemPrompt schedules', () => {
   it.each([
-    {
-      zone: 'Europe/Paris',
-      now: '2026-06-10T08:00:00Z',
-      dueDay: '2026-06-11',
-      expected: 'Next watering: Tomorrow',
-    },
-    {
-      zone: 'Europe/Paris',
-      now: '2026-06-10T22:30:00Z',
-      dueDay: '2026-06-11',
-      expected: 'Next watering: Today',
-    },
-    {
-      zone: 'America/New_York',
-      now: '2026-06-11T02:00:00Z',
-      dueDay: '2026-06-11',
-      expected: 'Next watering: Tomorrow',
-    },
-  ])('counts the days to $dueDay from the $zone day at $now', (row) => {
+    { dueDay: '2026-06-11', expected: 'Next watering: Tomorrow' },
+    { dueDay: '2026-06-10', expected: 'Next watering: Today' },
+    { dueDay: '2026-06-08', expected: 'Next watering: 2 days overdue' },
+  ])('counts the days from the plant day to $dueDay', (row) => {
     const prompt = buildPlantSystemPrompt({
       plant: {
         name: 'Calathea',
@@ -98,8 +81,7 @@ describe('buildPlantSystemPrompt schedules', () => {
       },
       daysSinceAdded: 10,
       careHistoryText: '',
-      timezone: ZoneName.make(row.zone),
-      now: DateTime.makeUnsafe(row.now),
+      today: CareDay.make('2026-06-10'),
     })
 
     expect(prompt).toContain(row.expected)

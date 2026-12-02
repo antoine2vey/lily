@@ -143,9 +143,8 @@ export interface BuildSystemPromptParams {
   readonly daysSinceAdded: number
   readonly careHistoryText: string
   readonly carePlansText?: string | undefined
-  /** The zone the plant's care days are counted in. */
-  readonly timezone: ZoneName
-  readonly now: DateTime.Utc
+  /** Today in the plant's care context, the one its due days are in. */
+  readonly today: CareDay
 }
 
 type ScheduleEntry = SystemPromptPlantData['schedules'][number]
@@ -197,14 +196,13 @@ const formatScheduleBlock = (
 export const buildPlantSystemPrompt = (
   params: BuildSystemPromptParams
 ): string => {
-  const { plant, daysSinceAdded, careHistoryText, timezone, now } = params
+  const { plant, daysSinceAdded, careHistoryText, today } = params
   const carePlansText = pipe(
     Option.fromNullishOr(params.carePlansText),
     Option.getOrElse(() => '')
   )
 
   const byType = schedulesByType(plant.schedules)
-  const today = CareDays.today(timezone, now)
 
   return `
       You are a helpful plant care expert assistant. You help users care for their plants by answering questions about watering, fertilizing, lighting, humidity, pruning, repotting, pest control, disease prevention, and general plant health.

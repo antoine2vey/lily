@@ -13,7 +13,7 @@ import { actorDayTimezone } from '@lily/api/services/plants/helpers/care-context
 import type { PlantView } from '@lily/api/services/plants/helpers/with-plant-access'
 import { CareDay, daysSince, type ZoneName } from '@lily/shared'
 import type { CareLog } from '@lily/shared/care-log'
-import { Array, DateTime, Effect } from 'effect'
+import { Array, Effect } from 'effect'
 
 const CARE_HISTORY_IN_PROMPT = 10
 
@@ -75,8 +75,7 @@ export const plantChatContext = ({ plant, view }: PlantView, turn: ChatTurn) =>
       daysSinceAdded,
       careHistoryText: formatCareHistoryText(careHistory),
       carePlansText: formatCarePlansText(carePlans, timezone),
-      timezone,
-      now: yield* DateTime.now,
+      today: plant.today,
     })
 
     return {
