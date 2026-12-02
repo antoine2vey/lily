@@ -1,5 +1,4 @@
 import { Authentication } from '@lily/api/services/auth/middleware.types'
-import { PlantIdParam } from '@lily/api/services/plants/helpers/plant-id-param'
 import { seen } from '@lily/api/services/plants/helpers/seen'
 import { CarePlan, CarePlanListParams } from '@lily/shared/care-plan'
 import {
@@ -12,6 +11,7 @@ import {
   PlantNotAuthorizedError,
   PlantNotFoundError,
 } from '@lily/shared/errors/plant'
+import { PlantIdParam } from '@lily/shared/plant'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 

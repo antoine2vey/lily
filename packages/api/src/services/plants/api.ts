@@ -11,7 +11,6 @@ import {
   GCSUploadError,
 } from '@lily/api/services/file/gcs-errors'
 import { InvalidImageError } from '@lily/api/services/file/image-upload'
-import { PlantIdParam } from '@lily/api/services/plants/helpers/plant-id-param'
 import {
   CanopyNotFoundError,
   LimitExceededError,
@@ -41,6 +40,7 @@ import {
   PlantCorrectCareDatesRequest,
   PlantDeathRequest,
   PlantDetail,
+  PlantIdParam,
   PlantPhotosListResponse,
   PlantPhotoUploadResponse,
   PlantsListResponse,

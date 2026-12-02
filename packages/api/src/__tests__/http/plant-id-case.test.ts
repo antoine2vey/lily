@@ -111,8 +111,21 @@ const worldWith = (plant: ReturnType<typeof createTestPlant>) => {
     return { status: response.status, body }
   }
 
+  const careAll = (user: string, plantIds: ReadonlyArray<string>) =>
+    web.handler(
+      new Request(`http://lily.test${API_PREFIX}/plants/care-multiple`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${user}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ plantIds, careType: 'watering' }),
+      })
+    )
+
   return {
     call,
+    careAll,
     careWrites: () => Array.map(care.writes, (write) => write._tag),
   }
 }
@@ -158,5 +171,32 @@ describe('a plant id sent in uppercase', () => {
       },
     ])
     expect(careWrites()).toEqual([])
+  })
+
+  it('is cared for with the others and answers success under its lowercase id', async () => {
+    const { careAll, careWrites } = worldWith(plant)
+
+    const response = await careAll(alex, [upper])
+
+    expect({
+      status: response.status,
+      body: await response.json(),
+      writes: careWrites(),
+    }).toMatchObject({
+      status: 200,
+      body: [{ plantId: plant.id, success: true, plant: { id: plant.id } }],
+      writes: ['InsertCare', 'PutSchedule'],
+    })
+  })
+
+  it('refuses a care for several plants when one id is not a GUID, and records none', async () => {
+    const { careAll, careWrites } = worldWith(plant)
+
+    const { status } = await careAll(alex, [plant.id, 'not-a-guid'])
+
+    expect({ status, writes: careWrites() }).toEqual({
+      status: 400,
+      writes: [],
+    })
   })
 })
