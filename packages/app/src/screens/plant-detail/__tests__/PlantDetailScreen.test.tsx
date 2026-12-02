@@ -4,9 +4,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native'
 import { Result } from 'effect'
 import { toast } from 'sonner-native'
+import { scheduleOfMovedOwner } from '@/__tests__/fixtures/moved-owner'
 import { mockPlants } from '@/__tests__/fixtures/plants'
 import { mockIsoStringAgo, mockIsoStringFuture } from '@/__tests__/utils/dates'
 import {
@@ -200,6 +202,33 @@ describe('PlantDetailScreen', () => {
     expect(screen.getByTestId('plant-detail-error')).toBeTruthy()
     expect(screen.getByText('Failed to load plant')).toBeTruthy()
     expect(screen.getByText('Try Again')).toBeTruthy()
+  })
+
+  it("shows each care's stored due day after the owner changed timezone", () => {
+    mockedUseEffectQuery.mockReturnValue({
+      data: {
+        ...mockPlant,
+        schedules: [
+          scheduleOfMovedOwner('watering', '2024-01-17', 1),
+          scheduleOfMovedOwner('fertilization', '2024-01-18', 2),
+          scheduleOfMovedOwner('misting', '2024-01-19', 3),
+          scheduleOfMovedOwner('repotting', '2024-01-20', 4),
+        ],
+      },
+      isLoading: false,
+      error: null,
+      refetch: jest.fn(),
+    })
+
+    render(<PlantDetailScreen />)
+
+    const nextDateOf = (card: string) =>
+      within(screen.getByTestId(card)).getByText(/^Next: /).props.children
+
+    expect(nextDateOf('care-card-watering')).toBe('Next: Wednesday')
+    expect(nextDateOf('care-card-fertilizing')).toBe('Next: Thursday')
+    expect(nextDateOf('care-card-misting')).toBe('Next: Friday')
+    expect(nextDateOf('care-card-repotting')).toBe('Next: Saturday')
   })
 
   it('displays plant name', () => {
