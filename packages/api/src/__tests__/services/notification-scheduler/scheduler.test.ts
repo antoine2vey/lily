@@ -136,6 +136,7 @@ const runPollAndEnqueue = (
       const filledBatch = yield* pollAndEnqueue.pipe(
         Effect.provide(
           Layer.mergeAll(
+            MockSqlClientLive,
             notificationMocks(notifications).delivery,
             createMockMessageQueue({
               onEnqueue: (_, message) => enqueued.push(message),
@@ -543,6 +544,7 @@ describe('Notification Scheduler', () => {
         pollAndEnqueue.pipe(
           Effect.provide(
             Layer.mergeAll(
+              MockSqlClientLive,
               notificationMocks([
                 follow('follow-bad', JSON.parse('{"senderId":5}')),
               ]).delivery,
@@ -1812,6 +1814,7 @@ describe('Notification Scheduler', () => {
           pollAndEnqueue.pipe(
             Effect.provide(
               Layer.mergeAll(
+                MockSqlClientLive,
                 notificationMocks([notification]).delivery,
                 createMockMessageQueue({}),
                 GateMocksLive,
@@ -1877,6 +1880,7 @@ describe('Notification Scheduler', () => {
           pollAndEnqueue.pipe(
             Effect.provide(
               Layer.mergeAll(
+                MockSqlClientLive,
                 notificationMocks(notifications).delivery,
                 createMockMessageQueue({}),
                 GateMocksLive,
@@ -2412,6 +2416,7 @@ describe('Notification Scheduler', () => {
         pollAndEnqueue.pipe(
           Effect.provide(
             Layer.mergeAll(
+              MockSqlClientLive,
               notificationMocks([notification]).delivery,
               createMockMessageQueue({
                 enqueueFailure: new QueueOperationError({

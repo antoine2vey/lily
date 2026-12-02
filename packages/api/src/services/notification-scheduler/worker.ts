@@ -112,9 +112,9 @@ const completeDelivery = (
       )
     }
 
-    yield* notificationRepo
-      .markManyAsSent(rendered.sent)
-      .pipe(Effect.retry(workerRetryPolicy))
+    yield* transactQuietly(notificationRepo.markManyAsSent(rendered.sent)).pipe(
+      Effect.retry(workerRetryPolicy)
+    )
 
     // The scheduler merges a user's due care reminders into one message, so
     // this runs once per user per batch. Updates are silent, as the regular
@@ -218,8 +218,10 @@ const gateClaimedRows = (
         },
       })
     })
-    yield* notificationRepo.deleteByIds(dropIds)
-    yield* notificationRepo.deferUntil(deferred, Option.some(claim))
+    yield* transactQuietly(notificationRepo.deleteByIds(dropIds))
+    yield* transactQuietly(
+      notificationRepo.deferUntil(deferred, Option.some(claim))
+    )
 
     return {
       sendRows,
@@ -332,7 +334,9 @@ export const processMessage = Effect.fn('notification-worker.process')(
         messageId: message.id,
         notificationIds: Array.map(sendRows, (row) => row.id),
       })
-      yield* notificationRepo.deleteByIds(Array.map(sendRows, (row) => row.id))
+      yield* transactQuietly(
+        notificationRepo.deleteByIds(Array.map(sendRows, (row) => row.id))
+      )
       return 'handled'
     }
     const delivery = rendered.value
@@ -361,7 +365,7 @@ export const processMessage = Effect.fn('notification-worker.process')(
         notificationIds: sendIds,
       })
       // Still mark as sent since there's no device to send to
-      yield* notificationRepo.markManyAsSent(delivery.sent)
+      yield* transactQuietly(notificationRepo.markManyAsSent(delivery.sent))
       return 'handled'
     }
 
@@ -388,7 +392,9 @@ export const processMessage = Effect.fn('notification-worker.process')(
       ...(interruptionLevel ? { interruptionLevel } : {}),
     }))
 
-    const started = yield* notificationRepo.startPush(sendIds, claim)
+    const started = yield* transactQuietly(
+      notificationRepo.startPush(sendIds, claim)
+    )
     if (Array.isReadonlyArrayEmpty(started)) {
       yield* Effect.log('Skipping push - a redelivery took the rows', {
         messageId: message.id,
