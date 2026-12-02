@@ -2,17 +2,14 @@ import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-pus
 import type { DeviceTokenRepository } from '@lily/api/repositories/device-token.repository'
 import { requireOwnDeviceToken } from '@lily/api/services/activity-push-tokens/helpers/require-own-device-token'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
+import { LA_CARD_LIFE } from '@lily/api/services/push/types'
 import type {
   ActivityPushToken,
   DeviceTokenNotFoundError,
   RegisterActivityTokenRequest,
 } from '@lily/shared'
-import { DateTime, Duration, Effect, Option } from 'effect'
+import { DateTime, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
-
-// 10h soft ceiling — safely inside Apple's 12h hard cap. The safety
-// scheduler sweeps expired activities on this boundary.
-const ACTIVITY_TTL = Duration.hours(10)
 
 export const registerActivityToken = (
   request: RegisterActivityTokenRequest
@@ -27,7 +24,7 @@ export const registerActivityToken = (
     const deviceTokenId = yield* requireOwnDeviceToken(request.deviceTokenId)
 
     const endsAt = DateTime.toDateUtc(
-      DateTime.addDuration(DateTime.nowUnsafe(), ACTIVITY_TTL)
+      DateTime.addDuration(DateTime.nowUnsafe(), LA_CARD_LIFE)
     )
 
     const created = yield* repo.createActivity({

@@ -191,7 +191,10 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
       }),
 
       // Apple rotates push-to-start tokens per device; upsert on
-      // (deviceTokenId, kind) replaces the previous token.
+      // (deviceTokenId, kind) replaces the previous token. A registration
+      // that brings back an ended or expired row restarts both clocks that
+      // expireUnconfirmedStartTokens reads. With the old ones, the next sweep
+      // expires the row again.
       upsertStartToken: Effect.fn(
         'ActivityPushTokenRepository.upsertStartToken'
       )(function* (data: UpsertStartTokenData) {
@@ -203,6 +206,7 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
             kind: 'start',
             token: data.token,
             status: 'active',
+            startedAt: nowAsDate(),
           })
           .onConflictDoUpdate({
             target: [activityPushTokens.deviceTokenId, activityPushTokens.kind],
@@ -210,6 +214,8 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
               token: data.token,
               userId: data.userId,
               status: 'active',
+              startedAt: sql`CASE WHEN ${activityPushTokens.status} = 'active' THEN ${activityPushTokens.startedAt} ELSE excluded.started_at END`,
+              lastConfirmedAt: sql`CASE WHEN ${activityPushTokens.status} = 'active' THEN ${activityPushTokens.lastConfirmedAt} END`,
               updatedAt: nowAsDate(),
             },
           })
