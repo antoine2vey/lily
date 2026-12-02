@@ -201,10 +201,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
      * Starts `first`, which stops at the row trigger `pauseAt`, then `second`,
      * and lets `first` go once `second` waits or has ended.
      */
-    const raced = async (
+    const raced = async <First, Second>(
       pauseAt: string,
-      first: () => Promise<string>,
-      second: () => Promise<string>
+      first: () => Promise<First>,
+      second: () => Promise<Second>
     ) => {
       const pause = `pause_dlq_${crypto.randomUUID().replaceAll('-', '')}`
       const before = await deadlocks(pool)
@@ -242,9 +242,9 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
      * Pauses the worker at its dead-letter insert, which comes after it locked
      * the notification row, and deletes meanwhile.
      */
-    const deleteWhileTheWorkerIsPaused = async (
+    const deleteWhileTheWorkerIsPaused = async <Worker>(
       userId: string,
-      worker: () => Promise<string>,
+      worker: () => Promise<Worker>,
       rival: () => Promise<string>
     ) => {
       const { first, second, ...seen } = await raced(
@@ -493,20 +493,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         plantId,
         retryCount: 2,
       })
+      const messageId = `exhausted-${id}`
 
       const outcome = await deleteWhileTheWorkerIsPaused(
         userId,
-        () => consume(`exhausted-${id}`, userId, id, [removed, plantId]),
+        () => consumed(messageId, userId, id, [removed, plantId]),
         remove(userId, plantId)
       )
 
       expect(outcome).toEqual({
         paused: 1,
-        worker: 'Success',
+        worker: { ending: 'Success', acked: 1 },
         delete: 'Success',
         deadlocks: 0,
       })
       expect(await plantsLeft(plantId)).toBe(0)
+      // The removal ran after the dead letter was written under the plant: it
+      // deleted the notification and set `plant_id` to null.
+      expect(await recordedFor(messageId, id)).toEqual({
+        status: undefined,
+        deadLetters: [{ plantId: null }],
+      })
     })
 
     it('names no plant in the dead letter of a message whose every plant is removed', async () => {

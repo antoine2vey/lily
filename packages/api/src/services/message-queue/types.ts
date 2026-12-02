@@ -31,8 +31,10 @@ export const RetryCount = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
 )
 
-// The dead letter of a message names its account and its first plant in uuid
-// columns, so a payload that names either by another text is refused at decode.
+// The dead letter of a message names its account and one of its plants in uuid
+// columns: the first plant that still has a row, found by reading every plant
+// id as a uuid. So a payload that names either by another text is refused at
+// decode.
 export const QueueMessagePayload = Schema.Struct({
   userId: RowId,
   notificationIds: Schema.Array(NotificationId).check(
