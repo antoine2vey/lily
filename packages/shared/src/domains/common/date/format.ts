@@ -36,10 +36,10 @@ export const formatDayOfWeek = (
 /**
  * Anchor a plain YYYY-MM-DD date key at noon UTC.
  *
- * Backend day keys carry no time. Anchoring at noon (not midnight) means that
- * even if a renderer formats in the device's local zone, the calendar date can
- * never roll backward/forward — noon UTC stays on the same date for every
- * practical offset. Returns None for an unparseable key.
+ * Backend day keys carry no time. Noon UTC is not the same date in every
+ * zone: at UTC+13 and UTC+14 it is already the next day. A renderer must
+ * format the result with `timeZone: 'UTC'` to print the day the key names.
+ * Returns None for an unparseable key.
  */
 const plainDateAtUtcNoon = (
   isoDate: string

@@ -1,6 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons'
-import { formatShortDate, parseApiDate } from '@lily/shared'
-import { toDateId } from '@marceloterreiro/flash-calendar'
+import { formatPlainDateShort } from '@lily/shared'
 import { DateTime, Duration, Match, Option, pipe } from 'effect'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
@@ -21,17 +20,14 @@ import {
 } from '@/hooks/useVacation'
 import { VacationDatePicker } from '@/screens/vacation-mode/components/VacationDatePicker'
 import { VacationModeSkeleton } from '@/screens/vacation-mode/components/VacationModeSkeleton'
+import { pickedDayInstant, pickedDayOf } from '@/utils/calendar-day'
 
 const formatDisplayDate = (date: Date | null): string =>
   pipe(
-    Option.fromNullishOr(date),
-    Option.flatMap((d) => parseApiDate(d)),
-    Option.map((dt) => formatShortDate(dt)),
+    pickedDayOf(date),
+    Option.map(formatPlainDateShort),
     Option.getOrElse(() => '')
   )
-
-const dateIdToUtcDate = (dateId: string): Date =>
-  DateTime.toDateUtc(DateTime.makeUnsafe(`${dateId}T00:00:00.000Z`))
 
 export function VacationModeScreen() {
   const insets = useSafeAreaInsets()
@@ -52,20 +48,8 @@ export function VacationModeScreen() {
 
   // Seed the pickers from the server state whenever it changes
   useEffect(() => {
-    setStartDate(
-      pipe(
-        Option.fromNullishOr(data?.startDate),
-        Option.map(toDateId),
-        Option.getOrNull
-      )
-    )
-    setEndDate(
-      pipe(
-        Option.fromNullishOr(data?.endDate),
-        Option.map(toDateId),
-        Option.getOrNull
-      )
-    )
+    setStartDate(Option.getOrNull(pickedDayOf(data?.startDate)))
+    setEndDate(Option.getOrNull(pickedDayOf(data?.endDate)))
     setFormError(null)
   }, [data?.startDate, data?.endDate])
 
@@ -78,7 +62,7 @@ export function VacationModeScreen() {
     const start = pipe(
       Option.fromNullishOr(isActive ? data?.startDate : null),
       Option.orElse(() =>
-        pipe(Option.fromNullishOr(startDate), Option.map(dateIdToUtcDate))
+        pipe(Option.fromNullishOr(startDate), Option.map(pickedDayInstant))
       ),
       Option.getOrNull
     )
@@ -92,11 +76,11 @@ export function VacationModeScreen() {
       !isActive && startDate === endDate
         ? DateTime.toDateUtc(
             DateTime.addDuration(
-              DateTime.makeUnsafe(dateIdToUtcDate(endDate)),
+              DateTime.makeUnsafe(pickedDayInstant(endDate)),
               Duration.days(1)
             )
           )
-        : dateIdToUtcDate(endDate)
+        : pickedDayInstant(endDate)
 
     setVacation(
       { startDate: start, endDate: end },

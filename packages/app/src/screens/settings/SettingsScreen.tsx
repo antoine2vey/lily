@@ -1,9 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons'
-import {
-  formatShortDate,
-  parseApiDate,
-  type TemperatureUnit,
-} from '@lily/shared'
+import { formatPlainDateShort, type TemperatureUnit } from '@lily/shared'
 import { Array, Match, Option, pipe } from 'effect'
 import { router } from 'expo-router'
 import { useState } from 'react'
@@ -26,6 +22,7 @@ import { SettingsMenuItem } from '@/screens/settings/components/SettingsMenuItem
 import { SettingsSkeleton } from '@/screens/settings/components/SettingsSkeleton'
 import { TemperatureUnitModal } from '@/screens/settings/components/TemperatureUnitModal'
 import { ThemeSelectionModal } from '@/screens/settings/components/ThemeSelectionModal'
+import { pickedDayOf } from '@/utils/calendar-day'
 import { apiEffectRunner } from '@/utils/client'
 import { openExternalUrl } from '@/utils/linking'
 
@@ -54,11 +51,10 @@ export function SettingsScreen() {
   const vacationValue = pipe(
     Option.fromNullishOr(vacation),
     Option.filter((v) => v.status === 'active'),
-    Option.flatMap((v) => Option.fromNullishOr(v.endDate)),
-    Option.flatMap((d) => parseApiDate(d)),
-    Option.map((dt) =>
+    Option.flatMap((v) => pickedDayOf(v.endDate)),
+    Option.map((day) =>
       t('settings:notifications.vacationActiveUntil', {
-        date: formatShortDate(dt),
+        date: formatPlainDateShort(day),
       })
     ),
     Option.getOrUndefined

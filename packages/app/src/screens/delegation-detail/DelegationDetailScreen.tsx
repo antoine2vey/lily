@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons'
-import { formatShortDate, parseApiDate } from '@lily/shared'
+import { formatPlainDateShort } from '@lily/shared'
 import { Option, pipe } from 'effect'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +20,7 @@ import { DelegationActions } from '@/screens/delegation-detail/components/Delega
 import { DelegationDetailSkeleton } from '@/screens/delegation-detail/components/DelegationDetailSkeleton'
 import { DelegationPlantList } from '@/screens/delegation-detail/components/DelegationPlantList'
 import { DelegationStatusBadge } from '@/screens/delegation-detail/components/DelegationStatusBadge'
+import { pickedDayOf } from '@/utils/calendar-day'
 
 export function DelegationDetailScreen() {
   const { t } = useTranslation('delegations')
@@ -102,8 +103,8 @@ export function DelegationDetailScreen() {
 
   const formatDate = (date: Date): string =>
     pipe(
-      parseApiDate(date),
-      Option.map(formatShortDate),
+      pickedDayOf(date),
+      Option.map(formatPlainDateShort),
       Option.getOrElse(() => t('detail.unknownDate'))
     )
 

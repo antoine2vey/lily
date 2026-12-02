@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons'
-import { formatShortDate, parseApiDate } from '@lily/shared'
+import { formatPlainDateShort } from '@lily/shared'
 import { Option, pipe } from 'effect'
 import { useTranslation } from 'react-i18next'
 import { Pressable, Text, View } from 'react-native'
@@ -7,6 +7,7 @@ import { Avatar } from '@/components/Avatar'
 import { useAuth } from '@/contexts/AuthContext'
 import { useIconColors } from '@/hooks/useIconColors'
 import { DelegationStatusBadge } from '@/screens/delegation-detail/components/DelegationStatusBadge'
+import { pickedDayOf } from '@/utils/calendar-day'
 
 interface DelegationListItem {
   id: string
@@ -61,14 +62,14 @@ export function DelegationCard({ delegation, onPress }: DelegationCardProps) {
   const roleLabel = isOwner ? t('card.caretaker') : t('card.owner')
 
   const startDateFormatted = pipe(
-    parseApiDate(delegation.startDate),
-    Option.map(formatShortDate),
+    pickedDayOf(delegation.startDate),
+    Option.map(formatPlainDateShort),
     Option.getOrElse(() => t('detail.unknownDate'))
   )
 
   const endDateFormatted = pipe(
-    parseApiDate(delegation.endDate),
-    Option.map(formatShortDate),
+    pickedDayOf(delegation.endDate),
+    Option.map(formatPlainDateShort),
     Option.getOrElse(() => t('detail.unknownDate'))
   )
 
