@@ -18,7 +18,7 @@ import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
-import { transactQuietly } from '@lily/api/kernel/transact'
+import { type Transaction, transactQuietly } from '@lily/api/kernel/transact'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
 import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
@@ -46,7 +46,15 @@ import * as schema from '@lily/db/schema'
 import { Rating } from '@lily/shared'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { Effect, Layer, ManagedRuntime, References } from 'effect'
+import {
+  Array,
+  Effect,
+  Layer,
+  ManagedRuntime,
+  Option,
+  References,
+} from 'effect'
+import type { SqlError } from 'effect/sql/SqlError'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -77,6 +85,11 @@ type Base = Layer.Success<typeof BaseLive>
 const PAUSE_KEYSPACE = 457_457
 
 const MINUTE = 60_000
+
+const THIS_DEQUEUE = {
+  deliveryMessageId: 'this-message',
+  deliveryClaim: 'this-dequeue',
+}
 
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
   'A delete of what a dead letter names against the worker writing it - Integration',
@@ -637,5 +650,125 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         deadLetters: [{ plantId: null }],
       })
     })
+
+    const aMemberWithAPlantOnTheirCanopy = async () => {
+      const userId = await aUserWithADevice()
+      const ownerId = await aUserWithADevice()
+      const [canopy] = await db
+        .insert(schema.canopies)
+        .values({ name: 'Home' })
+        .returning({ id: schema.canopies.id })
+      if (!canopy) throw new Error('canopy insert returned nothing')
+      await db.insert(schema.canopyMembers).values([
+        { canopyId: canopy.id, userId: ownerId, role: 'owner' },
+        { canopyId: canopy.id, userId, role: 'member' },
+      ])
+      const [plant] = await db
+        .insert(schema.plants)
+        .values({
+          canopyId: canopy.id,
+          createdByUserId: ownerId,
+          name: 'Shared fern',
+          health: 'HEALTHY',
+          humidityRating: Rating.make(3),
+          lightingRating: Rating.make(3),
+          petToxicityRating: Rating.make(1),
+          wateringRating: Rating.make(3),
+        })
+        .returning({ id: schema.plants.id })
+      if (!plant) throw new Error('plant insert returned nothing')
+      return { userId, plantId: plant.id }
+    }
+
+    it('purges a canopy member while the worker claims the two rows of a message, of which the purge has deleted the one on a canopy plant', async () => {
+      const { userId, plantId } = await aMemberWithAPlantOnTheirCanopy()
+      const onCanopyPlant = await aQueuedPush(userId, {
+        id: anIdStarting('f'),
+        type: 'nudge_to_water',
+        plantId,
+      })
+      const claimedFirst = await aQueuedPush(userId, { id: anIdStarting('0') })
+
+      const outcome = await raced(
+        `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${onCanopyPlant}')`,
+        purge(userId),
+        () =>
+          consumedAll(`claimed-${crypto.randomUUID()}`, userId, [
+            claimedFirst,
+            onCanopyPlant,
+          ])
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: { ending: 'Success', acked: 1 },
+        deadlocks: 0,
+      })
+      expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
+
+    const DELIVERY_MOVES = {
+      claimForDelivery: (delivery, ids) =>
+        delivery.claimForDelivery(ids, {
+          messageId: THIS_DEQUEUE.deliveryMessageId,
+          claim: THIS_DEQUEUE.deliveryClaim,
+        }),
+      startPush: (delivery, ids) =>
+        delivery.startPush(ids, THIS_DEQUEUE.deliveryClaim),
+      deferUntil: (delivery, ids) =>
+        delivery.deferUntil(
+          Array.map(ids, (id) => ({ id, until: new Date() })),
+          Option.some(THIS_DEQUEUE.deliveryClaim)
+        ),
+      markManyAsSent: (delivery, ids) =>
+        delivery.markManyAsSent(
+          Array.map(ids, (id) => ({ id, title: 'Tip', body: 'Rotate' }))
+        ),
+      markManyAsFailed: (delivery, ids) =>
+        delivery.markManyAsFailed(ids, 'the push failed'),
+      setQueuedContent: (delivery, ids) =>
+        delivery.setQueuedContent(ids, 'Tip', 'Rotate'),
+      deleteByIds: (delivery, ids) => delivery.deleteByIds(ids),
+    } satisfies Record<
+      string,
+      (
+        delivery: NotificationDelivery['Service'],
+        ids: ReadonlyArray<string>
+      ) => Effect.Effect<unknown, SqlError, Transaction>
+    >
+
+    it.each(Object.entries(DELIVERY_MOVES))(
+      'purges a canopy member while %s writes the one row of a message, on a canopy plant',
+      async (_move, write) => {
+        const { userId, plantId } = await aMemberWithAPlantOnTheirCanopy()
+        const onCanopyPlant = await aQueuedPush(userId, {
+          type: 'nudge_to_water',
+          plantId,
+          ...THIS_DEQUEUE,
+        })
+
+        const outcome = await raced(
+          `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${onCanopyPlant}')`,
+          purge(userId),
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  write(delivery, [onCanopyPlant])
+                )
+              )
+            )
+        )
+
+        expect(outcome).toEqual({
+          paused: 1,
+          first: 'Success',
+          second: 'Success',
+          deadlocks: 0,
+        })
+        expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
+      }
+    )
   }
 )
