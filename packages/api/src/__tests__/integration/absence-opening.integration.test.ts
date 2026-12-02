@@ -19,6 +19,7 @@ import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.r
 import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Absence } from '@lily/api/contexts/absence'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { CanopyLive } from '@lily/api/contexts/canopy'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
@@ -112,30 +113,36 @@ const here = ({ reached, release }: Pause) =>
   Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release))
 
 const openingPausedHoldingItsLocks = (pause: Pause) =>
-  absenceOverStore((store) => ({
-    ...store,
-    lockForOpening: (request) =>
-      store.lockForOpening(request).pipe(Effect.tap(() => here(pause))),
-  }))
+  absenceOverStore((store) =>
+    AbsenceStore.of({
+      ...store,
+      lockForOpening: (request) =>
+        store.lockForOpening(request).pipe(Effect.tap(() => here(pause))),
+    })
+  )
 
 const purgePausedAfterItsDelete = (pause: Pause) =>
   Layer.effect(
     UserRepository,
-    Effect.map(UserRepository, (repo) => ({
-      ...repo,
-      delete: (userId: string) =>
-        repo.delete(userId).pipe(Effect.tap(() => here(pause))),
-    }))
+    Effect.map(UserRepository, (repo) =>
+      UserRepository.of({
+        ...repo,
+        delete: (userId: string) =>
+          repo.delete(userId).pipe(Effect.tap(() => here(pause))),
+      })
+    )
   )
 
 const purgePausedBeforeItsDelete = (pause: Pause) =>
   Layer.effect(
     UserRepository,
-    Effect.map(UserRepository, (repo) => ({
-      ...repo,
-      delete: (userId: string) =>
-        Effect.andThen(here(pause), repo.delete(userId)),
-    }))
+    Effect.map(UserRepository, (repo) =>
+      UserRepository.of({
+        ...repo,
+        delete: (userId: string) =>
+          Effect.andThen(here(pause), repo.delete(userId)),
+      })
+    )
   )
 
 const sharePausedAfterItsReads = (pause: Pause) =>
@@ -143,13 +150,15 @@ const sharePausedAfterItsReads = (pause: Pause) =>
     Layer.provide(
       Layer.effect(
         DelegationRepository,
-        Effect.map(DelegationRepository, (repo) => ({
-          ...repo,
-          hasOpenDelegationForPlant: (plantId: string) =>
-            repo
-              .hasOpenDelegationForPlant(plantId)
-              .pipe(Effect.tap(() => here(pause))),
-        }))
+        Effect.map(DelegationRepository, (repo) =>
+          DelegationRepository.of({
+            ...repo,
+            hasOpenDelegationForPlant: (plantId: string) =>
+              repo
+                .hasOpenDelegationForPlant(plantId)
+                .pipe(Effect.tap(() => here(pause))),
+          })
+        )
       )
     )
   )

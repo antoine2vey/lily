@@ -75,7 +75,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       UserRepository,
       Effect.gen(function* () {
         const repo = yield* UserRepository
-        return {
+        return UserRepository.of({
           ...repo,
           findById: (id: string) =>
             Effect.tap(repo.findById(id), () =>
@@ -83,7 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
                 pool.query('DELETE FROM users WHERE id = $1', [id])
               )
             ),
-        }
+        })
       })
     ).pipe(Layer.provide(AppLive))
 

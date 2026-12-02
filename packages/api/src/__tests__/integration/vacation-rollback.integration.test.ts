@@ -43,10 +43,12 @@ const injectedFailure = new SqlError({
 
 const SweepAlwaysFails = Layer.effect(
   NotificationRepository,
-  Effect.map(NotificationRepository, (repo) => ({
-    ...repo,
-    deletePendingByUserIdAndTypes: () => Effect.fail(injectedFailure),
-  }))
+  Effect.map(NotificationRepository, (repo) =>
+    NotificationRepository.of({
+      ...repo,
+      deletePendingByUserIdAndTypes: () => Effect.fail(injectedFailure),
+    })
+  )
 ).pipe(Layer.provide(NotificationRepositoryLive))
 
 const makeLayer = (notifications: typeof NotificationRepositoryLive) =>

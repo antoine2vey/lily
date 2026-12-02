@@ -95,10 +95,14 @@ const AdminAuthLive = Layer.succeed(
   AdminAuth,
   AdminAuth.of({
     bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, AdminUser, {
-        ...mockAdminProfile,
-        id: Redacted.value(credential),
-      }),
+      Effect.provideService(
+        httpEffect,
+        AdminUser,
+        AdminUser.of({
+          ...mockAdminProfile,
+          id: Redacted.value(credential),
+        })
+      ),
   })
 )
 

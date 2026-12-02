@@ -283,20 +283,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       reached: Deferred.Deferred<void>,
       release: Deferred.Deferred<void>
     ) =>
-      absenceOverStore((store) => ({
-        ...store,
-        lockDelegation: (id) =>
-          store
-            .lockDelegation(id)
-            .pipe(
-              Effect.tap(() =>
-                Effect.andThen(
-                  Deferred.succeed(reached, undefined),
-                  Deferred.await(release)
+      absenceOverStore((store) =>
+        AbsenceStore.of({
+          ...store,
+          lockDelegation: (id) =>
+            store
+              .lockDelegation(id)
+              .pipe(
+                Effect.tap(() =>
+                  Effect.andThen(
+                    Deferred.succeed(reached, undefined),
+                    Deferred.await(release)
+                  )
                 )
-              )
-            ),
-      })).pipe(Layer.provide(ManualOutboxLive), Layer.provide(Surroundings))
+              ),
+        })
+      ).pipe(Layer.provide(ManualOutboxLive), Layer.provide(Surroundings))
 
     const Unhindered = Layer.fresh(AbsenceOnPostgresLive).pipe(
       Layer.provide(Surroundings)
@@ -432,10 +434,12 @@ const RemindersCannotBePlanned = Layer.effect(
 
 const NotificationsCannotBeRecorded = Layer.effect(
   NotificationRepository,
-  Effect.map(NotificationRepository, (repo) => ({
-    ...repo,
-    create: () => injected('injected notification failure'),
-  }))
+  Effect.map(NotificationRepository, (repo) =>
+    NotificationRepository.of({
+      ...repo,
+      create: () => injected('injected notification failure'),
+    })
+  )
 )
 
 const BROKEN_WRITE = {
@@ -444,16 +448,19 @@ const BROKEN_WRITE = {
 } as const
 
 const writeOf = (delegationId: string, how: keyof typeof BROKEN_WRITE) =>
-  absenceOverStore((store) => ({
-    ...store,
-    apply: (writes) =>
-      Arr.some(
-        writes,
-        (write) => write._tag === 'MoveDelegation' && write.id === delegationId
-      )
-        ? BROKEN_WRITE[how]
-        : store.apply(writes),
-  }))
+  absenceOverStore((store) =>
+    AbsenceStore.of({
+      ...store,
+      apply: (writes) =>
+        Arr.some(
+          writes,
+          (write) =>
+            write._tag === 'MoveDelegation' && write.id === delegationId
+        )
+          ? BROKEN_WRITE[how]
+          : store.apply(writes),
+    })
+  )
 
 const RequestsCannotBeStored = Layer.succeed(
   Outbox,

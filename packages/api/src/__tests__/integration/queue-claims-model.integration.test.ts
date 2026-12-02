@@ -138,11 +138,13 @@ describe.skipIf(!DATABASE_URL_TEST || !REDIS_URL_TEST)(
       const { wait, reached, resume } = stop()
       const sends = Layer.effect(
         PushService,
-        Effect.map(PushService, (push) => ({
-          ...push,
-          sendBatch: (messages: Parameters<typeof push.sendBatch>[0]) =>
-            Effect.andThen(wait, push.sendBatch(messages)),
-        }))
+        Effect.map(PushService, (push) =>
+          PushService.of({
+            ...push,
+            sendBatch: (messages: Parameters<typeof push.sendBatch>[0]) =>
+              Effect.andThen(wait, push.sendBatch(messages)),
+          })
+        )
       ).pipe(Layer.provide(sendsAtOnce))
       return { sends, reached, resume }
     }
@@ -151,22 +153,26 @@ describe.skipIf(!DATABASE_URL_TEST || !REDIS_URL_TEST)(
       const { wait, reached, resume } = stop()
       const tokens = Layer.effect(
         DeviceTokenRepository,
-        Effect.map(DeviceTokenRepository, (repository) => ({
-          ...repository,
-          findByUserId: (id: string) =>
-            Effect.andThen(wait, repository.findByUserId(id)),
-        }))
+        Effect.map(DeviceTokenRepository, (repository) =>
+          DeviceTokenRepository.of({
+            ...repository,
+            findByUserId: (id: string) =>
+              Effect.andThen(wait, repository.findByUserId(id)),
+          })
+        )
       ).pipe(Layer.provide(DatabaseLive))
       return { tokens, reached, resume }
     }
 
     const diesAfterTheSend = Layer.effect(
       PushService,
-      Effect.map(PushService, (push) => ({
-        ...push,
-        sendBatch: (messages: Parameters<typeof push.sendBatch>[0]) =>
-          Effect.andThen(push.sendBatch(messages), Effect.interrupt),
-      }))
+      Effect.map(PushService, (push) =>
+        PushService.of({
+          ...push,
+          sendBatch: (messages: Parameters<typeof push.sendBatch>[0]) =>
+            Effect.andThen(push.sendBatch(messages), Effect.interrupt),
+        })
+      )
     ).pipe(Layer.provide(sendsAtOnce))
 
     const diesAtTheAlert = {
@@ -183,27 +189,32 @@ describe.skipIf(!DATABASE_URL_TEST || !REDIS_URL_TEST)(
       let stopped = false
       const layer = Layer.effect(
         Alerter,
-        Effect.map(Alerter, (service) => ({
-          ...service,
-          alert: (event: Parameters<typeof service.alert>[0]) =>
-            Effect.suspend(() => {
-              if (stopped) return service.alert(event)
-              stopped = true
-              return Effect.andThen(wait, service.alert(event))
-            }),
-        }))
+        Effect.map(Alerter, (service) =>
+          Alerter.of({
+            ...service,
+            alert: (event: Parameters<typeof service.alert>[0]) =>
+              Effect.suspend(() => {
+                if (stopped) return service.alert(event)
+                stopped = true
+                return Effect.andThen(wait, service.alert(event))
+              }),
+          })
+        )
       ).pipe(Layer.provide(alerter.layer))
       return { alerter: { layer, events: alerter.events }, reached, resume }
     }
 
     const ackFails = () =>
-      Layer.succeed(MessageQueue, {
-        ...queue,
-        ack: () =>
-          Effect.fail(
-            new QueueOperationError({ message: 'redis down', cause: null })
-          ),
-      })
+      Layer.succeed(
+        MessageQueue,
+        MessageQueue.of({
+          ...queue,
+          ack: () =>
+            Effect.fail(
+              new QueueOperationError({ message: 'redis down', cause: null })
+            ),
+        })
+      )
 
     const poll = (enqueuesOn: IMessageQueue = queue) =>
       Effect.runPromise(

@@ -103,14 +103,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     const slowGcs = () =>
       Layer.effect(
         GCSService,
-        Effect.map(GCSService, (service) => ({
-          ...service,
-          deleteScope: (scope: Parameters<typeof service.deleteScope>[0]) =>
-            Effect.andThen(
-              Effect.sleep(STORAGE_DELAY),
-              service.deleteScope(scope)
-            ),
-        }))
+        Effect.map(GCSService, (service) =>
+          GCSService.of({
+            ...service,
+            deleteScope: (scope: Parameters<typeof service.deleteScope>[0]) =>
+              Effect.andThen(
+                Effect.sleep(STORAGE_DELAY),
+                service.deleteScope(scope)
+              ),
+          })
+        )
       ).pipe(Layer.provide(gcs.layer))
 
     const purge = (userId: string) =>

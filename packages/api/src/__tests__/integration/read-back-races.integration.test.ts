@@ -26,8 +26,11 @@ import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
 import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { hashInviteToken } from '@lily/api/contexts/canopy/domain/invitation'
+import { CanopyStore } from '@lily/api/contexts/canopy/store'
 import { CareReadsLive } from '@lily/api/contexts/care'
+import { CareStore } from '@lily/api/contexts/care/store'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import {
@@ -152,10 +155,12 @@ const pausingCare =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      careOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      careOverStore((store) =>
+        CareStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const pausingCanopy =
@@ -163,10 +168,12 @@ const pausingCanopy =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      canopyOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      canopyOverStore((store) =>
+        CanopyStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const pausingAbsence =
@@ -174,61 +181,84 @@ const pausingAbsence =
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.provide(
       endpoint,
-      absenceOverStore((store) => ({
-        ...store,
-        apply: (writes) => holdingItsLocks(store.apply(writes)),
-      }))
+      absenceOverStore((store) =>
+        AbsenceStore.of({
+          ...store,
+          apply: (writes) => holdingItsLocks(store.apply(writes)),
+        })
+      )
     )
 
 const readingThePlantBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(PlantRepository, (repo) =>
-      Effect.provideService(endpoint, PlantRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-        findWithRoomByIds: (ids) => behindTheRival(repo.findWithRoomByIds(ids)),
-      })
+      Effect.provideService(
+        endpoint,
+        PlantRepository,
+        PlantRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+          findWithRoomByIds: (ids) =>
+            behindTheRival(repo.findWithRoomByIds(ids)),
+        })
+      )
     )
 
 const readingTheCareBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CareLogRepository, (repo) =>
-      Effect.provideService(endpoint, CareLogRepository, {
-        ...repo,
-        findById: (id, plantId) => behindTheRival(repo.findById(id, plantId)),
-      })
+      Effect.provideService(
+        endpoint,
+        CareLogRepository,
+        CareLogRepository.of({
+          ...repo,
+          findById: (id, plantId) => behindTheRival(repo.findById(id, plantId)),
+        })
+      )
     )
 
 const readingThePlanBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CarePlanRepository, (repo) =>
-      Effect.provideService(endpoint, CarePlanRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        CarePlanRepository,
+        CarePlanRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 const readingTheCanopyBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(CanopyRepository, (repo) =>
-      Effect.provideService(endpoint, CanopyRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        CanopyRepository,
+        CanopyRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 const readingTheDelegationBack =
   ({ behindTheRival }: Seams) =>
   <A, E, R>(endpoint: Effect.Effect<A, E, R>) =>
     Effect.flatMap(DelegationRepository, (repo) =>
-      Effect.provideService(endpoint, DelegationRepository, {
-        ...repo,
-        findById: (id) => behindTheRival(repo.findById(id)),
-      })
+      Effect.provideService(
+        endpoint,
+        DelegationRepository,
+        DelegationRepository.of({
+          ...repo,
+          findById: (id) => behindTheRival(repo.findById(id)),
+        })
+      )
     )
 
 describe.skipIf(!process.env.DATABASE_URL_TEST)(

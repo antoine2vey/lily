@@ -782,11 +782,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             Effect.provideService(
               diagnose(fern, leaf, conversation),
               DiagnosisRepository,
-              {
+              DiagnosisRepository.of({
                 ...repo,
                 create: (data) =>
                   Effect.andThen(beforeTheDiagnosisRow.wait, repo.create(data)),
-              }
+              })
             )
           )
         )
@@ -815,11 +815,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             Effect.provideService(
               deleteConversation(conversation),
               StoredRefRepository,
-              {
+              StoredRefRepository.of({
                 ...refs,
                 stillHeld: (held) =>
                   Effect.andThen(beforeTheCommit.wait, refs.stillHeld(held)),
-              }
+              })
             )
           )
         )

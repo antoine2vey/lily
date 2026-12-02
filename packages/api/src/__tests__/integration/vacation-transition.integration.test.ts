@@ -533,20 +533,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             start: dueToStart.vacationStart,
             end: dueToStart.vacationEnd,
           }),
-          absenceOverStore((store) => ({
-            ...store,
-            lockVacation: (userId, now) =>
-              store
-                .lockVacation(userId, now)
-                .pipe(
-                  Effect.tap(() =>
-                    Effect.andThen(
-                      Deferred.succeed(reached, undefined),
-                      Deferred.await(release)
+          absenceOverStore((store) =>
+            AbsenceStore.of({
+              ...store,
+              lockVacation: (userId, now) =>
+                store
+                  .lockVacation(userId, now)
+                  .pipe(
+                    Effect.tap(() =>
+                      Effect.andThen(
+                        Deferred.succeed(reached, undefined),
+                        Deferred.await(release)
+                      )
                     )
-                  )
-                ),
-          }))
+                  ),
+            })
+          )
         )
       )
       await Effect.runPromise(Deferred.await(reached))
@@ -580,17 +582,19 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const tally = await run(
           Effect.provide(
             tickVacations,
-            absenceOverStore((store) => ({
-              ...store,
-              apply: (writes) =>
-                Arr.some(
-                  writes,
-                  (write) =>
-                    write._tag === 'SetVacation' && write.userId === first.id
-                )
-                  ? BROKEN_WRITE[how]
-                  : store.apply(writes),
-            }))
+            absenceOverStore((store) =>
+              AbsenceStore.of({
+                ...store,
+                apply: (writes) =>
+                  Arr.some(
+                    writes,
+                    (write) =>
+                      write._tag === 'SetVacation' && write.userId === first.id
+                  )
+                    ? BROKEN_WRITE[how]
+                    : store.apply(writes),
+              })
+            )
           )
         )
 

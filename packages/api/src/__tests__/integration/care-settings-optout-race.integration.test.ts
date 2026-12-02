@@ -218,14 +218,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.effect(
         UserRepository,
-        Effect.map(UserRepository, (repo) => ({
-          ...repo,
-          update: (id, data) =>
-            repo.update(id, data).pipe(
-              Effect.tap(() => Deferred.succeed(reached, undefined)),
-              Effect.tap(() => Deferred.await(release))
-            ),
-        }))
+        Effect.map(UserRepository, (repo) =>
+          UserRepository.of({
+            ...repo,
+            update: (id, data) =>
+              repo.update(id, data).pipe(
+                Effect.tap(() => Deferred.succeed(reached, undefined)),
+                Effect.tap(() => Deferred.await(release))
+              ),
+          })
+        )
       )
 
     const carePausedBeforeRowLocks = (
@@ -234,14 +236,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Layer.effect(
         ReminderStore,
-        Effect.map(ReminderStore, (repo) => ({
-          ...repo,
-          lockReminders: (query) =>
-            Deferred.succeed(reached, undefined).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.andThen(repo.lockReminders(query))
-            ),
-        }))
+        Effect.map(ReminderStore, (repo) =>
+          ReminderStore.of({
+            ...repo,
+            lockReminders: (query) =>
+              Deferred.succeed(reached, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(repo.lockReminders(query))
+              ),
+          })
+        )
       )
 
     beforeAll(async () => {

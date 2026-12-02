@@ -81,22 +81,24 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     // still reach Postgres.
     const FlakyReleaseLive = Layer.effect(
       SubscriptionRepository,
-      Effect.map(SubscriptionRepository, (repo) => ({
-        ...repo,
-        releaseUsage: (reservationId) =>
-          Effect.suspend(() => {
-            if (!failNextRelease) return repo.releaseUsage(reservationId)
-            failNextRelease = false
-            return Effect.fail(
-              new SqlError({
-                reason: new UnknownError({
-                  cause: new Error('connection lost'),
-                  message: 'connection lost',
-                }),
-              })
-            )
-          }),
-      }))
+      Effect.map(SubscriptionRepository, (repo) =>
+        SubscriptionRepository.of({
+          ...repo,
+          releaseUsage: (reservationId) =>
+            Effect.suspend(() => {
+              if (!failNextRelease) return repo.releaseUsage(reservationId)
+              failNextRelease = false
+              return Effect.fail(
+                new SqlError({
+                  reason: new UnknownError({
+                    cause: new Error('connection lost'),
+                    message: 'connection lost',
+                  }),
+                })
+              )
+            }),
+        })
+      )
     ).pipe(Layer.provide(SubscriptionRepositoryLive))
     const AppLayer = Layer.mergeAll(UsageTrackerLive, ChatTurns.layer).pipe(
       Layer.provideMerge(

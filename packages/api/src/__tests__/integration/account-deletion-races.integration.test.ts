@@ -34,8 +34,11 @@ import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.r
 import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Api } from '@lily/api/api'
+import { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { hashInviteToken } from '@lily/api/contexts/canopy'
+import { CanopyStore } from '@lily/api/contexts/canopy/store'
 import { CarePlans, CareReadsLive } from '@lily/api/contexts/care'
+import { CareStore } from '@lily/api/contexts/care/store'
 import { ReminderStoreLive, replanPlants } from '@lily/api/contexts/reminders'
 import { ActivityPushTokenRepositoryLive } from '@lily/api/repositories/activity-push-token.repository'
 import {
@@ -305,14 +308,17 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const repo = yield* UserRepository
           return yield* deleteAccount().pipe(
-            Effect.provideService(UserRepository, {
-              ...repo,
-              softDelete: (id: string) =>
-                Deferred.succeed(reached, undefined).pipe(
-                  Effect.andThen(Deferred.await(release)),
-                  Effect.andThen(repo.softDelete(id))
-                ),
-            })
+            Effect.provideService(
+              UserRepository,
+              UserRepository.of({
+                ...repo,
+                softDelete: (id: string) =>
+                  Deferred.succeed(reached, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(repo.softDelete(id))
+                  ),
+              })
+            )
           )
         })
       )
@@ -340,11 +346,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const repo = yield* NotificationRepository
           return yield* deleteAccount().pipe(
-            Effect.provideService(NotificationRepository, {
-              ...repo,
-              deletePendingByUserIdAndTypes: () =>
-                Effect.die('notification cleanup failed'),
-            })
+            Effect.provideService(
+              NotificationRepository,
+              NotificationRepository.of({
+                ...repo,
+                deletePendingByUserIdAndTypes: () =>
+                  Effect.die('notification cleanup failed'),
+              })
+            )
           )
         })
       )
@@ -372,19 +381,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         owner,
         Effect.provide(
           cancelDelegation(delegationId),
-          absenceOverStore((store) => ({
-            ...store,
-            apply: (writes) =>
-              store
-                .apply(writes)
-                .pipe(
-                  Effect.tap(() =>
-                    Deferred.succeed(reached, undefined).pipe(
-                      Effect.andThen(Deferred.await(release))
+          absenceOverStore((store) =>
+            AbsenceStore.of({
+              ...store,
+              apply: (writes) =>
+                store
+                  .apply(writes)
+                  .pipe(
+                    Effect.tap(() =>
+                      Deferred.succeed(reached, undefined).pipe(
+                        Effect.andThen(Deferred.await(release))
+                      )
                     )
-                  )
-                ),
-          }))
+                  ),
+            })
+          )
         )
       )
       await Effect.runPromise(Deferred.await(reached))
@@ -412,19 +423,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const repo = yield* UserRepository
           return yield* deleteAccount().pipe(
-            Effect.provideService(UserRepository, {
-              ...repo,
-              softDelete: (id) =>
-                repo
-                  .softDelete(id)
-                  .pipe(
-                    Effect.tap(() =>
-                      Deferred.succeed(reached, undefined).pipe(
-                        Effect.andThen(Deferred.await(release))
+            Effect.provideService(
+              UserRepository,
+              UserRepository.of({
+                ...repo,
+                softDelete: (id) =>
+                  repo
+                    .softDelete(id)
+                    .pipe(
+                      Effect.tap(() =>
+                        Deferred.succeed(reached, undefined).pipe(
+                          Effect.andThen(Deferred.await(release))
+                        )
                       )
-                    )
-                  ),
-            })
+                    ),
+              })
+            )
           )
         })
       )
@@ -643,21 +657,23 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           user,
           Effect.provide(
             pollAndTransition,
-            absenceOverStore((store) => ({
-              ...store,
-              apply: (writes) =>
-                store
-                  .apply(writes)
-                  .pipe(
-                    Effect.tap(() =>
-                      calls++ === 0
-                        ? Deferred.succeed(reached, undefined).pipe(
-                            Effect.andThen(Deferred.await(release))
-                          )
-                        : Effect.void
-                    )
-                  ),
-            }))
+            absenceOverStore((store) =>
+              AbsenceStore.of({
+                ...store,
+                apply: (writes) =>
+                  store
+                    .apply(writes)
+                    .pipe(
+                      Effect.tap(() =>
+                        calls++ === 0
+                          ? Deferred.succeed(reached, undefined).pipe(
+                              Effect.andThen(Deferred.await(release))
+                            )
+                          : Effect.void
+                      )
+                    ),
+              })
+            )
           )
         )
         await Effect.runPromise(Deferred.await(reached))
@@ -826,13 +842,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const repo = yield* UserRepository
           return yield* purgeAccount(userId).pipe(
-            Effect.provideService(UserRepository, {
-              ...repo,
-              delete: (id: string) =>
-                Effect.tap(repo.delete(id), () =>
-                  pausedBefore(Effect.void, reached, release)
-                ),
-            })
+            Effect.provideService(
+              UserRepository,
+              UserRepository.of({
+                ...repo,
+                delete: (id: string) =>
+                  Effect.tap(repo.delete(id), () =>
+                    pausedBefore(Effect.void, reached, release)
+                  ),
+              })
+            )
           )
         })
       )
@@ -847,11 +866,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const repo = yield* UserRepository
           return yield* purgeAccount(userId).pipe(
-            Effect.provideService(UserRepository, {
-              ...repo,
-              delete: (id: string) =>
-                pausedBefore(repo.delete(id), reached, release),
-            })
+            Effect.provideService(
+              UserRepository,
+              UserRepository.of({
+                ...repo,
+                delete: (id: string) =>
+                  pausedBefore(repo.delete(id), reached, release),
+              })
+            )
           )
         })
       )
@@ -886,11 +908,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           member,
           Effect.provide(
             returnFromVacation(member),
-            absenceOverStore((store) => ({
-              ...store,
-              apply: (writes) =>
-                pausedBefore(store.apply(writes), reached, release),
-            }))
+            absenceOverStore((store) =>
+              AbsenceStore.of({
+                ...store,
+                apply: (writes) =>
+                  pausedBefore(store.apply(writes), reached, release),
+              })
+            )
           )
         )
 
@@ -904,15 +928,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             return yield* updateUserSettings({
               notifications: { tips: false },
             }).pipe(
-              Effect.provideService(NotificationRepository, {
-                ...repo,
-                deletePendingByUserIdAndTypes: (userId, types) =>
-                  pausedBefore(
-                    repo.deletePendingByUserIdAndTypes(userId, types),
-                    reached,
-                    release
-                  ),
-              })
+              Effect.provideService(
+                NotificationRepository,
+                NotificationRepository.of({
+                  ...repo,
+                  deletePendingByUserIdAndTypes: (userId, types) =>
+                    pausedBefore(
+                      repo.deletePendingByUserIdAndTypes(userId, types),
+                      reached,
+                      release
+                    ),
+                })
+              )
             )
           })
         )
@@ -1095,10 +1122,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           Effect.gen(function* () {
             const repo = yield* UserRepository
             return yield* purgeAccount(caretaker).pipe(
-              Effect.provideService(UserRepository, {
-                ...repo,
-                delete: () => Effect.die('delete failed'),
-              })
+              Effect.provideService(
+                UserRepository,
+                UserRepository.of({
+                  ...repo,
+                  delete: () => Effect.die('delete failed'),
+                })
+              )
             )
           })
         )
@@ -1194,11 +1224,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         reached: Deferred.Deferred<void>,
         release: Deferred.Deferred<void>
       ) =>
-        careOverStore((store) => ({
-          ...store,
-          apply: (writes) =>
-            pausedBefore(store.apply(writes), reached, release),
-        }))
+        careOverStore((store) =>
+          CareStore.of({
+            ...store,
+            apply: (writes) =>
+              pausedBefore(store.apply(writes), reached, release),
+          })
+        )
 
       const purgeWhileACareHoldsItsPlants = async (
         leaver: string,
@@ -1581,16 +1613,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             const behindThePurge = yield* readBehind(purged)
             return yield* createPlant(aPlantNamed(name)).pipe(
               Effect.provide(
-                careOverStore((store) => ({
-                  ...store,
-                  apply: (writes) =>
-                    pausedBefore(store.apply(writes), reached, release),
-                }))
+                careOverStore((store) =>
+                  CareStore.of({
+                    ...store,
+                    apply: (writes) =>
+                      pausedBefore(store.apply(writes), reached, release),
+                  })
+                )
               ),
-              Effect.provideService(PlantRepository, {
-                ...plants,
-                findById: (id) => behindThePurge(plants.findById(id)),
-              })
+              Effect.provideService(
+                PlantRepository,
+                PlantRepository.of({
+                  ...plants,
+                  findById: (id) => behindThePurge(plants.findById(id)),
+                })
+              )
             )
           })
         )
@@ -1661,11 +1698,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           userId,
           Effect.provide(
             createCanopy({ name }),
-            canopyOverStore((store) => ({
-              ...store,
-              apply: (writes) =>
-                pausedBefore(store.apply(writes), reached, release),
-            }))
+            canopyOverStore((store) =>
+              CanopyStore.of({
+                ...store,
+                apply: (writes) =>
+                  pausedBefore(store.apply(writes), reached, release),
+              })
+            )
           )
         )
         await Effect.runPromise(Deferred.await(reached))
@@ -1968,11 +2007,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           member,
           createPlant(aCanopyPlantNamed(name)).pipe(
             Effect.provide(
-              careOverStore((store) => ({
-                ...store,
-                apply: (writes) =>
-                  pausedBefore(store.apply(writes), reached, release),
-              }))
+              careOverStore((store) =>
+                CareStore.of({
+                  ...store,
+                  apply: (writes) =>
+                    pausedBefore(store.apply(writes), reached, release),
+                })
+              )
             )
           )
         )
