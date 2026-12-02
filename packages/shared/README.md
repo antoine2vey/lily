@@ -21,7 +21,7 @@ Run them from the monorepo root.
 | Command | What it does |
 |---|---|
 | `bun run --filter=@lily/shared tsc` | Typecheck this package |
-| `bun run --filter=@lily/shared test` | Run the Vitest suite in `src/__tests__/` |
+| `bun run --filter=@lily/shared test` | Run the Vitest suite in `src/__tests__/` in three time zones |
 | `bun run --filter=@lily/shared test:watch` | Run Vitest in watch mode |
 | `bun run --filter=@lily/shared lint` | Check with Biome |
 | `bun run --filter=@lily/shared lint:fix` | Check with Biome and write the fixes |

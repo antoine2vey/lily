@@ -34,7 +34,7 @@ Run them from the monorepo root.
 | `bun run --filter=@lily/app ios` | Builds and installs the iOS dev client |
 | `bun run --filter=@lily/app android` | Builds and installs the Android dev client |
 | `bun run --filter=@lily/app tsc` | Typecheck |
-| `bun run --filter=@lily/app test` | Jest. `test:watch` reruns on change |
+| `bun run --filter=@lily/app test` | Jest, then the care-day screens again in two far time zones. `test:watch` reruns on change |
 | `bun run --filter=@lily/app lint` | Biome. `lint:fix` applies the fixes |
 | `bun run --filter=@lily/app screenshots` | Store screenshots (see `scripts/screenshots/README.md`) |
 | `bun run --filter=@lily/app doctor` | `expo-doctor` |

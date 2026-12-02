@@ -7,7 +7,7 @@ This package holds the Effect schemas, typed errors and domain helpers that the 
 | Command | What it does |
 |---|---|
 | `bun run --filter=@lily/shared tsc` | Typecheck this package |
-| `bun run --filter=@lily/shared test` | Vitest over `src/__tests__/` |
+| `bun run --filter=@lily/shared test` | Vitest over `src/__tests__/`, once in the machine's zone and once in each far zone of `vitest.config.ts` (UTC+14 and UTC-11) |
 | `bun run --filter=@lily/shared lint` | Biome |
 | `bun run --filter=@lily/shared lint:fix` | Biome, writing the fixes |
 
