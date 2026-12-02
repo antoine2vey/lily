@@ -904,95 +904,118 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return false
     }
 
-    it.each(Object.entries(SWEEPS))(
-      'purges an account whose rows turn stale while %s waits for the account of another, and leaves those rows and a late row of a third account to the next sweep',
-      async (_name, { heldBy, leaves, sweep }) => {
-        const staleBefore = new Date(Date.now() - 5 * MINUTE)
-        const stale = {
-          queuedAt: new Date(Date.now() - 10 * MINUTE),
-          ...heldBy,
-        }
-        const swept = () =>
-          runtime
-            .runPromiseExit(
-              transactQuietly(
-                Effect.flatMap(NotificationDelivery, (delivery) =>
-                  sweep(delivery, staleBefore)
-                )
+    /**
+     * Runs a sweep behind the account of the one row that is stale when it
+     * reads, turns every other row stale while it waits, and then purges
+     * `purged`. `seeded` gives the rows that turn stale: the purge deletes
+     * the last of them, then `first`, and a sweep that locks them holds
+     * `first`, then waits for `next`.
+     */
+    const sweptBehindAnAccount = async (
+      { heldBy, sweep }: (typeof SWEEPS)[keyof typeof SWEEPS],
+      seeded: (
+        awaited: string
+      ) => Promise<{ purged: string; first: string; next: string }>
+    ) => {
+      const staleBefore = new Date(Date.now() - 5 * MINUTE)
+      const stale = {
+        queuedAt: new Date(Date.now() - 10 * MINUTE),
+        ...heldBy,
+      }
+      const swept = () =>
+        runtime
+          .runPromiseExit(
+            transactQuietly(
+              Effect.flatMap(NotificationDelivery, (delivery) =>
+                sweep(delivery, staleBefore)
               )
             )
-            .then((exit) => (Exit.isSuccess(exit) ? exit.value : exit._tag))
-
-        const awaited = await aUserWithADevice()
-        const staleAtTheRead = await aQueuedPush(awaited, stale)
-        const purged = await aUserWithADevice()
-        // The purge deletes the last row, then the first. A sweep that locks
-        // them holds the first, then waits for the next.
-        await aQueuedPush(purged, { id: anIdStarting('f'), ...heldBy })
-        const first = await aQueuedPush(purged, {
-          id: anIdStarting('0'),
-          ...heldBy,
-        })
-        const next = await aQueuedPush(purged, {
-          id: anIdStarting('8'),
-          ...heldBy,
-        })
-        const late = await aQueuedPush(await aUserWithADevice(), heldBy)
-
-        const before = await deadlocks(pool)
-        const account = await pool.connect()
-        const row = await pool.connect()
-        try {
-          await account.query('BEGIN')
-          await account.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [
-            awaited,
-          ])
-
-          const sweeping = swept()
-          const sweepWaited = await sessionsWaitingForALock(pool, 1)
-          await pool.query(
-            'UPDATE notifications SET queued_at = $1 WHERE id <> $2',
-            [stale.queuedAt, staleAtTheRead]
           )
-          await row.query('BEGIN')
-          await row.query(
-            'SELECT 1 FROM notifications WHERE id = $1 FOR UPDATE',
-            [next]
-          )
-          await account.query('COMMIT')
-          const sweepEnded = await endedBeforeHolding(sweeping, first)
+          .then((exit) => (Exit.isSuccess(exit) ? exit.value : exit._tag))
 
-          const purging = purge(purged)()
-          const ended = new AbortController()
-          void purging.finally(() => ended.abort())
-          await sessionsWaitingForALock(pool, sweepEnded ? 1 : 2, ended.signal)
-          await row.query('COMMIT')
+      const awaited = await aUserWithADevice()
+      const staleAtTheRead = await aQueuedPush(awaited, stale)
+      const { purged, first, next } = await seeded(awaited)
 
-          expect({
+      const before = await deadlocks(pool)
+      const account = await pool.connect()
+      const row = await pool.connect()
+      try {
+        await account.query('BEGIN')
+        await account.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [
+          awaited,
+        ])
+
+        const sweeping = swept()
+        const sweepWaited = await sessionsWaitingForALock(pool, 1)
+        await pool.query(
+          'UPDATE notifications SET queued_at = $1 WHERE id <> $2',
+          [stale.queuedAt, staleAtTheRead]
+        )
+        await row.query('BEGIN')
+        await row.query(
+          'SELECT 1 FROM notifications WHERE id = $1 FOR UPDATE',
+          [next]
+        )
+        await account.query('COMMIT')
+        const sweepEnded = await endedBeforeHolding(sweeping, first)
+
+        const purging = purge(purged)()
+        const ended = new AbortController()
+        void purging.finally(() => ended.abort())
+        await sessionsWaitingForALock(pool, sweepEnded ? 1 : 2, ended.signal)
+        await row.query('COMMIT')
+
+        return {
+          swept,
+          seen: {
             sweepWaited,
             moved: await sweeping,
             purge: await purging,
             deadlocks: (await deadlocks(pool)) - before,
             left: await leftOf(purged),
             staleAtTheRead: await statusOf(staleAtTheRead),
-            late: await statusOf(late),
-          }).toEqual({
-            sweepWaited: 1,
-            moved: 1,
-            purge: 'Success',
-            deadlocks: 0,
-            left: { accounts: 0, deadLetters: 0 },
-            staleAtTheRead: leaves,
-            late: 'queued',
-          })
-          expect({ moved: await swept(), late: await statusOf(late) }).toEqual({
-            moved: 1,
-            late: leaves,
-          })
-        } finally {
-          await account.query('ROLLBACK').finally(() => account.release())
-          await row.query('ROLLBACK').finally(() => row.release())
+          },
         }
+      } finally {
+        await account.query('ROLLBACK').finally(() => account.release())
+        await row.query('ROLLBACK').finally(() => row.release())
+      }
+    }
+
+    it.each(Object.entries(SWEEPS))(
+      'purges an account whose rows turn stale while %s waits for the account of another, and leaves those rows and a late row of a third account to the next sweep',
+      async (_name, entry) => {
+        const { heldBy, leaves } = entry
+        const late = await aQueuedPush(await aUserWithADevice(), heldBy)
+
+        const { swept, seen } = await sweptBehindAnAccount(entry, async () => {
+          const purged = await aUserWithADevice()
+          await aQueuedPush(purged, { id: anIdStarting('f'), ...heldBy })
+          const first = await aQueuedPush(purged, {
+            id: anIdStarting('0'),
+            ...heldBy,
+          })
+          const next = await aQueuedPush(purged, {
+            id: anIdStarting('8'),
+            ...heldBy,
+          })
+          return { purged, first, next }
+        })
+
+        expect({ ...seen, late: await statusOf(late) }).toEqual({
+          sweepWaited: 1,
+          moved: 1,
+          purge: 'Success',
+          deadlocks: 0,
+          left: { accounts: 0, deadLetters: 0 },
+          staleAtTheRead: leaves,
+          late: 'queued',
+        })
+        expect({ moved: await swept(), late: await statusOf(late) }).toEqual({
+          moved: 1,
+          late: leaves,
+        })
       }
     )
 
@@ -1086,24 +1109,23 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    const aMemberWithAPlantOnTheirCanopy = async (
-      seat: 'beside the owner' | 'alone' = 'beside the owner'
+    const aPlantOnACanopyOf = async (
+      ownerId: string,
+      memberIds: ReadonlyArray<string> = []
     ) => {
-      const userId = await aUserWithADevice()
-      const ownerId = seat === 'alone' ? userId : await aUserWithADevice()
       const [canopy] = await db
         .insert(schema.canopies)
         .values({ name: 'Home' })
         .returning({ id: schema.canopies.id })
       if (!canopy) throw new Error('canopy insert returned nothing')
-      await db.insert(schema.canopyMembers).values(
-        seat === 'alone'
-          ? [{ canopyId: canopy.id, userId, role: 'owner' }]
-          : [
-              { canopyId: canopy.id, userId: ownerId, role: 'owner' },
-              { canopyId: canopy.id, userId, role: 'member' },
-            ]
-      )
+      await db.insert(schema.canopyMembers).values([
+        { canopyId: canopy.id, userId: ownerId, role: 'owner' },
+        ...Array.map(memberIds, (userId) => ({
+          canopyId: canopy.id,
+          userId,
+          role: 'member' as const,
+        })),
+      ])
       const [plant] = await db
         .insert(schema.plants)
         .values({
@@ -1118,7 +1140,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
         .returning({ id: schema.plants.id })
       if (!plant) throw new Error('plant insert returned nothing')
-      return { userId, plantId: plant.id }
+      return plant.id
+    }
+
+    const aMemberWithAPlantOnTheirCanopy = async (
+      seat: 'beside the owner' | 'alone' = 'beside the owner'
+    ) => {
+      const userId = await aUserWithADevice()
+      const plantId =
+        seat === 'alone'
+          ? await aPlantOnACanopyOf(userId)
+          : await aPlantOnACanopyOf(await aUserWithADevice(), [userId])
+      return { userId, plantId }
     }
 
     it('purges a canopy member while the worker claims the two rows of a message, of which the purge has deleted the one on a canopy plant', async () => {
@@ -1287,5 +1320,269 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
       }
     )
+    const HELD_MOVES = {
+      claimForDelivery: {
+        heldBy: THIS_DEQUEUE,
+        move: DELIVERY_MOVES.claimForDelivery,
+      },
+      startPush: { heldBy: THIS_DEQUEUE, move: DELIVERY_MOVES.startPush },
+      deferUntil: { heldBy: THIS_DEQUEUE, move: DELIVERY_MOVES.deferUntil },
+      markManyAsSent: {
+        heldBy: THIS_DEQUEUE,
+        move: DELIVERY_MOVES.markManyAsSent,
+      },
+      markManyAsFailed: {
+        heldBy: THIS_DEQUEUE,
+        move: DELIVERY_MOVES.markManyAsFailed,
+      },
+      setQueuedContent: {
+        heldBy: THIS_DEQUEUE,
+        move: DELIVERY_MOVES.setQueuedContent,
+      },
+      deleteByIds: { heldBy: THIS_DEQUEUE, move: DELIVERY_MOVES.deleteByIds },
+      ...RELEASES_AND_SWEEPS,
+    } satisfies Record<
+      string,
+      {
+        heldBy: Partial<typeof THIS_DEQUEUE>
+        move: (
+          delivery: NotificationDelivery['Service'],
+          ids: ReadonlyArray<string>
+        ) => Effect.Effect<unknown, SqlError, Transaction>
+      }
+    >
+
+    /**
+     * An owner with two plants, and the reminders a caretaker has on them.
+     * The purge of the owner deletes its plants in the order they were
+     * added, and with each plant its reminders. So it deletes `last` first,
+     * where a move takes `first`, then `next`, then `last`: by id, by
+     * schedule and by the order they were written.
+     */
+    const remindersOnThePlantsOf = async (
+      owner: string,
+      caretaker: string,
+      heldBy: Partial<typeof THIS_DEQUEUE>
+    ) => {
+      const deletedFirst = await aPlantOf(owner)
+      const deletedLast = await aPlantOf(owner)
+      const first = await aQueuedPush(caretaker, {
+        id: anIdStarting('0'),
+        type: 'watering_reminder',
+        plantId: deletedLast,
+        scheduledAt: new Date(Date.now() - 9 * MINUTE),
+        ...heldBy,
+      })
+      const next = await aQueuedPush(caretaker, {
+        id: anIdStarting('8'),
+        type: 'misting_reminder',
+        plantId: deletedLast,
+        scheduledAt: new Date(Date.now() - 6 * MINUTE),
+        ...heldBy,
+      })
+      const last = await aQueuedPush(caretaker, {
+        id: anIdStarting('f'),
+        type: 'watering_reminder',
+        plantId: deletedFirst,
+        scheduledAt: new Date(Date.now() - 3 * MINUTE),
+        ...heldBy,
+      })
+      return { plants: [deletedFirst, deletedLast], first, next, last }
+    }
+
+    const aCaretakerWithRemindersOnThePlantsOfAnOwner = async (
+      heldBy: Partial<typeof THIS_DEQUEUE>
+    ) => {
+      const owner = await aUserWithADevice()
+      const caretaker = await aUserWithADevice()
+      return {
+        owner,
+        caretaker,
+        ...(await remindersOnThePlantsOf(owner, caretaker, heldBy)),
+      }
+    }
+
+    const notificationsOf = async (userId: string) => {
+      const rows = await db
+        .select({ id: schema.notifications.id })
+        .from(schema.notifications)
+        .where(eq(schema.notifications.userId, userId))
+      return rows.length
+    }
+
+    it.each(Object.entries(HELD_MOVES))(
+      'purges an owner while %s moves the reminders a caretaker has on their plants, of which the purge has deleted one',
+      async (_name, { heldBy, move }) => {
+        const { owner, caretaker, first, next, last } =
+          await aCaretakerWithRemindersOnThePlantsOfAnOwner(heldBy)
+
+        const outcome = await raced(
+          `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${last}')`,
+          purge(owner),
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  move(delivery, [first, next, last])
+                )
+              )
+            )
+        )
+
+        expect({
+          ...outcome,
+          left: await leftOf(owner),
+          accountOfTheCaretaker: (await leftOf(caretaker)).accounts,
+          remindersOfTheCaretaker: await notificationsOf(caretaker),
+        }).toEqual({
+          ...PURGED_AROUND_THE_WRITE,
+          accountOfTheCaretaker: 1,
+          remindersOfTheCaretaker: 0,
+        })
+      }
+    )
+
+    it.each(Object.entries(HELD_MOVES))(
+      'purges an owner while %s holds the first of the reminders a caretaker has on their plants and waits for the next',
+      async (_name, { heldBy, move }) => {
+        const { owner, caretaker, first, next, last } =
+          await aCaretakerWithRemindersOnThePlantsOfAnOwner(heldBy)
+
+        const outcome = await racedBehindARow(
+          next,
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  move(delivery, [first, next, last])
+                )
+              )
+            ),
+          purge(owner)
+        )
+
+        expect({
+          ...outcome,
+          left: await leftOf(owner),
+          accountOfTheCaretaker: (await leftOf(caretaker)).accounts,
+          remindersOfTheCaretaker: await notificationsOf(caretaker),
+        }).toEqual({
+          ...PURGED_AROUND_THE_WRITE,
+          accountOfTheCaretaker: 1,
+          remindersOfTheCaretaker: 0,
+        })
+      }
+    )
+
+    it.each(Object.entries(SWEEPS))(
+      'purges an owner on whose plants reminders of a caretaker turn stale while %s waits for the account of the caretaker, and leaves those reminders to the purge',
+      async (_name, entry) => {
+        const { swept, seen } = await sweptBehindAnAccount(
+          entry,
+          async (caretaker) => {
+            const owner = await aUserWithADevice()
+            const { first, next } = await remindersOnThePlantsOf(
+              owner,
+              caretaker,
+              entry.heldBy
+            )
+            return { purged: owner, first, next }
+          }
+        )
+
+        expect(seen).toEqual({
+          sweepWaited: 1,
+          moved: 1,
+          purge: 'Success',
+          deadlocks: 0,
+          left: { accounts: 0, deadLetters: 0 },
+          staleAtTheRead: entry.leaves,
+        })
+        expect(await swept()).toBe(0)
+      }
+    )
+
+    it.each(Object.entries(SWEEPS))(
+      'purges an owner on whose plants reminders of a caretaker turn stale while %s waits for the account of the caretaker, who has a stale reminder on a canopy plant, and moves that one only',
+      async (_name, entry) => {
+        const { heldBy, leaves } = entry
+        const onACanopyPlant = { id: '' }
+
+        const { swept, seen } = await sweptBehindAnAccount(
+          entry,
+          async (caretaker) => {
+            onACanopyPlant.id = await aQueuedPush(caretaker, {
+              type: 'nudge_to_water',
+              plantId: await aPlantOnACanopyOf(caretaker),
+              queuedAt: new Date(Date.now() - 10 * MINUTE),
+              ...heldBy,
+            })
+            const owner = await aUserWithADevice()
+            const { first, next } = await remindersOnThePlantsOf(
+              owner,
+              caretaker,
+              heldBy
+            )
+            return { purged: owner, first, next }
+          }
+        )
+
+        expect({
+          ...seen,
+          onACanopyPlant: await statusOf(onACanopyPlant.id),
+        }).toEqual({
+          sweepWaited: 1,
+          moved: 2,
+          purge: 'Success',
+          deadlocks: 0,
+          left: { accounts: 0, deadLetters: 0 },
+          staleAtTheRead: leaves,
+          onACanopyPlant: leaves,
+        })
+        expect(await swept()).toBe(0)
+      }
+    )
+
+    it('purges an owner whose plants a caretaker tends, and locks no reminder of the caretaker before it deletes the account', async () => {
+      const { owner, caretaker, plants, first, next, last } =
+        await aCaretakerWithRemindersOnThePlantsOfAnOwner({})
+      const [delegation] = await db
+        .insert(schema.careDelegations)
+        .values({
+          ownerId: owner,
+          caretakerId: caretaker,
+          status: 'active',
+          startDate: new Date(Date.now() - 24 * 60 * MINUTE),
+          endDate: new Date(Date.now() + 5 * 24 * 60 * MINUTE),
+        })
+        .returning({ id: schema.careDelegations.id })
+      if (!delegation) throw new Error('delegation insert returned nothing')
+      await db.insert(schema.delegationPlants).values(
+        Array.map(plants, (plantId) => ({
+          delegationId: delegation.id,
+          plantId,
+        }))
+      )
+
+      const outcome = await raced(
+        `BEFORE DELETE ON users FOR EACH ROW WHEN (OLD.id = '${owner}')`,
+        purge(owner),
+        async () => {
+          const { rows } = await pool.query<{ id: string }>(
+            'SELECT id FROM notifications WHERE user_id = $1 FOR UPDATE SKIP LOCKED',
+            [caretaker]
+          )
+          return Array.map(rows, (row) => row.id).sort()
+        }
+      )
+
+      expect(outcome).toEqual({
+        paused: 1,
+        first: 'Success',
+        second: [first, next, last].sort(),
+        deadlocks: 0,
+      })
+      expect(await leftOf(owner)).toEqual({ accounts: 0, deadLetters: 0 })
+    })
   }
 )

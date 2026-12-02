@@ -1,12 +1,12 @@
 import { rowsToLock } from '@lily/api/kernel/locks'
 import type * as PgDrizzle from '@lily/db/effect-drizzle'
-import { notifications } from '@lily/db/schema'
+import { notifications, plants } from '@lily/db/schema'
 import type { NotificationTopic } from '@lily/shared'
 import type {
   Notification,
   NotificationStatus,
 } from '@lily/shared/notification'
-import type { SQL } from 'drizzle-orm'
+import { eq, type SQL } from 'drizzle-orm'
 import { Option } from 'effect'
 
 export type NotificationRow = Notification & {
@@ -46,4 +46,22 @@ export const lockedInIdOrder = (
     'Notification',
     'update',
     db.select({ id: notifications.id }).from(notifications).where(where)
+  )
+
+/**
+ * `lockedInIdOrder` for a `where` that reads the plant of each row. A row
+ * with no plant is selected with a null plant.
+ */
+export const lockedInIdOrderWithPlant = (
+  db: PgDrizzle.PgDrizzle['Service'],
+  where: SQL | undefined
+) =>
+  rowsToLock(
+    'Notification',
+    'update',
+    db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .leftJoin(plants, eq(plants.id, notifications.plantId))
+      .where(where)
   )
