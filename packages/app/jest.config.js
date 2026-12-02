@@ -7,6 +7,10 @@ module.exports = {
   preset: 'jest-expo',
   // jest-expo forces one worker under Turbo (TURBO_HASH).
   maxWorkers: '50%',
+  // A test that passes only after another one fails here on some seed. Jest
+  // prints the seed; rerun with `--seed=<n>` to get the same order.
+  randomize: true,
+  showSeed: true,
   // Reanimated 4.7 / worklets 0.13 ship `.native.ts` files that need the
   // native TurboModule; their resolver routes Jest to the JS mock variants.
   resolver: 'react-native-reanimated/jest/resolver.js',
