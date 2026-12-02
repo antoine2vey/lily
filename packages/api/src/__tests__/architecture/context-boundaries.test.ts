@@ -4,6 +4,7 @@ import type {
   ReminderStore,
   ReminderWrites,
 } from '@lily/api/contexts/reminders/store/rows'
+import type { RowKind } from '@lily/api/kernel/locks'
 import type { Transaction } from '@lily/api/kernel/transact'
 import type { NotificationRepository } from '@lily/api/repositories/notification.repository'
 import type { DeferredCareType } from '@lily/shared'
@@ -162,7 +163,37 @@ const takersOf = (kind: string) =>
     )
     .map(name)
 
+// Which code may lock each kind of row is a choice of owner, so a new taker
+// lands here first.
+const LOCK_TAKERS = {
+  Account: [ABSENCE_STORE, 'repositories/stored-ref.repository.ts'],
+  Canopy: [CANOPY_STORE_LOCKS],
+  Conversation: ['repositories/diagnosis.repository.ts'],
+  Delegation: [ABSENCE_STORE],
+  Invitation: [CANOPY_STORE_LOCKS],
+  Notification: [
+    REMINDER_STORE_ROWS,
+    'repositories/helpers/notification-row.ts',
+  ],
+  Photo: ['repositories/plant.repository.ts'],
+  Plant: [
+    ABSENCE_STORE,
+    CANOPY_STORE_LOCKS,
+    'contexts/care/store/lock.ts',
+    REMINDER_STORE_ROWS,
+    'repositories/dead-letter.repository.ts',
+  ],
+  Room: [CANOPY_STORE_LOCKS],
+} satisfies Record<RowKind, ReadonlyArray<string>>
+
 describe('locks', () => {
+  it.each(Object.entries(LOCK_TAKERS))(
+    'on %s rows are taken only where LOCK_TAKERS names them',
+    (kind, takers) => {
+      expect(takersOf(kind).sort()).toEqual([...takers].sort())
+    }
+  )
+
   it('are written in the kernel, so each one climbs the ladder', () => {
     const WAITS =
       /(?<!Symbol)\.for\(\s*(?!'update',\s*\{\s*skipLocked:\s*true\s*\}\s*\))|\bfor\s+(no\s+key\s+)?update\b(?!\s+skip\s+locked)|\bfor\s+(key\s+)?share\b|\bpg_(try_)?advisory/i
@@ -464,10 +495,6 @@ describe('bounded contexts', () => {
     expect(matching(SETS_OWNER)).toEqual([CANOPY_STORE_WRITES])
   })
 
-  it('lock a canopy row only in the Canopy store', () => {
-    expect(takersOf('Canopy')).toEqual([CANOPY_STORE_LOCKS])
-  })
-
   it('hear about Canopy changes through its topic', () => {
     const canopyCode = files.filter((file) =>
       CANOPY_CODE.some((path) => name(file).startsWith(path))
@@ -497,10 +524,6 @@ describe('bounded contexts', () => {
       .sort()
 
     expect(writers).toEqual([ABSENCE_STORE])
-  })
-
-  it('lock a delegation row only in the Absence store', () => {
-    expect(takersOf('Delegation')).toEqual([ABSENCE_STORE])
   })
 
   it('give a vacation column a value only in the Absence store', () => {
