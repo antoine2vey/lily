@@ -1898,10 +1898,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         const before = await deadlocks(pool)
         const reached = Deferred.makeUnsafe<void>()
         const release = Deferred.makeUnsafe<void>()
-        const http = roomsOverHttp(userId, (repo) => ({
-          ...repo,
-          create: (data) => pausedBefore(repo.create(data), reached, release),
-        }))
+        const http = roomsOverHttp(userId, (repo) =>
+          RoomRepository.of({
+            ...repo,
+            create: (data) => pausedBefore(repo.create(data), reached, release),
+          })
+        )
 
         const creating = http.create(name)
         await Effect.runPromise(Deferred.await(reached))

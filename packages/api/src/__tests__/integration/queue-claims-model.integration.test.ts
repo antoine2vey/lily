@@ -176,10 +176,13 @@ describe.skipIf(!DATABASE_URL_TEST || !REDIS_URL_TEST)(
     ).pipe(Layer.provide(sendsAtOnce))
 
     const diesAtTheAlert = {
-      layer: Layer.succeed(Alerter, {
-        alert: () => Effect.interrupt,
-        alertWarning: () => Effect.interrupt,
-      }),
+      layer: Layer.succeed(
+        Alerter,
+        Alerter.of({
+          alert: () => Effect.interrupt,
+          alertWarning: () => Effect.interrupt,
+        })
+      ),
       events: [],
     }
 

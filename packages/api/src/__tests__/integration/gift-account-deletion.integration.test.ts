@@ -55,18 +55,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ),
       Layer.merge(createMockMessageQueue()),
       Layer.merge(
-        Layer.succeed(AdminUser, {
-          id: mockAdminUser.id,
-          email: mockAdminUser.email,
-          name: mockAdminUser.name,
-          firstName: null,
-          lastName: null,
-          username: undefined,
-          createdAt: mockAdminUser.createdAt,
-          updatedAt: mockAdminUser.updatedAt,
-          role: mockAdminUser.role,
-          status: mockAdminUser.status,
-        })
+        Layer.succeed(
+          AdminUser,
+          AdminUser.of({
+            id: mockAdminUser.id,
+            email: mockAdminUser.email,
+            name: mockAdminUser.name,
+            firstName: null,
+            lastName: null,
+            username: undefined,
+            createdAt: mockAdminUser.createdAt,
+            updatedAt: mockAdminUser.updatedAt,
+            role: mockAdminUser.role,
+            status: mockAdminUser.status,
+          })
+        )
       )
     )
 

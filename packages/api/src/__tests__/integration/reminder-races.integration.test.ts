@@ -2085,16 +2085,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             Effect.provide(
               Layer.effect(
                 CareReads,
-                Effect.map(CareReads, (reads) => ({
-                  due: (query: DueQuery) =>
-                    Effect.tap(reads.due(query), () =>
-                      Effect.promise(async () => {
-                        if (query.scope._tag !== 'Plants') return
-                        care = as(alex, waterAsCurrentUser(cared, new Date()))
-                        await waitsForALock(pool, care)
-                      })
-                    ),
-                }))
+                Effect.map(CareReads, (reads) =>
+                  CareReads.of({
+                    due: (query: DueQuery) =>
+                      Effect.tap(reads.due(query), () =>
+                        Effect.promise(async () => {
+                          if (query.scope._tag !== 'Plants') return
+                          care = as(alex, waterAsCurrentUser(cared, new Date()))
+                          await waitsForALock(pool, care)
+                        })
+                      ),
+                  })
+                )
               )
             )
           )
