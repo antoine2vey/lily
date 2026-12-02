@@ -4,7 +4,7 @@
 // reads the zone when a worker starts, so each zone is a run of its own.
 //
 // Unless an argument names the suites, the far zones rerun only the screens
-// that print a care day. The whole suite twice more would add about a minute
+// that print a care day or a picked vacation or delegation day. The whole suite twice more would add about a minute
 // to CI. The filter is a path pattern because a second config or `--testMatch`
 // changes the transform cache key, and the first far zone would start cold.
 
@@ -12,7 +12,7 @@ const { spawnSync } = require('node:child_process')
 
 const FAR_ZONES = ['Pacific/Kiritimati', 'Pacific/Pago_Pago']
 const CARE_DAY_SCREENS =
-  'src/screens/(care|home|plant-detail|delegation-detail)/'
+  'src/screens/(care|home|plant-detail|delegation-detail|delegation-create|delegation-list|vacation-mode|settings)/'
 
 module.exports = (globalConfig) => {
   if (process.env.JEST_FAR_ZONE || globalConfig.watch || globalConfig.watchAll)
