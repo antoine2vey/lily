@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  type CareOnPostgresLive,
   delivered,
   waterAsCurrentUser,
 } from '@lily/api/__tests__/integration/care-layers'
@@ -95,25 +96,31 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       Layer.Error<typeof BaseLive>
     >
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, name: userId }),
+        createMockEventBus(),
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockPushService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        createMockRateLimiterService(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CareOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         delivered(effect).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, name: userId }),
-              createMockEventBus(),
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              createMockWeatherProvider(),
-              createMockWeatherCache(),
-              createMockWeatherRepository(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (prefix: string) => {

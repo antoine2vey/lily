@@ -11,6 +11,9 @@ import {
 } from '@lily/api/__tests__/mocks/push.service'
 import { createInMemoryRedisQueue } from '@lily/api/__tests__/mocks/redis-queue'
 import { createMockRevenueCatProvider } from '@lily/api/__tests__/mocks/revenuecat.provider'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { AbsenceTopic } from '@lily/api/contexts/absence/domain/events'
 import { CanopyTopic } from '@lily/api/contexts/canopy/domain/events'
 import { CareReadsLive } from '@lily/api/contexts/care'
@@ -88,21 +91,31 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       Layer.Error<typeof BaseLive>
     >
 
-    const exitOf = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
+    const mocks = () =>
+      Layer.mergeAll(
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockPushService(),
+        MockAlerterLive,
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository()
+      )
+
+    const exitOf = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        Base | Layer.Success<ReturnType<typeof mocks>>
+      >
+    ) =>
       runtime.runPromiseExit(
         effect.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks()),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Base>
+        )
       )
 
     const purge = (userId: string) => exitOf(settled(purgeAccount(userId)))

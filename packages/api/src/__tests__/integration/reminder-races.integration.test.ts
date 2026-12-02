@@ -4,6 +4,7 @@ import {
   returnFromVacation,
 } from '@lily/api/__tests__/integration/absence-layers'
 import {
+  type CanopyOnPostgresLive,
   delivered,
   leaveForDeletion,
 } from '@lily/api/__tests__/integration/canopy-layers'
@@ -152,25 +153,31 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let canopyId: string
     let plants: string[]
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, name: userId }),
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        createMockRateLimiterService(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         delivered(effect).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, name: userId }),
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockWeatherProvider(),
-              createMockWeatherCache(),
-              createMockWeatherRepository(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (name: string, timezone: ZoneName = DEFAULT_ZONE) => {
@@ -492,7 +499,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             )
           ),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<void, never, Layer.Success<typeof BaseLive>>
+        )
       )
       expect(sent.length).toBeGreaterThan(0)
       expect(`${sent[0]?.title} ${sent[0]?.body}`).not.toContain('Gone Cactus')
@@ -1396,11 +1403,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       (round: number) => Promise<{
         readonly first: readonly [
           string,
-          Effect.Effect<unknown, unknown, unknown>,
+          Effect.Effect<unknown, unknown, Provided>,
         ]
         readonly second: readonly [
           string,
-          Effect.Effect<unknown, unknown, unknown>,
+          Effect.Effect<unknown, unknown, Provided>,
         ]
         readonly deleting: 'first' | 'second'
         readonly pausedAt?:
@@ -1581,7 +1588,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       string,
       (round: number) => Promise<{
         readonly u: string
-        readonly first: Effect.Effect<unknown, unknown, unknown>
+        readonly first: Effect.Effect<unknown, unknown, Provided>
         readonly second: () => Promise<Exit.Exit<unknown, unknown>>
       }>
     > = {

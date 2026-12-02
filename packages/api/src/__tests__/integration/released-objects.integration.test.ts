@@ -146,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             ).pipe(Layer.provideMerge(ReposLive))
           ),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E>
+        )
       )
 
     const done = async <A, E>(

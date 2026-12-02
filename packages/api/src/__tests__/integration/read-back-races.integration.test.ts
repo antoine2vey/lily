@@ -1,5 +1,6 @@
 import { absenceOverStore } from '@lily/api/__tests__/integration/absence-layers'
 import {
+  type CanopyOnPostgresLive,
   canopyOverStore,
   dissolve,
   settled,
@@ -22,6 +23,9 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockPushService } from '@lily/api/__tests__/mocks/push.service'
 import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { hashInviteToken } from '@lily/api/contexts/canopy/domain/invitation'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
@@ -97,6 +101,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  FileSystem,
   Layer,
   ManagedRuntime,
   References,
@@ -248,24 +253,34 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
+        createMockEventBus(),
+        createMockGCSService(),
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockPushService(),
+        createMockRateLimiterService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        FileSystem.layerNoop({}),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         effect.pipe(
           settled,
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
-              createMockEventBus(),
-              createMockGCSService(),
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const aUser = async () => {
@@ -428,8 +443,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       readonly asker: string
       readonly endpoint: (
         seams: Seams
-      ) => Effect.Effect<unknown, unknown, unknown>
-      readonly rival: Effect.Effect<unknown, unknown, unknown>
+      ) => Effect.Effect<unknown, unknown, Provided>
+      readonly rival: Effect.Effect<unknown, unknown, Provided>
     }
 
     const aPlantOfItsOwner = async (life: { readonly diedAt?: Date } = {}) => {

@@ -1,5 +1,8 @@
 import { absenceOverStore } from '@lily/api/__tests__/integration/absence-layers'
-import { delivered } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  type CanopyOnPostgresLive,
+  delivered,
+} from '@lily/api/__tests__/integration/canopy-layers'
 import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
   sessionsWaitingForALock,
@@ -12,6 +15,9 @@ import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { mintPermit } from '@lily/api/__tests__/mocks/permits'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
+import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
+import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Absence } from '@lily/api/contexts/absence'
 import { CanopyLive } from '@lily/api/contexts/canopy'
 import { CareReadsLive } from '@lily/api/contexts/care'
@@ -161,21 +167,30 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let caretaker: string
     let plant: string
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, name: userId }),
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         delivered(effect).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, name: userId }),
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const user = async (name: string) => {

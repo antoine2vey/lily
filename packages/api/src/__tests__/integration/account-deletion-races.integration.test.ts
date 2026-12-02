@@ -175,24 +175,33 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
+        createMockEventBus(),
+        NoStoredPhotosLive,
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockPushService(),
+        createMockRateLimiterService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository(),
+        MockAlerterLive
+      )
+
+    type Provided =
+      | Layer.Success<typeof BaseLive>
+      | Layer.Success<typeof CanopyOnPostgresLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const as = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
       runtime.runPromiseExit(
         effect.pipe(
           settled,
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId, email: `${userId}@x.test` }),
-              createMockEventBus(),
-              NoStoredPhotosLive,
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockPushService(),
-              createMockRateLimiterService(),
-              MockAlerterLive
-            )
-          ),
+          Effect.provide(mocks(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const insertUser = async (label: string, id?: string) => {
@@ -1425,7 +1434,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           readonly planId: string
           readonly stepId: string
           readonly userId: string
-        }) => Effect.Effect<unknown, unknown, unknown>
+        }) => Effect.Effect<unknown, unknown, Provided>
 
         const WRITES_THAT_NAME_THE_USER = {
           'a care': ({ plantId }) => waterAsCurrentUser(plantId),

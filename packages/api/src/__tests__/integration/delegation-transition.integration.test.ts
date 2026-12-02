@@ -492,22 +492,36 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let toBen: string
     let ivy: string
 
-    const run = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
-      runtime.runPromise(
-        effect.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              createMockCurrentUser({ id: userId }),
-              createMockMessageQueue(),
-              createMockEventBus()
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<A, E, Layer.Success<typeof ReminderServicesLive>>
+    const mocks = (userId: string) =>
+      Layer.mergeAll(
+        createMockCurrentUser({ id: userId }),
+        createMockMessageQueue(),
+        createMockEventBus(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository()
       )
 
-    const as = <A, E, R>(userId: string, effect: Effect.Effect<A, E, R>) =>
-      run(userId, settled(effect))
+    type Provided =
+      | Layer.Success<typeof ReminderServicesLive>
+      | Layer.Success<ReturnType<typeof mocks>>
+
+    const run = <A, E>(userId: string, effect: Effect.Effect<A, E, Provided>) =>
+      runtime.runPromise(
+        effect.pipe(
+          Effect.provide(mocks(userId)),
+          Effect.provideService(References.MinimumLogLevel, 'None')
+        )
+      )
+
+    const as = <A, E>(
+      userId: string,
+      effect: Effect.Effect<
+        A,
+        E,
+        Provided | Layer.Success<typeof AbsenceOnPostgresLive>
+      >
+    ) => run(userId, settled(effect))
 
     const plan = (...plantIds: ReadonlyArray<string>) =>
       as(owner, transact(Reminders.request(Dirty.Plants({ plantIds }))))

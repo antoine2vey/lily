@@ -1,4 +1,7 @@
-import { settled } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  type CanopyOnPostgresLive,
+  settled,
+} from '@lily/api/__tests__/integration/canopy-layers'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockLimitChecker } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
@@ -48,6 +51,11 @@ const BaseLive = Layer.mergeAll(
   createMockLimitChecker()
 ).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
 
+type Provided =
+  | Layer.Success<typeof BaseLive>
+  | Layer.Success<typeof CanopyOnPostgresLive>
+  | MessageQueue
+
 class CallerFailed extends Data.TaggedError('CallerFailed') {}
 
 interface Enqueued {
@@ -56,7 +64,7 @@ interface Enqueued {
 }
 
 interface Owing {
-  readonly command: Effect.Effect<unknown, unknown, unknown>
+  readonly command: Effect.Effect<unknown, unknown, Provided>
   readonly topic: string
 }
 
@@ -109,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ).pipe(Layer.provide(createMockMessageQueue()))
 
     const inATransactionOfTheCaller = (
-      command: Effect.Effect<unknown, unknown, unknown>,
+      command: Effect.Effect<unknown, unknown, Provided>,
       thenTheCaller: Effect.Effect<void, unknown>
     ) =>
       runtime.runPromiseExit(
@@ -117,7 +125,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           settled,
           Effect.provide(queueOfAnotherSession),
           Effect.provideService(References.MinimumLogLevel, 'None')
-        ) as Effect.Effect<void, unknown, Layer.Success<typeof BaseLive>>
+        )
       )
 
     const aUser = async () => {
