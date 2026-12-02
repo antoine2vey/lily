@@ -1,6 +1,10 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import {
+  createDatabase,
+  dropDatabase,
+} from '@lily/api/__tests__/integration/throwaway-database'
 import { createMockDeadLetterRepository } from '@lily/api/__tests__/mocks/dead-letter.repository'
 import {
   IngestJobRepository,
@@ -142,14 +146,7 @@ describe.skipIf(!process.env.KNOWLEDGE_DATABASE_URL_TEST)(
       )
 
     beforeAll(async () => {
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`CREATE DATABASE "${databaseName}"`)
-      await admin.end()
-
-      const url = new URL(adminUrl)
-      url.pathname = `/${databaseName}`
-      const databaseUrl = url.toString()
+      const databaseUrl = await createDatabase(adminUrl, databaseName)
       await migrate(databaseUrl)
       pool = new pg.Pool({ connectionString: databaseUrl })
 
@@ -172,10 +169,7 @@ describe.skipIf(!process.env.KNOWLEDGE_DATABASE_URL_TEST)(
     afterAll(async () => {
       await runtime.dispose()
       await pool.end()
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`)
-      await admin.end()
+      await dropDatabase(adminUrl, databaseName)
     })
 
     it('returns a chunk that only full-text search found, after the vector hit, and nothing below the vector threshold', async () => {

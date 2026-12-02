@@ -6,6 +6,10 @@ import {
 } from '@lily/api/__tests__/integration/knowledge-tables'
 import { holdRowUntilWaited } from '@lily/api/__tests__/integration/lock-waits'
 import {
+  createDatabase,
+  dropDatabase,
+} from '@lily/api/__tests__/integration/throwaway-database'
+import {
   IngestJobRepository,
   IngestJobRepositoryLive,
 } from '@lily/api/repositories/ingest-job.repository'
@@ -79,14 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     }
 
     beforeAll(async () => {
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`CREATE DATABASE "${databaseName}"`)
-      await admin.end()
-
-      const url = new URL(adminUrl)
-      url.pathname = `/${databaseName}`
-      databaseUrl = url.toString()
+      databaseUrl = await createDatabase(adminUrl, databaseName)
       pool = new pg.Pool({ connectionString: databaseUrl })
 
       await pool.query(knowledgeTables)
@@ -113,10 +110,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     afterAll(async () => {
       await runtime.dispose()
       await pool.end()
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`)
-      await admin.end()
+      await dropDatabase(adminUrl, databaseName)
     })
 
     it('applied the partial unique index over a table that already holds duplicates', async () => {

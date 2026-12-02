@@ -5,6 +5,10 @@ import {
   knowledgeTables,
 } from '@lily/api/__tests__/integration/knowledge-tables'
 import {
+  createDatabase,
+  dropDatabase,
+} from '@lily/api/__tests__/integration/throwaway-database'
+import {
   type DeadLetterRepository,
   DeadLetterRepositoryLive,
 } from '@lily/api/repositories/dead-letter.repository'
@@ -198,19 +202,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     }
 
     beforeAll(async () => {
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`CREATE DATABASE "${databaseName}"`)
-      await admin.end()
-
-      const url = new URL(adminUrl)
-      url.pathname = `/${databaseName}`
-      pool = new pg.Pool({ connectionString: url.toString() })
+      const databaseUrl = await createDatabase(adminUrl, databaseName)
+      pool = new pg.Pool({ connectionString: databaseUrl })
       await pool.query(knowledgeTables)
       await pool.query(await readFile(claimsMigration, 'utf-8'))
 
       primary = new pg.Pool({ connectionString: adminUrl })
-      runtime = makeRuntime(url.toString(), adminUrl)
+      runtime = makeRuntime(databaseUrl, adminUrl)
     })
 
     beforeEach(async () => {
@@ -231,10 +229,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await primary.end()
       await runtime.dispose()
       await pool.end()
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`)
-      await admin.end()
+      await dropDatabase(adminUrl, databaseName)
     })
 
     it('stores raw chunks and completes the job when enrichment keeps hitting a quota error', async () => {

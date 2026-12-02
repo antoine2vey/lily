@@ -4,6 +4,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  createDatabase,
+  dropDatabase,
+} from '@lily/api/__tests__/integration/throwaway-database'
 import { Array, Option, Record, String } from 'effect'
 import pg from 'pg'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -75,14 +79,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     beforeEach(async () => {
       databaseName = `lily_migrate_${String.replaceAll('-', '')(randomUUID())}`
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`CREATE DATABASE "${databaseName}"`)
-      await admin.end()
-
-      const url = new URL(adminUrl)
-      url.pathname = `/${databaseName}`
-      databaseUrl = url.toString()
+      databaseUrl = await createDatabase(adminUrl, databaseName)
       pool = new pg.Pool({ connectionString: databaseUrl })
       workDir = await mkdtemp(join(tmpdir(), 'lily-migrate-'))
     })
@@ -90,10 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     afterEach(async () => {
       await pool.end()
       await rm(workDir, { recursive: true, force: true })
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`)
-      await admin.end()
+      await dropDatabase(adminUrl, databaseName)
     })
 
     it('applies each pending file exactly once when two runners start together', async () => {
