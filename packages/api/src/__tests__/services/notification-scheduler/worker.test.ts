@@ -131,11 +131,19 @@ const LaMocksLive = Layer.mergeAll(
   ])
 )
 
+// The queue boundary only accepts UUID ids.
+const rowId = (label: string) =>
+  `00000000-0000-4000-8000-${Buffer.from(label).toString('hex').padStart(12, '0')}`
+
+const QUEUED_USER = rowId('user-1')
+const QUEUED_PLANT = rowId('plant')
+
 // Every plant id the queue-message fixtures reference, all living. The
 // worker drops a care message whose plants are all dead, so tests that
 // exercise the happy path must be able to resolve their plants.
 const LivingPlantsLive = createMockPlantRepository({
   plants: [
+    createTestPlant({ id: QUEUED_PLANT, userId: QUEUED_USER }),
     createTestPlant({ id: 'plant-1', userId: 'user-1' }),
     createTestPlant({ id: 'plant-2', userId: 'user-1' }),
     createTestPlant({ id: 'plant-3', userId: 'user-1' }),
@@ -148,10 +156,6 @@ const LivingPlantsLive = createMockPlantRepository({
 
 const createPlantRow: typeof createRow = (overrides) =>
   createRow({ plantId: 'plant-1', ...overrides })
-
-// The queue boundary only accepts UUID notification ids.
-const rowId = (label: string) =>
-  `00000000-0000-4000-8000-${Buffer.from(label).toString('hex').padStart(12, '0')}`
 
 const createTestQueueMessage = (
   overrides: Partial<QueueMessage> = {}
@@ -1817,7 +1821,7 @@ describe('Notification Worker', () => {
         id,
         topic: 'new_follower',
         payload: {
-          userId: 'user-1',
+          userId: QUEUED_USER,
           notificationIds,
           plantIds: [],
         },
@@ -3247,7 +3251,12 @@ describe('Notification Worker', () => {
 
   describe('startNotificationWorker', () => {
     const queuedRow = (id: string) =>
-      createPlantRow({ id, userId: 'user-1', status: 'queued' })
+      createPlantRow({
+        id,
+        userId: QUEUED_USER,
+        plantId: QUEUED_PLANT,
+        status: 'queued',
+      })
 
     const redisQueue = (ready: unknown[], acked: string[]) => {
       const processing = new Set<string>()
@@ -3294,7 +3303,12 @@ describe('Notification Worker', () => {
         options.alerter,
         options.queue,
         options.push,
-        createMockDeviceTokenRepository(mockDeviceTokens),
+        createMockDeviceTokenRepository(
+          Array.map(mockDeviceTokens, (token) => ({
+            ...token,
+            userId: rowId(token.userId),
+          }))
+        ),
         notificationMocks(options.rows, {
           deliveryClaims: options.deliveryClaims ?? {},
           queuedAt: options.queuedAt ?? {},
@@ -3362,8 +3376,9 @@ describe('Notification Worker', () => {
     const valid = createTestQueueMessage({
       id: 'msg-valid',
       payload: {
-        ...createTestQueueMessage().payload,
+        userId: QUEUED_USER,
         notificationIds: [rowId('1')],
+        plantIds: [QUEUED_PLANT],
       },
     })
     const poisonMessages = {
@@ -3994,8 +4009,9 @@ describe('Notification Worker', () => {
         JSON.stringify(
           createTestQueueMessage({
             payload: {
-              ...createTestQueueMessage().payload,
+              userId: QUEUED_USER,
               notificationIds: [rowId('1')],
+              plantIds: [QUEUED_PLANT],
             },
           })
         ),

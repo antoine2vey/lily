@@ -13,7 +13,7 @@ const validMessage = {
   id: 'msg-1',
   topic: 'delegation_request',
   payload: {
-    userId: 'user-1',
+    userId: '7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
     title: 'Care request',
     body: 'Bob wants you to care for their plants',
     notificationIds: ['5b0f3c1e-8a4d-4e2b-9c7a-1d2e3f4a5b6c'],
@@ -69,6 +69,29 @@ describe('makeRedisMessageQueue dequeue', () => {
     }
   )
 
+  it('decodes a user id, a notification id and a plant id that Postgres stores and no RFC defines', async () => {
+    const stored = '11111111-1111-1111-1111-111111111111'
+    const { queue } = createInMemoryRedisQueue([
+      JSON.stringify({
+        ...validMessage,
+        payload: {
+          ...validMessage.payload,
+          userId: stored,
+          notificationIds: [stored],
+          plantIds: [stored],
+        },
+      }),
+    ])
+
+    const result = await Effect.runPromise(queue.dequeue)
+
+    expect(result?.message.payload).toMatchObject({
+      userId: stored,
+      notificationIds: [stored],
+      plantIds: [stored],
+    })
+  })
+
   it.each([
     ['a non-JSON string', 'not json'],
     ['JSON that is not a message', JSON.stringify({ id: 'msg-1' })],
@@ -93,6 +116,20 @@ describe('makeRedisMessageQueue dequeue', () => {
       JSON.stringify({
         ...validMessage,
         payload: { ...validMessage.payload, notificationIds: ['nope'] },
+      }),
+    ],
+    [
+      'a user id that is not a uuid',
+      JSON.stringify({
+        ...validMessage,
+        payload: { ...validMessage.payload, userId: 'user-1' },
+      }),
+    ],
+    [
+      'a plant id that is not a uuid',
+      JSON.stringify({
+        ...validMessage,
+        payload: { ...validMessage.payload, plantIds: ['plant-1'] },
       }),
     ],
     [

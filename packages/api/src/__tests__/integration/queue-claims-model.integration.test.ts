@@ -832,6 +832,51 @@ describe.skipIf(!DATABASE_URL_TEST || !REDIS_URL_TEST)(
     }, 20_000)
 
     it.each([
+      ['userId', { userId: 'not-a-uuid' }],
+      ['plantIds', { plantIds: ['not-a-uuid'] }],
+    ])(
+      'dead-letters a message whose %s names no row on the poison path, with no account and no plant',
+      async (_, malformed) => {
+        const id = await dueRow()
+        await db.execute(
+          sql`UPDATE notifications SET retry_count = ${LAST_RETRY} WHERE id = ${id}`
+        )
+        await poll()
+        const [entry] = await redis.lrange(QUEUE_KEY, 0, 0)
+        const message = JSON.parse(entry ?? '{}')
+        await redis.del(QUEUE_KEY)
+        await redis.lpush(
+          QUEUE_KEY,
+          JSON.stringify({
+            ...message,
+            payload: { ...message.payload, ...malformed },
+          })
+        )
+        const alerter = createMockAlerter()
+
+        await consume(pushFails, alerter)
+
+        const stored = await db
+          .select({
+            originalMessageId: schema.deadLetterMessages.originalMessageId,
+            userId: schema.deadLetterMessages.userId,
+            plantId: schema.deadLetterMessages.plantId,
+          })
+          .from(schema.deadLetterMessages)
+        expect(
+          [stored, await rowStatus(id), alerter.events.length],
+          'the dead letters, the row and the alerts of one malformed message'
+        ).toEqual([
+          [{ originalMessageId: message.id, userId: null, plantId: null }],
+          'failed',
+          1,
+        ])
+        expect(await redis.exists(...QUEUE_KEYS)).toBe(0)
+      },
+      20_000
+    )
+
+    it.each([
       ['the exhausted row', [EXHAUSTED, RETRIED]],
       ['the retried row', [RETRIED, EXHAUSTED]],
     ])(

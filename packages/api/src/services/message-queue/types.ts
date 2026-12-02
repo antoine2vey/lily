@@ -20,7 +20,9 @@ export const PostgresText = Schema.String.check(
   )
 )
 
-export const NotificationId = Schema.String.check(Schema.isUUID())
+const RowId = Schema.String.check(Schema.isGUID())
+
+export const NotificationId = RowId
 
 // One statement binds at most 65535 parameters. Producers send at most 100 ids.
 export const MAX_NOTIFICATION_IDS = 10_000
@@ -29,13 +31,14 @@ export const RetryCount = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
 )
 
-// Queue message payload for notifications
+// The dead letter of a message names its account and its first plant in uuid
+// columns, so a payload that names either by another text is refused at decode.
 export const QueueMessagePayload = Schema.Struct({
-  userId: Schema.String,
+  userId: RowId,
   notificationIds: Schema.Array(NotificationId).check(
     Schema.isMaxLength(MAX_NOTIFICATION_IDS)
   ),
-  plantIds: Schema.Array(Schema.String),
+  plantIds: Schema.Array(RowId),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 })
 export type QueueMessagePayload = typeof QueueMessagePayload.Type

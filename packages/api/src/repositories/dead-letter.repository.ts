@@ -9,7 +9,7 @@ import {
 } from '@lily/db/schema'
 import { nowAsDate } from '@lily/shared'
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Array, Context, Effect, Layer, Option, Schema } from 'effect'
+import { Array, Context, Effect, Layer, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface CreateDeadLetterData {
@@ -34,8 +34,6 @@ export interface DeadLetterMessage {
   userId: string | null
   plantId: string | null
 }
-
-const isRowId = Schema.is(Schema.String.check(Schema.isUUID()))
 
 const mapToDeadLetterMessage = (
   row: typeof deadLetterMessages.$inferSelect
@@ -65,7 +63,7 @@ export interface IDeadLetterRepository {
    * of the account or of the plant holds that row while its cascade waits for
    * the notification rows, so the two would deadlock. The account comes
    * first, because a purge deletes the account and then, by cascade, its
-   * plants. An id that is not a UUID names no row, so it reads nothing.
+   * plants.
    */
   readonly holdNamed: (
     named: Pick<CreateDeadLetterData, 'userId' | 'plantId'>
@@ -107,12 +105,12 @@ export const DeadLetterRepositoryLive = Layer.effect(
         userId,
         plantId,
       }) {
-        if (isRowId(userId)) {
+        if (userId !== undefined) {
           yield* pinAccounts(
             db.select({ id: users.id }).from(users).where(eq(users.id, userId))
           )
         }
-        if (isRowId(plantId)) {
+        if (plantId !== undefined) {
           yield* lockRowsNamed(
             'Plant',
             'key share',
