@@ -1109,24 +1109,23 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    const aMemberWithAPlantOnTheirCanopy = async (
-      seat: 'beside the owner' | 'alone' = 'beside the owner'
+    const aPlantOnACanopyOf = async (
+      ownerId: string,
+      memberIds: ReadonlyArray<string> = []
     ) => {
-      const userId = await aUserWithADevice()
-      const ownerId = seat === 'alone' ? userId : await aUserWithADevice()
       const [canopy] = await db
         .insert(schema.canopies)
         .values({ name: 'Home' })
         .returning({ id: schema.canopies.id })
       if (!canopy) throw new Error('canopy insert returned nothing')
-      await db.insert(schema.canopyMembers).values(
-        seat === 'alone'
-          ? [{ canopyId: canopy.id, userId, role: 'owner' }]
-          : [
-              { canopyId: canopy.id, userId: ownerId, role: 'owner' },
-              { canopyId: canopy.id, userId, role: 'member' },
-            ]
-      )
+      await db.insert(schema.canopyMembers).values([
+        { canopyId: canopy.id, userId: ownerId, role: 'owner' },
+        ...Array.map(memberIds, (userId) => ({
+          canopyId: canopy.id,
+          userId,
+          role: 'member' as const,
+        })),
+      ])
       const [plant] = await db
         .insert(schema.plants)
         .values({
@@ -1141,7 +1140,18 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
         .returning({ id: schema.plants.id })
       if (!plant) throw new Error('plant insert returned nothing')
-      return { userId, plantId: plant.id }
+      return plant.id
+    }
+
+    const aMemberWithAPlantOnTheirCanopy = async (
+      seat: 'beside the owner' | 'alone' = 'beside the owner'
+    ) => {
+      const userId = await aUserWithADevice()
+      const plantId =
+        seat === 'alone'
+          ? await aPlantOnACanopyOf(userId)
+          : await aPlantOnACanopyOf(await aUserWithADevice(), [userId])
+      return { userId, plantId }
     }
 
     it('purges a canopy member while the worker claims the two rows of a message, of which the purge has deleted the one on a canopy plant', async () => {
@@ -1487,6 +1497,47 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           deadlocks: 0,
           left: { accounts: 0, deadLetters: 0 },
           staleAtTheRead: entry.leaves,
+        })
+        expect(await swept()).toBe(0)
+      }
+    )
+
+    it.each(Object.entries(SWEEPS))(
+      'purges an owner on whose plants reminders of a caretaker turn stale while %s waits for the account of the caretaker, who has a stale reminder on a canopy plant, and moves that one only',
+      async (_name, entry) => {
+        const { heldBy, leaves } = entry
+        const onACanopyPlant = { id: '' }
+
+        const { swept, seen } = await sweptBehindAnAccount(
+          entry,
+          async (caretaker) => {
+            onACanopyPlant.id = await aQueuedPush(caretaker, {
+              type: 'nudge_to_water',
+              plantId: await aPlantOnACanopyOf(caretaker),
+              queuedAt: new Date(Date.now() - 10 * MINUTE),
+              ...heldBy,
+            })
+            const owner = await aUserWithADevice()
+            const { first, next } = await remindersOnThePlantsOf(
+              owner,
+              caretaker,
+              heldBy
+            )
+            return { purged: owner, first, next }
+          }
+        )
+
+        expect({
+          ...seen,
+          onACanopyPlant: await statusOf(onACanopyPlant.id),
+        }).toEqual({
+          sweepWaited: 1,
+          moved: 2,
+          purge: 'Success',
+          deadlocks: 0,
+          left: { accounts: 0, deadLetters: 0 },
+          staleAtTheRead: leaves,
+          onACanopyPlant: leaves,
         })
         expect(await swept()).toBe(0)
       }
