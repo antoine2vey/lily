@@ -14,13 +14,17 @@ export const purgeAccount = (userId: string) =>
     const subscriptionRepo = yield* SubscriptionRepository
     const userRepo = yield* UserRepository
 
+    // Nothing before the delete of the user may lock a notification of
+    // theirs, hence `hard` twice: see `AccountDeletion`.
+    const leaving = canopy.leaveForDeletion(userId, 'hard')
+
     // Deleted after the user: a webhook that holds the account makes that
     // delete wait until its event commits, so this delete then sees the event.
     // They match the id as text, so they take it from the deleted row, which
     // Postgres answers in lowercase whatever case the caller gave.
-    return yield* canopy.leaveForDeletion(userId)(
+    return yield* leaving(
       eraseAccountPhotos(userId).pipe(
-        Effect.andThen(absence.releaseForDeletion(userId)),
+        Effect.andThen(absence.releaseForDeletion(userId, 'hard')),
         Effect.andThen(userRepo.delete(userId)),
         Effect.tap((deleted) =>
           Option.match(Option.fromNullishOr(deleted), {

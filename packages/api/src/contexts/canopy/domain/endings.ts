@@ -44,6 +44,13 @@ const LEAVING_WITH: Record<
   stay: () => [],
 }
 
+/**
+ * What becomes of the undelivered notices the leaver has on the canopy's
+ * plants. `keep` is for a leaver whose account is deleted in the same
+ * transaction, which takes them: see `AccountDeletion`.
+ */
+export type LeaverNotices = 'drop' | 'keep'
+
 const accountOf = (held: Held, userId: string): Option.Option<Account> =>
   Option.fromNullishOr(held.accounts.get(userId))
 
@@ -52,6 +59,7 @@ const departure = (
   canopy: CanopyState,
   leaver: string,
   plants: SharedPlants,
+  notices: LeaverNotices,
   now: DateTime.Utc
 ): Changes => {
   const returned = moving(
@@ -64,6 +72,14 @@ const departure = (
     writes: [
       ...returned.writes,
       CanopyWrite.RemoveMember({ canopyId: canopy.id, userId: leaver }),
+      ...(notices === 'drop'
+        ? [
+            CanopyWrite.DropMemberNotices({
+              canopyId: canopy.id,
+              userId: leaver,
+            }),
+          ]
+        : []),
       CanopyWrite.WithdrawInvitationsSentByOrTo({
         canopyId: canopy.id,
         userId: leaver,
@@ -134,6 +150,7 @@ export const leave = (
   command: {
     readonly by: string
     readonly plants: SharedPlants
+    readonly notices: LeaverNotices
     readonly reason: Exclude<MemberLeftReason, 'removed'>
     readonly now: DateTime.Utc
   }
@@ -146,7 +163,14 @@ export const leave = (
         return decision('dissolved', writes, events)
       },
       onSome: (successor): Decision<LeaveOutcome> => {
-        const gone = departure(held, canopy, by, command.plants, now)
+        const gone = departure(
+          held,
+          canopy,
+          by,
+          command.plants,
+          command.notices,
+          now
+        )
         return decision(
           'left',
           [
@@ -208,7 +232,7 @@ export const removeMember = (
       Option.filter(memberOf(canopy, target), (member) => member.userId !== by),
       () => Refusal.MemberNotFound()
     )
-    const gone = departure(held, canopy, removed.userId, 'return', now)
+    const gone = departure(held, canopy, removed.userId, 'return', 'drop', now)
     return decision(
       { canopyId: canopy.id },
       [

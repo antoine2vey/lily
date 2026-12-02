@@ -43,5 +43,5 @@ export const leaveForDeletion =
   (userId: string) =>
   <A, E, R>(deletion: Effect.Effect<A, E, R>) =>
     Effect.flatMap(Canopy, (canopy) =>
-      canopy.leaveForDeletion(userId)(deletion)
+      canopy.leaveForDeletion(userId, 'soft')(deletion)
     )

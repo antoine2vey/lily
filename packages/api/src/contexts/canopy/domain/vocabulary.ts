@@ -53,6 +53,11 @@ export type CanopyWrite = Data.TaggedEnum<{
     readonly at: DateTime.Utc
   }
   RemoveMember: { readonly canopyId: CanopyId; readonly userId: string }
+  /**
+   * Deletes the undelivered notices a former member has on the canopy's
+   * plants, care reminders aside.
+   */
+  DropMemberNotices: { readonly canopyId: CanopyId; readonly userId: string }
   SetOwner: { readonly canopyId: CanopyId; readonly userId: string }
   ReplaceLink: {
     readonly canopyId: CanopyId

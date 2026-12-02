@@ -124,11 +124,12 @@ export const makeWrite = Effect.gen(function* () {
             .where(memberRow(w))
             .returning({ id: canopyMembers.id })
           yield* expectWritten(canopyMembers, w)(removed)
-          yield* notifications.deleteUndeliveredNonCareForMemberOnCanopy(
-            w.userId,
-            w.canopyId
-          )
         }),
+      DropMemberNotices: (w) =>
+        notifications.deleteUndeliveredNonCareForMemberOnCanopy(
+          w.userId,
+          w.canopyId
+        ),
       SetOwner: (w) =>
         Effect.flatMap(
           db

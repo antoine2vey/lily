@@ -9,6 +9,7 @@ import {
   type Decision,
   daysAway,
   discardForDeletedAccount,
+  discardForPurgedAccount,
   type Held,
   RULES,
   request,
@@ -116,6 +117,13 @@ const ENDED_WITHOUT_MOVING_DUE_DAYS: Seen = {
   events: ['VacationEnded'],
 }
 
+const ENDED_WITHOUT_MOVING_DUE_DAYS_OR_SWEEPING: Seen = {
+  after: 'None',
+  changed: true,
+  writes: ['SetVacation'],
+  events: ['VacationEnded'],
+}
+
 const nothing = holding(Vacation.None())
 const scheduledAhead = holding(Vacation.Scheduled(ahead))
 const scheduledDue = holding(Vacation.Scheduled(startedAlready))
@@ -212,6 +220,25 @@ const EXPECTED = {
       },
     ],
   },
+  DiscardForPurgedAccount: {
+    None: [{ when: 'always', held: nothing, sees: untouched('None') }],
+    Scheduled: [
+      { when: 'before its start', held: scheduledAhead, sees: CALLED_OFF },
+      { when: 'after its start', held: scheduledDue, sees: CALLED_OFF },
+    ],
+    Active: [
+      {
+        when: 'before its end',
+        held: running,
+        sees: ENDED_WITHOUT_MOVING_DUE_DAYS_OR_SWEEPING,
+      },
+      {
+        when: 'after its end',
+        held: ranOut,
+        sees: ENDED_WITHOUT_MOVING_DUE_DAYS_OR_SWEEPING,
+      },
+    ],
+  },
 } satisfies {
   readonly [C in keyof typeof RULES]: Record<
     VacationState,
@@ -225,6 +252,8 @@ const DECIDED_BY = {
   Advance: ({ held }) => Result.succeed(advance(held, now)),
   DiscardForDeletedAccount: ({ held }) =>
     Result.succeed(discardForDeletedAccount(held, now)),
+  DiscardForPurgedAccount: ({ held }) =>
+    Result.succeed(discardForPurgedAccount(held, now)),
 } satisfies Record<
   keyof typeof RULES,
   (asked: Case) => Result.Result<Decision<After>, VacationRefusal>

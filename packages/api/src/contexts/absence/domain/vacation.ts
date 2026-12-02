@@ -85,6 +85,7 @@ export type Rule = Data.TaggedEnum<{
     readonly at: EndsAt
     readonly when: EndsWhen
     readonly shiftsDueDays: boolean
+    readonly sweepsMuted: boolean
   }
 }>
 export const Rule = Data.taggedEnum<Rule>()
@@ -110,7 +111,12 @@ export const RULES = {
   Cancel: {
     None: refuse,
     Scheduled: clear,
-    Active: end({ at: 'Now', when: 'Always', shiftsDueDays: true }),
+    Active: end({
+      at: 'Now',
+      when: 'Always',
+      shiftsDueDays: true,
+      sweepsMuted: true,
+    }),
   },
   Advance: {
     None: stay,
@@ -119,18 +125,37 @@ export const RULES = {
       at: 'StoredEnd',
       when: 'OnceEndPassed',
       shiftsDueDays: true,
+      sweepsMuted: true,
     }),
   },
   DiscardForDeletedAccount: {
     None: stay,
     Scheduled: clear,
-    Active: end({ at: 'Now', when: 'Always', shiftsDueDays: false }),
+    Active: end({
+      at: 'Now',
+      when: 'Always',
+      shiftsDueDays: false,
+      sweepsMuted: true,
+    }),
+  },
+  // The delete of the account takes the muted notices. A sweep ahead of it
+  // would lock them first: see `AccountDeletion`.
+  DiscardForPurgedAccount: {
+    None: stay,
+    Scheduled: clear,
+    Active: end({
+      at: 'Now',
+      when: 'Always',
+      shiftsDueDays: false,
+      sweepsMuted: false,
+    }),
   },
 } as const satisfies {
   readonly Set: Record<VacationState, AnsweringARequest>
   readonly Cancel: Record<VacationState, OnWhatIsHeld>
   readonly Advance: Record<VacationState, NeverRefused>
   readonly DiscardForDeletedAccount: Record<VacationState, NeverRefused>
+  readonly DiscardForPurgedAccount: Record<VacationState, NeverRefused>
 }
 
 export type VacationWrite = Data.TaggedEnum<{
@@ -258,7 +283,10 @@ const ended = (
   held: Held,
   away: Away,
   endedAt: DateTime.Utc,
-  shiftsDueDays: boolean
+  {
+    shiftsDueDays,
+    sweepsMuted,
+  }: Pick<RuleOf<'End'>, 'shiftsDueDays' | 'sweepsMuted'>
 ): Decision<After> =>
   decision(
     { vacation: Vacation.None(), changed: true },
@@ -273,7 +301,9 @@ const ended = (
           ]
         : []),
       becoming(held, Vacation.None()),
-      VacationWrite.SweepMuted({ userId: held.userId }),
+      ...(sweepsMuted
+        ? [VacationWrite.SweepMuted({ userId: held.userId })]
+        : []),
     ],
     [
       {
@@ -361,10 +391,10 @@ const advanced = (
         whileAway(held, (away) =>
           hasStarted(away, now) ? started(held, away) : unchanged(held)
         ),
-      End: ({ at, when, shiftsDueDays }) =>
+      End: ({ at, when, ...writing }) =>
         whileAway(held, (away) =>
           IS_OVER[when](away, now)
-            ? ended(held, away, ENDED_AT[at](away, now), shiftsDueDays)
+            ? ended(held, away, ENDED_AT[at](away, now), writing)
             : unchanged(held)
         ),
     })
@@ -392,3 +422,6 @@ export const advance = (held: Held, now: DateTime.Utc) =>
 
 export const discardForDeletedAccount = (held: Held, now: DateTime.Utc) =>
   advanced(RULES.DiscardForDeletedAccount[held.vacation._tag], held, now)
+
+export const discardForPurgedAccount = (held: Held, now: DateTime.Utc) =>
+  advanced(RULES.DiscardForPurgedAccount[held.vacation._tag], held, now)

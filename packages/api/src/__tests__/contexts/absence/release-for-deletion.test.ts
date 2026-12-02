@@ -4,6 +4,7 @@ import { mockUser1, mockUser2 } from '@lily/api/__tests__/fixtures/users'
 import { createInMemoryAbsence } from '@lily/api/__tests__/mocks/absence'
 import { transactInMemory } from '@lily/api/__tests__/mocks/transaction'
 import { Absence } from '@lily/api/contexts/absence'
+import type { AccountDeletion } from '@lily/api/kernel/account-deletion'
 import type { DelegationRow } from '@lily/api/repositories/delegation.repository'
 import type { Notification } from '@lily/shared/notification'
 import { Array, Effect, Option, pipe } from 'effect'
@@ -43,6 +44,7 @@ const released = async (
   given: {
     readonly delegations?: ReadonlyArray<DelegationRow>
     readonly users?: ReadonlyArray<UserFixture>
+    readonly account?: AccountDeletion
   }
 ) => {
   const notifications: Notification[] = []
@@ -60,7 +62,7 @@ const released = async (
   )
   await Effect.runPromise(
     Effect.flatMap(Absence, (service) =>
-      service.releaseForDeletion(userId)
+      service.releaseForDeletion(userId, given.account ?? 'soft')
     ).pipe(transactInMemory, Effect.provide(absence.layer))
   )
   return {
@@ -172,6 +174,25 @@ describe('releasing what an account that is being deleted holds', () => {
     }).toEqual({
       vacation: 'none',
       written: ['SetVacation', 'SweepMuted'],
+      said: ['VacationEnded'],
+    })
+  })
+
+  it('sweeps no muted notice when it ends the running vacation of an account that is hard deleted', async () => {
+    const leaving: UserFixture = { ...caretaker, ...awayNow }
+
+    const after = await released(leaving.id, {
+      users: [owner, leaving],
+      account: 'hard',
+    })
+
+    expect({
+      vacation: after.vacationOf(leaving.id),
+      written: after.written,
+      said: Array.map(after.said, (fact) => fact._tag),
+    }).toEqual({
+      vacation: 'none',
+      written: ['SetVacation'],
       said: ['VacationEnded'],
     })
   })

@@ -181,7 +181,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         await aCanopyOf(owner, leaver)
         return {
           command: Effect.flatMap(Canopy, (canopy) =>
-            canopy.leaveForDeletion(leaver)(Effect.void)
+            canopy.leaveForDeletion(leaver, 'soft')(Effect.void)
           ),
           topic: 'canopy_member_left',
         }
