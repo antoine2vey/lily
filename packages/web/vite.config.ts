@@ -20,6 +20,10 @@ const pages = [
 
 export default defineConfig({
   server: { port: 3001 },
+  // The prerender fetches this server by the host named here. With a name, Node
+  // tries each address it resolves to for 250 ms, and 16 renders at once can
+  // outlast that on the one address the server listens on (#399).
+  preview: { host: '127.0.0.1' },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   plugins: [
     postsPlugin(),

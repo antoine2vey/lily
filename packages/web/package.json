@@ -13,7 +13,7 @@
     "preview": "sh scripts/serve-dist.sh",
     "seo-check": "bun scripts/seo-check.ts dist/client",
     "tsc": "tsc --noEmit",
-    "test": "echo 'No tests yet'",
+    "test": "bun test",
     "lint": "bunx --bun biome check .",
     "lint:fix": "bunx --bun biome check --write .",
     "optimize-images": "bun run scripts/optimize-images.ts"
