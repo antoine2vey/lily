@@ -28,6 +28,7 @@ import type { LiveActivityPushMessage } from '@lily/api/services/push/types'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { Rating, ZoneName } from '@lily/shared'
+import { CareMultiplePlantsRequest } from '@lily/shared/plant'
 import { defectOf } from '@lily/shared/testing'
 import { count, eq, inArray, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -40,6 +41,8 @@ import {
   Order,
   pipe,
   Queue,
+  Schema,
+  String as Str,
 } from 'effect'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -310,6 +313,33 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         .from(schema.notifications)
         .where(inArray(schema.notifications.plantId, plantIds))
       expect(overdue?.count).toBe(2)
+    })
+
+    it('answers success for plants named in uppercase, under their stored ids', async () => {
+      const { user, plantIds } = await seed()
+
+      const results = await Effect.runPromise(
+        heardByTheSubscriber(
+          user,
+          plantIds,
+          []
+        )(
+          careMultiplePlants(
+            Schema.decodeSync(CareMultiplePlantsRequest)({
+              plantIds: Arr.map(plantIds, Str.toUpperCase),
+              careType: 'watering',
+            })
+          )
+        ).pipe(Effect.flatten)
+      )
+
+      expect({
+        results: Arr.map(results, (r) => [r.plantId, r.success, r.plant?.id]),
+        logs: await committedLogs(plantIds),
+      }).toEqual({
+        results: Arr.map(plantIds, (id) => [id, true, id]),
+        logs: 2,
+      })
     })
 
     it('publishes one CareLogCreated per plant after the commit', async () => {

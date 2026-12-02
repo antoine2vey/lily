@@ -499,16 +499,19 @@ describe('Plant Schemas', () => {
   })
 
   describe('CareMultiplePlantsRequest', () => {
+    const first = '0b9d3f6e-4c1a-4e7b-9a52-6f1d2c3b4a59'
+    const second = 'c2a7e5d1-8b34-4f60-a1c9-7e5d3b2a1f08'
+
     it('should decode request with plant IDs and care type', () => {
-      const request = {
-        plantIds: ['plant-1', 'plant-2', 'plant-3'],
-        careType: 'watering' as const,
-      }
+      const result = Schema.decodeSync(CareMultiplePlantsRequest)({
+        plantIds: [first, second],
+        careType: 'watering',
+      })
 
-      const result = Schema.decodeSync(CareMultiplePlantsRequest)(request)
-
-      expect(result.plantIds).toHaveLength(3)
-      expect(result.careType).toBe('watering')
+      expect(result).toEqual({
+        plantIds: [first, second],
+        careType: 'watering',
+      })
     })
 
     it('should accept all care types', () => {
@@ -521,11 +524,40 @@ describe('Plant Schemas', () => {
 
       for (const careType of careTypes) {
         const result = Schema.decodeSync(CareMultiplePlantsRequest)({
-          plantIds: ['plant-1'],
+          plantIds: [first],
           careType,
         })
         expect(result.careType).toBe(careType)
       }
+    })
+
+    it('should decode a mixed-case plant id to lowercase', () => {
+      const result = Schema.decodeSync(CareMultiplePlantsRequest)({
+        plantIds: ['0B9D3F6E-4c1a-4E7B-9a52-6F1D2C3B4A59'],
+        careType: 'watering',
+      })
+
+      expect(result.plantIds).toEqual([first])
+    })
+
+    it('should reject a plant id that is not a GUID', () => {
+      expect(() =>
+        Schema.decodeSync(CareMultiplePlantsRequest)({
+          plantIds: [first, 'plant-1'],
+          careType: 'watering',
+        })
+      ).toThrow()
+    })
+
+    it('should send a plant id as the caller wrote it', () => {
+      const request = {
+        plantIds: ['0B9D3F6E-4C1A-4E7B-9A52-6F1D2C3B4A59'],
+        careType: 'watering' as const,
+      }
+
+      expect(Schema.encodeSync(CareMultiplePlantsRequest)(request)).toEqual(
+        request
+      )
     })
   })
 
