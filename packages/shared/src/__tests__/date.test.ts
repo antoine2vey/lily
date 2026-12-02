@@ -1,5 +1,6 @@
 import { DateTime, Option } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CareDay } from '../domains/care/care-day'
 import {
   daysBetween,
   daysSince,
@@ -944,86 +945,23 @@ describe('Date Utilities', () => {
   })
 
   describe('formatDaysUntilHuman', () => {
-    const noon = DateTime.makeUnsafe('2024-06-15T12:00:00Z')
+    const today = CareDay.make('2024-06-15')
 
     it.each([
-      ['2024-06-15T18:00:00Z', 'Today'],
-      ['2024-06-16T12:00:00Z', 'Tomorrow'],
-      ['2024-06-20T12:00:00Z', 'In 5 days'],
-      ['2024-06-12T12:00:00Z', '3 days overdue'],
-      ['2024-06-14T12:00:00Z', '1 days overdue'],
-      ['2025-01-01T00:00:00Z', 'In 200 days'],
-    ])('reads %s from noon UTC on 2024-06-15 as "%s"', (target, expected) => {
-      expect(
-        formatDaysUntilHuman(new Date(target), noon, ZoneName.make('UTC'))
-      ).toBe(expected)
+      ['2024-06-15', 'Today'],
+      ['2024-06-16', 'Tomorrow'],
+      ['2024-06-20', 'In 5 days'],
+      ['2024-06-12', '3 days overdue'],
+      ['2024-06-14', '1 days overdue'],
+      ['2025-01-01', 'In 200 days'],
+    ])('reads %s on 2024-06-15 as "%s"', (dueDay, expected) => {
+      expect(formatDaysUntilHuman(CareDay.make(dueDay), today)).toBe(expected)
     })
 
-    // A due day is stored as the local midnight that starts it, which is on
-    // the previous UTC day east of UTC and on the same UTC day west of it.
-    it.each([
-      {
-        zone: 'Europe/Paris',
-        now: '2026-06-10T08:00:00Z',
-        due: '2026-06-10T22:00:00Z',
-        expected: 'Tomorrow',
-      },
-      {
-        zone: 'Europe/Paris',
-        now: '2026-06-10T22:30:00Z',
-        due: '2026-06-10T22:00:00Z',
-        expected: 'Today',
-      },
-      {
-        zone: 'Europe/Paris',
-        now: '2026-06-10T22:30:00Z',
-        due: '2026-06-11T22:00:00Z',
-        expected: 'Tomorrow',
-      },
-      {
-        zone: 'Europe/Paris',
-        now: '2026-06-10T22:30:00Z',
-        due: '2026-06-09T22:00:00Z',
-        expected: '1 days overdue',
-      },
-      {
-        zone: 'America/New_York',
-        now: '2026-06-11T02:00:00Z',
-        due: '2026-06-11T04:00:00Z',
-        expected: 'Tomorrow',
-      },
-      {
-        zone: 'America/New_York',
-        now: '2026-06-11T02:00:00Z',
-        due: '2026-06-10T04:00:00Z',
-        expected: 'Today',
-      },
-      {
-        zone: 'Pacific/Auckland',
-        now: '2026-06-11T01:00:00Z',
-        due: '2026-06-11T12:00:00Z',
-        expected: 'Tomorrow',
-      },
-    ])('counts $zone days: now $now, due $due is "$expected"', (row) => {
-      expect(
-        formatDaysUntilHuman(
-          new Date(row.due),
-          DateTime.makeUnsafe(row.now),
-          ZoneName.make(row.zone)
-        )
-      ).toBe(row.expected)
-    })
-
-    it('returns the default value for a missing date', () => {
-      expect(formatDaysUntilHuman(null, noon, ZoneName.make('UTC'))).toBe(
-        'Not scheduled'
-      )
-      expect(formatDaysUntilHuman(undefined, noon, ZoneName.make('UTC'))).toBe(
-        'Not scheduled'
-      )
-      expect(
-        formatDaysUntilHuman(null, noon, ZoneName.make('UTC'), 'Not set')
-      ).toBe('Not set')
+    it('returns the default value for a missing day', () => {
+      expect(formatDaysUntilHuman(null, today)).toBe('Not scheduled')
+      expect(formatDaysUntilHuman(undefined, today)).toBe('Not scheduled')
+      expect(formatDaysUntilHuman(null, today, 'Not set')).toBe('Not set')
     })
   })
 

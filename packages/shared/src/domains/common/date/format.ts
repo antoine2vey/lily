@@ -8,7 +8,7 @@ import {
   pipe,
 } from 'effect'
 
-import { CareDays } from '../../care/care-day'
+import { type CareDay, CareDays } from '../../care/care-day'
 import { isToday, isYesterday } from './compare'
 import {
   type DateInput,
@@ -475,31 +475,19 @@ export const formatIsoDate = (
   )
 
 /**
- * Format days until a date as a human-readable string.
- * Returns strings like "Today", "Tomorrow", "In 3 days", "2 days overdue".
- * Counts calendar days in `timezone`, the zone whose local midnight a stored
- * due date marks.
+ * How far `dueDay` is from `today`, as "Today", "Tomorrow", "In 3 days" or
+ * "2 days overdue". Both days are in the same care context.
  *
- * @param dateInput - Date input (Date, string, number, or null/undefined)
- * @param now - The current instant
- * @param timezone - Zone whose days count
- * @param defaultValue - Value to return if date is invalid (default: "Not scheduled")
- * @returns Human-readable string describing days until the date
+ * @param defaultValue - Returned when there is no due day (default: "Not scheduled")
  */
 export const formatDaysUntilHuman = (
-  dateInput: DateInput,
-  now: DateTime.DateTime,
-  timezone: ZoneName,
+  dueDay: CareDay | null | undefined,
+  today: CareDay,
   defaultValue = 'Not scheduled'
 ): string =>
   pipe(
-    parseApiDate(dateInput),
-    Option.map((target) =>
-      CareDays.daysBetween(
-        CareDays.today(timezone, now),
-        CareDays.of(target, timezone)
-      )
-    ),
+    Option.fromNullishOr(dueDay),
+    Option.map((day) => CareDays.daysBetween(today, day)),
     Option.match({
       onNone: () => defaultValue,
       onSome: (days) =>

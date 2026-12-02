@@ -1,6 +1,5 @@
 import { buildPlantSystemPrompt } from '@lily/api/services/ai-chat/build-system-prompt'
-import { ZoneName } from '@lily/shared'
-import { DateTime } from 'effect'
+import { CareDay } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 const promptFor = (ratings: {
@@ -20,8 +19,7 @@ const promptFor = (ratings: {
     },
     daysSinceAdded: 10,
     careHistoryText: '',
-    timezone: ZoneName.make('UTC'),
-    now: DateTime.makeUnsafe('2026-06-10T08:00:00Z'),
+    today: CareDay.make('2026-06-10'),
   })
 
 describe('buildPlantSystemPrompt care requirements', () => {
@@ -57,27 +55,11 @@ describe('buildPlantSystemPrompt care requirements', () => {
 })
 
 describe('buildPlantSystemPrompt schedules', () => {
-  // The care store keeps `nextCareAt` at the local midnight of the due day.
   it.each([
-    {
-      zone: 'Europe/Paris',
-      now: '2026-06-10T08:00:00Z',
-      nextCareAt: '2026-06-10T22:00:00Z',
-      expected: 'Next watering: Tomorrow',
-    },
-    {
-      zone: 'Europe/Paris',
-      now: '2026-06-10T22:30:00Z',
-      nextCareAt: '2026-06-10T22:00:00Z',
-      expected: 'Next watering: Today',
-    },
-    {
-      zone: 'America/New_York',
-      now: '2026-06-11T02:00:00Z',
-      nextCareAt: '2026-06-11T04:00:00Z',
-      expected: 'Next watering: Tomorrow',
-    },
-  ])('counts the next care in $zone days at $now', (row) => {
+    { dueDay: '2026-06-11', expected: 'Next watering: Tomorrow' },
+    { dueDay: '2026-06-10', expected: 'Next watering: Today' },
+    { dueDay: '2026-06-08', expected: 'Next watering: 2 days overdue' },
+  ])('counts the days from the plant day to $dueDay', (row) => {
     const prompt = buildPlantSystemPrompt({
       plant: {
         name: 'Calathea',
@@ -93,14 +75,13 @@ describe('buildPlantSystemPrompt schedules', () => {
             careType: 'watering',
             frequencyDays: 7,
             lastCareAt: null,
-            nextCareAt: new Date(row.nextCareAt),
+            dueDay: CareDay.make(row.dueDay),
           },
         ],
       },
       daysSinceAdded: 10,
       careHistoryText: '',
-      timezone: ZoneName.make(row.zone),
-      now: DateTime.makeUnsafe(row.now),
+      today: CareDay.make('2026-06-10'),
     })
 
     expect(prompt).toContain(row.expected)

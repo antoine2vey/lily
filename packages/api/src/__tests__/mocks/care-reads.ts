@@ -45,7 +45,6 @@ const dueToday = (
 ): ScheduledCare => ({
   careType,
   frequencyDays: 7,
-  dueAt,
   dueDay: CareDays.of(DateTime.makeUnsafe(dueAt), ZoneName.make('UTC')),
   careTimezone: ZoneName.make('UTC'),
   plant: {
@@ -116,14 +115,14 @@ export const createMockCareReads = (
                 Option.filter((p) => p.diedAt === null && inScope(scope)(p)),
                 Option.flatMap((plant) =>
                   pipe(
-                    Option.some(schedule.nextCareAt),
+                    Option.some(CareDay.make(schedule.dueDay)),
                     Option.filter(() =>
                       Option.match(prune, {
                         onNone: () => true,
                         onSome: ({ day }) => schedule.dueDay <= day,
                       })
                     ),
-                    Option.map((dueAt): ScheduledCare => {
+                    Option.map((dueDay): ScheduledCare => {
                       const owner = ownerOf(plant)
                       const ownerId =
                         owner._tag === 'User' ? owner.userId : owner.canopyId
@@ -132,8 +131,7 @@ export const createMockCareReads = (
                       return {
                         careType: schedule.careType,
                         frequencyDays: schedule.frequencyDays,
-                        dueAt,
-                        dueDay: CareDay.make(schedule.dueDay),
+                        dueDay,
                         careTimezone,
                         plant: {
                           id: plant.id,

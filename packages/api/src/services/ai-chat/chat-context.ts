@@ -11,9 +11,9 @@ import {
 import { seesCarePlan } from '@lily/api/services/care-plans/helpers/care-plan-access'
 import { actorDayTimezone } from '@lily/api/services/plants/helpers/care-context'
 import type { PlantView } from '@lily/api/services/plants/helpers/with-plant-access'
-import { daysSince, type ZoneName } from '@lily/shared'
+import { CareDay, daysSince, type ZoneName } from '@lily/shared'
 import type { CareLog } from '@lily/shared/care-log'
-import { Array, DateTime, Effect } from 'effect'
+import { Array, Effect } from 'effect'
 
 const CARE_HISTORY_IN_PROMPT = 10
 
@@ -65,12 +65,17 @@ export const plantChatContext = ({ plant, view }: PlantView, turn: ChatTurn) =>
     const timezone = yield* actorDayTimezone(plant.owner, view.viewerId)
 
     const systemPrompt = buildPlantSystemPrompt({
-      plant: { ...plant, schedules },
+      plant: {
+        ...plant,
+        schedules: Array.map(schedules, (schedule) => ({
+          ...schedule,
+          dueDay: CareDay.make(schedule.dueDay),
+        })),
+      },
       daysSinceAdded,
       careHistoryText: formatCareHistoryText(careHistory),
       carePlansText: formatCarePlansText(carePlans, timezone),
-      timezone,
-      now: yield* DateTime.now,
+      today: plant.today,
     })
 
     return {

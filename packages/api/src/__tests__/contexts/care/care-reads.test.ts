@@ -54,7 +54,6 @@ const scheduled = (
   return {
     careType: 'watering',
     frequencyDays: 7,
-    dueAt: DateTime.toDateUtc(CareDays.startOf(dueDay, timezone)),
     dueDay,
     careTimezone: timezone,
     plant: {

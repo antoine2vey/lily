@@ -1,4 +1,5 @@
 import {
+  type CareDay,
   CareDays,
   formatDaysUntilHuman,
   formatIsoDate,
@@ -133,7 +134,7 @@ export interface SystemPromptPlantData {
     readonly careType: string
     readonly frequencyDays: number
     readonly lastCareAt: Date | null
-    readonly nextCareAt: Date
+    readonly dueDay: CareDay
   }>
 }
 
@@ -142,9 +143,8 @@ export interface BuildSystemPromptParams {
   readonly daysSinceAdded: number
   readonly careHistoryText: string
   readonly carePlansText?: string | undefined
-  /** The zone the plant's care days are counted in. */
-  readonly timezone: ZoneName
-  readonly now: DateTime.Utc
+  /** Today in the plant's care context, the one its due days are in. */
+  readonly today: CareDay
 }
 
 type ScheduleEntry = SystemPromptPlantData['schedules'][number]
@@ -165,8 +165,7 @@ const formatScheduleBlock = (
   lastLabel: string,
   nextLabel: string,
   schedule: ScheduleEntry | undefined,
-  timezone: ZoneName,
-  now: DateTime.Utc
+  today: CareDay
 ): string => {
   const opt = Option.fromNullishOr(schedule)
   return `${label} Schedule:
@@ -187,18 +186,17 @@ const formatScheduleBlock = (
         ${nextLabel}: ${formatDaysUntilHuman(
           pipe(
             opt,
-            Option.map((s) => s.nextCareAt),
+            Option.map((s) => s.dueDay),
             Option.getOrNull
           ),
-          now,
-          timezone
+          today
         )}`
 }
 
 export const buildPlantSystemPrompt = (
   params: BuildSystemPromptParams
 ): string => {
-  const { plant, daysSinceAdded, careHistoryText, timezone, now } = params
+  const { plant, daysSinceAdded, careHistoryText, today } = params
   const carePlansText = pipe(
     Option.fromNullishOr(params.carePlansText),
     Option.getOrElse(() => '')
@@ -230,13 +228,13 @@ export const buildPlantSystemPrompt = (
         Watering needs: ${plant.wateringRating}/100
         Pet toxicity: ${plant.petToxicityRating}/100 (${isPetSafe(plant.petToxicityRating) ? 'safe for pets' : 'may be toxic to pets'})
 
-      ${formatScheduleBlock('Watering', 'Last watered', 'Next watering', byType.watering, timezone, now)}
+      ${formatScheduleBlock('Watering', 'Last watered', 'Next watering', byType.watering, today)}
 
-      ${formatScheduleBlock('Fertilization', 'Last fertilized', 'Next fertilization', byType.fertilization, timezone, now)}
+      ${formatScheduleBlock('Fertilization', 'Last fertilized', 'Next fertilization', byType.fertilization, today)}
 
-      ${formatScheduleBlock('Misting', 'Last misted', 'Next misting', byType.misting, timezone, now)}
+      ${formatScheduleBlock('Misting', 'Last misted', 'Next misting', byType.misting, today)}
 
-      ${formatScheduleBlock('Repotting', 'Last repotted', 'Next repotting', byType.repotting, timezone, now)}
+      ${formatScheduleBlock('Repotting', 'Last repotted', 'Next repotting', byType.repotting, today)}
 
       Recent Care History:
       ${pipe(

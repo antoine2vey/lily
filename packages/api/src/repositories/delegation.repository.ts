@@ -185,6 +185,11 @@ function groupWithSchedules<
   return [...grouped.values()]
 }
 
+// A plant with no watering schedule comes last.
+const wateringDueDayOrder = Order.flip(
+  Option.makeOrder(Order.flip<CareDay>(Order.String))
+)
+
 type UnseenCare = {
   schedules: StoredSchedule[]
   health: PlantCondition
@@ -433,10 +438,9 @@ export const DelegationRepositoryLive = Layer.effect(
           (t) =>
             pipe(
               Array.findFirst(t.schedules, (s) => s.careType === 'watering'),
-              Option.map((s) => s.nextCareAt.getTime()),
-              Option.getOrElse(() => Number.MAX_SAFE_INTEGER)
+              Option.map((s) => s.dueDay)
             ),
-          Order.Number
+          wateringDueDayOrder
         )
       }),
 
