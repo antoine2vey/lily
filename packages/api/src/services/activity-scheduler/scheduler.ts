@@ -1,11 +1,14 @@
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
 import { createScheduler } from '@lily/api/services/helpers/create-scheduler'
 import { syncCards } from '@lily/api/services/live-activity/cards'
+import { LA_CARD_LIFE } from '@lily/api/services/push/types'
 import { Array, DateTime, Duration, Effect } from 'effect'
 
-// 10h leaves headroom under Apple's 12h hard cap; expiring the row forces
-// the next cycle to take the `start` path instead of attempting an update.
-const SOFT_TTL = Duration.hours(10)
+// Expiring the row sends the next batch down the start path, for a card that
+// left the screen while APNs still takes its update token. The row lives as
+// long as its card can: a row that expires sooner lets the next batch start a
+// second card beside the first (#454).
+const SOFT_TTL = LA_CARD_LIFE
 
 // Apple rotates push-to-start tokens on undocumented heuristics; we observed
 // rotation in <2 days. A start-token that has never been confirmed by a

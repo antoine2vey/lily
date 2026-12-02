@@ -7,7 +7,7 @@ import { buildLiveActivityContentState } from '@lily/api/services/care-tasks/hel
 import { retireStartTokenForDevice } from '@lily/api/services/live-activity/retire-start-token'
 import { PushService } from '@lily/api/services/push/service'
 import {
-  LA_START_EXPIRATION,
+  LA_CARD_LIFE,
   type LiveActivityAlert,
   type LiveActivityContentState,
   type LiveActivityPushMessage,
@@ -25,11 +25,9 @@ import type { SqlError } from 'effect/sql/SqlError'
 // overdue digest at a random morning slot, then the regular reminder at the
 // preferred time) falls through to the start path and creates another
 // identical card, and the server has no update token to end the first one.
-// So the guard spans the longest the card can stay on screen: iOS keeps a
-// Live Activity 8h, then up to 4h ended on the Lock Screen, and APNs may
-// deliver the start up to LA_START_EXPIRATION after we sent it. That stays
+// So the guard spans the longest the card can stay on screen, which stays
 // under the 24h cadence of the next day's reminder.
-const LA_START_COOLDOWN = Duration.sum(Duration.hours(12), LA_START_EXPIRATION)
+const LA_START_COOLDOWN = LA_CARD_LIFE
 
 export type CardOutcome =
   | { readonly kind: 'accepted'; readonly apnsId: string }

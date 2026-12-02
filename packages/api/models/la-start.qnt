@@ -11,7 +11,10 @@
 //   replaces, so a retry is a later run of one of the two.
 // - APNs rejects an update token exactly when its card left the device.
 // - A PushConfigError behaves like a PushSendError, so Failed stands for both.
-// - An End push APNs accepts reaches the device.
+// - An End push APNs accepts reaches the device. The End names no
+//   apns-expiration, so APNs stores it for an offline phone. APNs stores one
+//   push per bundle id, so a later push can displace it: END_FIRST stands for
+//   that case in la_lost_post and la_confirm_mid_batch.
 // - The app posts a card's update token with the activity id the start push
 //   carried in its attributes. A build that sends none confirms the latest
 //   start with any post, which la_confirm_any_post models: gap 2 of #367 is
@@ -45,14 +48,17 @@ module la_start {
   // false delivers every End push: see la_end_delivered.
   const END_PUSH_LOST: bool
   // true ends the row whether or not the End push reaches the card: the shape
-  // before #367, see la_end_first. la_lost_post sets it to stand for an End
-  // that APNs accepts and never delivers.
+  // before #367, see la_end_first. la_lost_post and la_confirm_mid_batch set
+  // it to stand for an End that APNs accepts and never delivers.
   const END_FIRST: bool
   // false is createActivity before it gave each activity its own started_at:
   // see la_stale_started_at.
   const STARTED_AT_PER_ACTIVITY: bool
+  // SOFT_TTL in activity-scheduler/scheduler.ts: how long the row of a card
+  // stays active after the card posted. 600 is the shape before #454, under
+  // the life of a card: see la_soft_ttl_10h.
+  const SOFT_TTL: int
 
-  pure val SOFT_TTL = 600
   pure val UNCONFIRMED_TTL = 20160
   pure val CONFIRMED_TTL = 43200
 
@@ -403,7 +409,7 @@ module la_start {
     init
       .then(deliver("digest"))
       .then(confirmThenEnd)
-      .then(advanceTime(601))
+      .then(advanceTime(SOFT_TTL + 1))
       .then(deliver("digest"))
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
       .then(sweep)
@@ -429,8 +435,8 @@ module la_start {
   run digestThenLateReminder =
     init.then(deliver("digest")).then(advanceTime(601)).then(deliver("reminder"))
 
-  // #454: the reminder lands past the soft TTL of a card the device confirmed,
-  // while iOS can still show that card.
+  // #454: the reminder lands 10h01 after the device confirmed a card, while
+  // iOS can still show that card.
   run lateReminderOnConfirmedCard =
     init
       .then(deliver("digest"))
@@ -439,22 +445,22 @@ module la_start {
       .then(sweep)
       .then(deliver("reminder"))
 
-  // #367 gap 2: the soft TTL expires a confirmed card's row while iOS still
-  // shows the card. The app re-posts that card's token between the digest's
-  // claim and its send, and the sweep expires the row again.
+  // #367 gap 2: an End that APNs took never reaches a confirmed card, so its
+  // row ends while iOS still shows the card. The app re-posts that card's
+  // token between the digest's claim and its send, and the next End is lost
+  // too. Before #454 the soft TTL ended such a row as well.
   run confirmMidBatch =
     init
       .then(deliver("digest"))
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
-      .then(advanceTime(601))
-      .then(expireStaleActivities)
+      .then(endCards(false))
       .then(findActivities("digest"))
       .then(claimStartTokens("digest"))
       .then(
         nondet old = cards.filter(c => c.id == 0).oneOf()
         registerActivityToken(old, false)
       )
-      .then(expireStaleActivities)
+      .then(endCards(false))
       .then(deliver("reminder"))
       .then(sendStarts("digest", Delivered))
 
@@ -472,7 +478,7 @@ module la_current {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -489,7 +495,7 @@ module la_no_guard {
     GUARD = "none", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -500,7 +506,7 @@ module la_cooldown15 {
     GUARD = "cooldown15", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -511,7 +517,7 @@ module la_check_then_send {
     GUARD = "unresolved", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -522,7 +528,7 @@ module la_hard_cap_12h {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -532,12 +538,24 @@ module la_hard_cap_12h {
     lateReminderOnConfirmedCard.expect(cards.size() == 1)
 }
 
+module la_soft_ttl_10h {
+  import la_start(
+    GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
+    ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
+    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
+  ).*
+
+  run lateReminderOnConfirmedCardTest =
+    lateReminderOnConfirmedCard.expect(cards.size() == 2)
+}
+
 module la_cooldown10h {
   import la_start(
     GUARD = "unresolved", COOLDOWN = 600, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run digestThenLateReminderTest =
@@ -548,8 +566,8 @@ module la_confirm_mid_batch {
   import la_start(
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
-    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(noDuplicateCard)
@@ -559,8 +577,8 @@ module la_confirm_any_post {
   import la_start(
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "anyPost",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
-    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(not(noDuplicateCard))
@@ -571,7 +589,7 @@ module la_lost_post {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780
   ).*
 
   run lostPostTest = lostPost.expect(noDuplicateCard)
@@ -582,7 +600,7 @@ module la_lost_post_any_post {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "anyPost",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run lostPostTest = lostPost.expect(not(noDuplicateCard))
@@ -593,7 +611,7 @@ module la_end_first {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600
   ).*
 
   run lostEndTest = lostEnd.expect(not(oneCardOnScreen))
@@ -604,7 +622,7 @@ module la_end_delivered {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780
   ).*
 
   run secondActivityTest = secondActivity.expect(oneCardOnScreen)
@@ -615,7 +633,7 @@ module la_stale_started_at {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = false
+    STARTED_AT_PER_ACTIVITY = false, SOFT_TTL = 780
   ).*
 
   run secondActivityTest = secondActivity.expect(not(oneCardOnScreen))

@@ -1,10 +1,18 @@
 import { CareType } from '@lily/shared'
 import { Data, Duration, Schema } from 'effect'
 
-// How long APNs keeps trying to deliver a push-to-start. Default APNs
-// expiration of 0 means "deliver now or drop", lethal if the device is
-// briefly offline.
+// How long APNs keeps trying to deliver a push-to-start to an offline phone.
+// An update or an End names no expiration, so APNs stores it under its
+// storage policy.
 export const LA_START_EXPIRATION = Duration.hours(1)
+
+// The longest a card can stay on screen after its start was sent: iOS keeps
+// a Live Activity 8h, then up to 4h ended on the Lock Screen, and APNs may
+// deliver the start up to LA_START_EXPIRATION late.
+export const LA_CARD_LIFE = Duration.sum(
+  Duration.hours(12),
+  LA_START_EXPIRATION
+)
 
 // iOS interruption levels (mapped 1:1 onto APS `interruption-level`).
 // `time-sensitive` breaks through Focus modes and appears prominently on

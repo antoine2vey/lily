@@ -429,7 +429,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       vi.useFakeTimers({ toFake: ['Date'] })
       await seedTokens([])
       await confirmThenEnd(await deliverBatch())
-      vi.setSystemTime(Date.now() + 601 * MINUTE)
+      vi.setSystemTime(Date.now() + 781 * MINUTE)
       await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0b')
       await sweep()
       const reminder = await deliverBatch()
@@ -476,13 +476,38 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
     })
 
+    // Ends the user's cards as a reconcile sweep with nothing due does.
+    const endCards = async (failingTokens: ReadonlyArray<string>) => {
+      const setDue = (at: Date) =>
+        db
+          .update(schema.plantCareSchedules)
+          .set({ nextCareAt: at, dueDay: careDayOf(at) })
+          .where(eq(schema.plantCareSchedules.plantId, plantId))
+      const ended: LiveActivityPushMessage[] = []
+      await setDue(new Date(Date.now() + 7 * 86_400_000))
+      try {
+        await Effect.runPromise(
+          syncCards(userId, 'keep').pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                RepositoriesLive,
+                pushServiceRecording(ended, failingTokens)
+              )
+            ),
+            Effect.provideService(References.MinimumLogLevel, 'None')
+          )
+        )
+      } finally {
+        await setDue(new Date(Date.now() - 86_400_000))
+      }
+      return ended
+    }
+
     it('confirmMidBatch: holds a second batch when an old card posts again between the first batch’s claim and its send', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] })
       await seedTokens([])
       const old = startedOn(await deliverBatch(), 'start-0')
       await confirm(old, 'update-0')
-      vi.setSystemTime(Date.now() + 601 * MINUTE)
-      await sweep()
+      await endCards([])
       await db
         .delete(schema.notifications)
         .where(eq(schema.notifications.userId, userId))
@@ -508,7 +533,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       )
       await atSend
       await confirm(old, 'update-0')
-      await sweep()
+      await endCards([])
       const reminderSent: LiveActivityPushMessage[] = []
       await runWorker([reminder], pushServiceRecording(reminderSent, []))
       release()
@@ -527,29 +552,9 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     it('lostEnd: updates the card a failed End push left on the device instead of starting another', async () => {
       await seedTokens([])
       await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
-      const setDue = (at: Date) =>
-        db
-          .update(schema.plantCareSchedules)
-          .set({ nextCareAt: at, dueDay: careDayOf(at) })
-          .where(eq(schema.plantCareSchedules.plantId, plantId))
-      const ended: LiveActivityPushMessage[] = []
-      await setDue(new Date(Date.now() + 7 * 86_400_000))
-      try {
-        await Effect.runPromise(
-          syncCards(userId, 'keep').pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                RepositoriesLive,
-                pushServiceRecording(ended, ['update-0'])
-              )
-            ),
-            Effect.provideService(References.MinimumLogLevel, 'None')
-          )
-        )
-      } finally {
-        await setDue(new Date(Date.now() - 86_400_000))
-      }
-      expect(ended).toMatchObject([{ _tag: 'LiveActivityEnd', to: 'update-0' }])
+      expect(await endCards(['update-0'])).toMatchObject([
+        { _tag: 'LiveActivityEnd', to: 'update-0' },
+      ])
 
       const reminder = await deliverBatch()
       expect(
@@ -596,12 +601,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toBe(0)
     })
 
-    it('still expires a card 10h after it started when it posted a rotated token since', async () => {
+    it('still expires a card 13h after it started when it posted a rotated token since', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       await seedTokens([])
       const activityId = startedOn(await deliverBatch(), 'start-0')
       await confirm(activityId, 'update-0')
-      vi.setSystemTime(Date.now() + 599 * MINUTE)
+      vi.setSystemTime(Date.now() + 779 * MINUTE)
       await confirm(activityId, 'update-0-rotated')
       vi.setSystemTime(Date.now() + 2 * MINUTE)
       await sweep()
