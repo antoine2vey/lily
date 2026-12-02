@@ -44,7 +44,6 @@ import {
 import {
   CARE_TYPES,
   CareDays,
-  DEFAULT_ZONE,
   type DelegationStatus,
   type LanguageCode,
   nowAsDate,
@@ -53,7 +52,7 @@ import {
   VACATION_MUTED_TOPICS,
   type VacationFields,
   type VacationStatus,
-  type ZoneName,
+  ZoneName,
 } from '@lily/shared'
 import {
   and,
@@ -243,6 +242,8 @@ export const VACATION_DUE_AT = {
   }
 >
 
+const UTC = ZoneName.make('UTC')
+
 /**
  * No zone is a whole day ahead of UTC, so today is at most the day after the
  * UTC day anywhere. The query takes every row whose picked day may have begun
@@ -250,10 +251,7 @@ export const VACATION_DUE_AT = {
  */
 const latestDayBegunAnywhere = (now: DateTime.Utc) =>
   DateTime.toDateUtc(
-    CareDays.startOf(
-      CareDays.addDays(CareDays.today(DEFAULT_ZONE, now), 1),
-      DEFAULT_ZONE
-    )
+    CareDays.startOf(CareDays.addDays(CareDays.today(UTC, now), 1), UTC)
   )
 
 const idsWhoseDayHasBegun =
