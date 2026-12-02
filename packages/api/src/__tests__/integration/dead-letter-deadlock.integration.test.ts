@@ -731,6 +731,127 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toEqual(PURGED_AROUND_THE_WRITE)
     })
 
+    const RELEASES_AND_SWEEPS = {
+      releaseUnclaimed: {
+        heldBy: {},
+        leaves: 'pending',
+        move: (delivery, ids) => delivery.releaseUnclaimed(ids),
+      },
+      releaseUnclaimedOlderThan: {
+        heldBy: {},
+        leaves: 'pending',
+        move: (delivery) => delivery.releaseUnclaimedOlderThan(new Date()),
+      },
+      failAbandonedDeliveries: {
+        heldBy: THIS_DEQUEUE,
+        leaves: 'failed',
+        move: (delivery) =>
+          delivery.failAbandonedDeliveries(
+            new Date(),
+            'delivery not confirmed'
+          ),
+      },
+    } satisfies Record<
+      string,
+      {
+        heldBy: Partial<typeof THIS_DEQUEUE>
+        leaves: 'pending' | 'failed'
+        move: (
+          delivery: NotificationDelivery['Service'],
+          ids: ReadonlyArray<string>
+        ) => Effect.Effect<unknown, SqlError, Transaction>
+      }
+    >
+
+    const statusOf = async (id: string) => {
+      const [row] = await db
+        .select({ status: schema.notifications.status })
+        .from(schema.notifications)
+        .where(eq(schema.notifications.id, id))
+      return row?.status
+    }
+
+    it.each(Object.entries(RELEASES_AND_SWEEPS))(
+      'purges the account while %s moves its two stale rows, of which the purge has deleted the one scheduled last, and a stale row of another account',
+      async (_name, { heldBy, leaves, move }) => {
+        const userId = await aUserWithADevice()
+        const deletedFirst = await aQueuedPush(userId, {
+          id: anIdStarting('f'),
+          scheduledAt: new Date(Date.now() - 3 * MINUTE),
+          ...heldBy,
+        })
+        const movedFirst = await aQueuedPush(userId, {
+          id: anIdStarting('0'),
+          scheduledAt: new Date(Date.now() - 9 * MINUTE),
+          ...heldBy,
+        })
+        const ofAnotherAccount = await aQueuedPush(await aUserWithADevice(), {
+          id: anIdStarting('8'),
+          ...heldBy,
+        })
+
+        const outcome = await raced(
+          `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
+          purge(userId),
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  move(delivery, [movedFirst, ofAnotherAccount, deletedFirst])
+                )
+              )
+            )
+        )
+
+        expect({
+          ...outcome,
+          left: await leftOf(userId),
+          ofAnotherAccount: await statusOf(ofAnotherAccount),
+        }).toEqual({ ...PURGED_AROUND_THE_WRITE, ofAnotherAccount: leaves })
+      }
+    )
+
+    it.each(Object.entries(RELEASES_AND_SWEEPS))(
+      'purges the account while %s holds the first of its stale rows and waits for the next',
+      async (_name, { heldBy, move }) => {
+        const userId = await aUserWithADevice()
+        // The purge deletes the last row, then waits for the first. The move
+        // holds the first, then waits for the last.
+        const last = await aQueuedPush(userId, {
+          id: anIdStarting('f'),
+          scheduledAt: new Date(Date.now() - 3 * MINUTE),
+          ...heldBy,
+        })
+        const first = await aQueuedPush(userId, {
+          id: anIdStarting('0'),
+          scheduledAt: new Date(Date.now() - 9 * MINUTE),
+          ...heldBy,
+        })
+        const next = await aQueuedPush(userId, {
+          id: anIdStarting('8'),
+          scheduledAt: new Date(Date.now() - 6 * MINUTE),
+          ...heldBy,
+        })
+
+        const outcome = await racedBehindARow(
+          next,
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.flatMap(NotificationDelivery, (delivery) =>
+                  move(delivery, [first, next, last])
+                )
+              )
+            ),
+          purge(userId)
+        )
+
+        expect({ ...outcome, left: await leftOf(userId) }).toEqual(
+          PURGED_AROUND_THE_WRITE
+        )
+      }
+    )
+
     it('names a plant that is left in the dead letter of a push failed for the last time when the first plant of the message is removed', async () => {
       const userId = await aUserWithADevice()
       const removed = await aPlantRemovedBeforeItsMessageArrives(userId)
