@@ -58,6 +58,11 @@
       "path": "./lint/exact-query-key.grit",
       "resolutionKind": "config",
       "includes": ["packages/app/**"]
+    },
+    {
+      "path": "./lint/no-effect-cast-in-suites.grit",
+      "resolutionKind": "config",
+      "includes": ["packages/api/src/__tests__/integration/**"]
     }
   ],
   "formatter": {
