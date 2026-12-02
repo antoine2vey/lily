@@ -1,3 +1,4 @@
+import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import {
   CareReads,
   CareReadsLive,
@@ -5,6 +6,10 @@ import {
   DueScope,
   DueWindow,
 } from '@lily/api/contexts/care'
+import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
+import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
+import { CarePlanRepositoryLive } from '@lily/api/repositories/care-plan.repository'
+import { CareScheduleRepositoryLive } from '@lily/api/repositories/care-schedule.repository'
 import {
   DelegationRepository,
   DelegationRepositoryLive,
@@ -18,12 +23,16 @@ import {
   PlantRepository,
   PlantRepositoryLive,
 } from '@lily/api/repositories/plant.repository'
+import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
+import { plantChatContext } from '@lily/api/services/ai-chat/chat-context'
+import { findCareTasks } from '@lily/api/services/care-tasks/endpoints/find-care-tasks'
+import { KnowledgeView } from '@lily/api/services/plants/helpers/plant-access'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { CareDay, CareDays, Rating, ZoneName } from '@lily/shared'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { Array, Effect, Layer, Option, pipe } from 'effect'
+import { Array, DateTime, Effect, Layer, Option, pipe } from 'effect'
 import pg from 'pg'
 import {
   afterAll,
@@ -450,6 +459,123 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           )
         ).toEqual({ stored: 'HEALTHY' })
         expect(healthy).toBe(1)
+      })
+
+      describe('after the owner changes timezone', () => {
+        const ReadersLive = Layer.mergeAll(
+          CareReadsLive,
+          CanopyRepositoryLive,
+          CareLogRepositoryLive,
+          CarePlanRepositoryLive,
+          CareScheduleRepositoryLive,
+          DelegationRepositoryLive,
+          PlantRepositoryLive,
+          UserRepositoryLive
+        ).pipe(Layer.provideMerge(DrizzleLive), Layer.provideMerge(PgLive))
+
+        const moveOwnerTo = (zone: string) =>
+          db
+            .update(schema.users)
+            .set({ timezone: ZoneName.make(zone) })
+            .where(eq(schema.users.id, parisUserId))
+
+        const addPlantDue = (name: string, dueDay: string, writtenIn: string) =>
+          addPlant(
+            name,
+            { userId: parisUserId },
+            DateTime.formatIso(
+              CareDays.startOf(CareDay.make(dueDay), ZoneName.make(writtenIn))
+            ),
+            dueDay
+          )
+
+        it('sends a care task a due date that falls on the stored due day', async () => {
+          await addPlantDue('stored', '2026-11-12', 'Europe/Paris')
+          await moveOwnerTo('America/Los_Angeles')
+
+          const tasks = await Effect.runPromise(
+            findCareTasks(false).pipe(
+              Effect.provide(
+                Layer.merge(
+                  ReadersLive,
+                  createMockCurrentUser({ id: parisUserId })
+                )
+              )
+            )
+          )
+
+          expect(
+            Array.map(tasks.upcoming, (task) => [
+              task.plantName,
+              task.localDueDate,
+              CareDays.of(
+                DateTime.fromDateUnsafe(task.dueDate),
+                ZoneName.make('America/Los_Angeles')
+              ),
+            ])
+          ).toEqual([['stored', '2026-11-12', '2026-11-12']])
+        })
+
+        it('tells the assistant how far the stored due day is', async () => {
+          await addPlantDue('stored', '2026-11-12', 'Europe/Paris')
+          await moveOwnerTo('America/Los_Angeles')
+
+          const context = await Effect.runPromise(
+            Effect.gen(function* () {
+              const repo = yield* PlantRepository
+              const plant = yield* repo.findById(plantIds.stored ?? '')
+              if (!plant) return yield* Effect.die('plant not found')
+              return yield* plantChatContext(
+                {
+                  plant,
+                  view: KnowledgeView.Personal({ viewerId: parisUserId }),
+                },
+                { withImage: false }
+              )
+            }).pipe(Effect.provide(ReadersLive))
+          )
+
+          expect(context.systemPrompt).toContain('Next watering: Tomorrow')
+        })
+
+        it('lists delegated tasks in the order of their stored due days', async () => {
+          await moveOwnerTo('Pacific/Kiritimati')
+          await addPlantDue('due later', '2026-11-14', 'Pacific/Kiritimati')
+          await moveOwnerTo('Pacific/Pago_Pago')
+          await addPlantDue('due sooner', '2026-11-13', 'Pacific/Pago_Pago')
+          const [delegation] = await db
+            .insert(schema.careDelegations)
+            .values({
+              ownerId: parisUserId,
+              caretakerId: memberId,
+              status: 'active',
+              startDate: new Date('2026-11-01T00:00:00Z'),
+              endDate: new Date('2026-12-01T00:00:00Z'),
+            })
+            .returning()
+          if (!delegation) throw new Error('delegation insert failed')
+          await db.insert(schema.delegationPlants).values([
+            {
+              delegationId: delegation.id,
+              plantId: plantIds['due later'] ?? '',
+            },
+            {
+              delegationId: delegation.id,
+              plantId: plantIds['due sooner'] ?? '',
+            },
+          ])
+
+          const tasks = await Effect.runPromise(
+            Effect.flatMap(DelegationRepository, (repo) =>
+              repo.findActiveDelegationsForCaretaker(memberId)
+            ).pipe(Effect.provide(ReadersLive))
+          )
+
+          expect(Array.map(tasks, (task) => task.plantName)).toEqual([
+            'due sooner',
+            'due later',
+          ])
+        })
       })
 
       describe('in the timezone furthest ahead of UTC', () => {
