@@ -22,6 +22,8 @@ The last three read `.env.test.local` at the repo root. Set both `DATABASE_URL_T
 
 The knowledge search suite, `src/__tests__/integration/knowledge-search.integration.test.ts`, needs pgvector, so it runs only when `KNOWLEDGE_DATABASE_URL_TEST` is set instead. Point it at the compose `knowledge-db-test` service. The suite creates its own database there and migrates it with `packages/knowledge-db/scripts/migrate.ts`.
 
+A suite that needs a database of its own creates and drops it with `createDatabase` and `dropDatabase` from `src/__tests__/integration/throwaway-database.ts`, and gives the hook that drops it `DROP_HOOK_TIMEOUT_MS`. Both statements run from a session on the `postgres` database of the same server. A session on the test database that is busy with a slow drop fails the idle wait of `deadlocks` (`src/__tests__/integration/lock-waits.ts`) in the next file.
+
 ## Layout
 
 - `src/server.ts` builds `ServerLive`, which registers every handler group and launches every scheduler, worker and subscriber as a `Layer.effectDiscard`. A new scheduler runs only after you add it there. `src/__tests__/architecture/schedulers-launched.test.ts` fails on an exported `createScheduler`, `createDrainableScheduler` or `createSubscriber` that `src/server.ts` does not name. `src/index.ts` runs `ServerLive` with telemetry and logging, so tests can import `ServerLive` without starting the process.

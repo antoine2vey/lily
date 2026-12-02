@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import {
+  createDatabase,
+  DROP_HOOK_TIMEOUT_MS,
+  dropDatabase,
+} from '@lily/api/__tests__/integration/throwaway-database'
 import { runMigrations } from '@lily/db/migrator'
 import { CATALOG, type CatalogEntry } from '@lily/shared/plant-catalog'
 import { Array, Option, Order, String } from 'effect'
@@ -35,19 +40,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let pool: pg.Pool
     let rows: ReadonlyArray<CatalogRow>
 
-    const withAdmin = async (statement: string) => {
-      const admin = new pg.Client({ connectionString: adminUrl })
-      await admin.connect()
-      await admin.query(statement)
-      await admin.end()
-    }
-
     beforeAll(async () => {
-      await withAdmin(`CREATE DATABASE "${databaseName}"`)
-      const url = new URL(adminUrl)
-      url.pathname = `/${databaseName}`
-      pool = new pg.Pool({ connectionString: url.toString() })
-      await runMigrations({ databaseUrl: url.toString(), migrationsFolder })
+      const databaseUrl = await createDatabase(adminUrl, databaseName)
+      pool = new pg.Pool({ connectionString: databaseUrl })
+      await runMigrations({ databaseUrl, migrationsFolder })
       const result = await pool.query<CatalogRow>(
         `SELECT c.scientific_name AS "scientificName",
                 c.family,
@@ -77,8 +73,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     afterAll(async () => {
       await pool.end()
-      await withAdmin(`DROP DATABASE "${databaseName}" WITH (FORCE)`)
-    })
+      await dropDatabase(adminUrl, databaseName)
+    }, DROP_HOOK_TIMEOUT_MS)
 
     it('serves the same plants as CATALOG', () => {
       const database = scientificNames(rows)
