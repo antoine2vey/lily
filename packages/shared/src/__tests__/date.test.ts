@@ -4,7 +4,6 @@ import { CareDay } from '../domains/care/care-day'
 import {
   daysBetween,
   daysSince,
-  formatApiDateAsNextDate,
   formatApiRelativeTime,
   formatApiTime,
   formatDateHeader,
@@ -14,7 +13,8 @@ import {
   formatIsoDate,
   formatLongDate,
   formatMemberSince,
-  formatNextDate,
+  formatNextDueDay,
+  formatPlainDateShort,
   formatPlainDateWeekday,
   formatPlainDateWeekdayShort,
   formatRelativeTime,
@@ -182,14 +182,6 @@ describe('Date Utilities', () => {
       const monday = createFixedDateTime(2024, 6, 17)
       const friday = createFixedDateTime(2024, 6, 21)
       expect(formatDayOfWeek(monday)).not.toBe(formatDayOfWeek(friday))
-    })
-  })
-
-  describe('formatNextDate', () => {
-    it('should format as "Next: [Weekday]"', () => {
-      const monday = createFixedDateTime(2024, 6, 17)
-      const result = formatNextDate(monday)
-      expect(result.startsWith('Next: ')).toBe(true)
     })
   })
 
@@ -608,24 +600,6 @@ describe('Date Utilities', () => {
 
     afterEach(() => {
       vi.useRealTimers()
-    })
-
-    describe('formatApiDateAsNextDate', () => {
-      it('should format valid date', () => {
-        const date = new Date('2024-06-17T12:00:00Z') // Monday
-        const result = formatApiDateAsNextDate(date)
-        expect(result.startsWith('Next: ')).toBe(true)
-      })
-
-      it('should return default for null', () => {
-        const result = formatApiDateAsNextDate(null)
-        expect(result).toBe('Not set')
-      })
-
-      it('should return custom default for null', () => {
-        const result = formatApiDateAsNextDate(null, 'N/A')
-        expect(result).toBe('N/A')
-      })
     })
 
     describe('formatApiRelativeTime', () => {
@@ -1125,6 +1099,20 @@ describe('Date Utilities', () => {
     it('does not drift across the UTC boundary', () => {
       // A pure date key must render as the day it names regardless of host zone.
       expect(formatPlainDateWeekday('2025-02-05', 'en-US')).toBe('Wednesday')
+    })
+
+    it('formats a YYYY-MM-DD key as a short date', () => {
+      expect(formatPlainDateShort('2025-01-29', 'en-US')).toBe('Wed, Jan 29')
+      expect(formatPlainDateShort('2025-01-29', 'fr')).toBe('mer. 29 janv.')
+      expect(formatPlainDateShort('not-a-date', 'en-US')).toBe('not-a-date')
+    })
+
+    it('names the weekday of a due day, or the default without one', () => {
+      expect(formatNextDueDay(CareDay.make('2025-01-29'))).toBe(
+        'Next: Wednesday'
+      )
+      expect(formatNextDueDay(null)).toBe('Not set')
+      expect(formatNextDueDay(undefined, 'N/A')).toBe('N/A')
     })
 
     it('extracts the day-of-month', () => {

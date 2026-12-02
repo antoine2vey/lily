@@ -1,9 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons'
 import {
-  formatShortDate,
-  getNextCareAt,
+  formatPlainDateShort,
+  getDueDay,
   type PlantCareSchedule,
-  parseApiDate,
 } from '@lily/shared'
 import { Array as Arr, Option, pipe } from 'effect'
 import { useTranslation } from 'react-i18next'
@@ -48,9 +47,8 @@ export function DelegationPlantList({
       <Animated.View entering={FadeIn.duration(300)} className="gap-2">
         {Arr.map(plants, (plant) => {
           const nextWatering = pipe(
-            Option.fromNullishOr(getNextCareAt(plant.schedules, 'watering')),
-            Option.flatMap(parseApiDate),
-            Option.map(formatShortDate),
+            Option.fromNullishOr(getDueDay(plant.schedules, 'watering')),
+            Option.map(formatPlainDateShort),
             Option.getOrElse(() => t('plants.noSchedule'))
           )
 

@@ -94,6 +94,30 @@ export const formatPlainDateWeekday = (
   )
 
 /**
+ * Format a plain YYYY-MM-DD date key as a short date (e.g. "Mon, Jan 15").
+ *
+ * @param isoDate - Date key in YYYY-MM-DD form
+ * @param locale - Optional locale (e.g. 'fr', 'en-US')
+ * @returns Short localized date, or the raw key if unparseable
+ */
+export const formatPlainDateShort = (
+  isoDate: string,
+  locale?: Intl.LocalesArgument
+): string =>
+  pipe(
+    plainDateAtUtcNoon(isoDate),
+    Option.map((dt) =>
+      toNativeDate(dt).toLocaleDateString(locale, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      })
+    ),
+    Option.getOrElse(() => isoDate)
+  )
+
+/**
  * Extract the day-of-month (1-31) from a plain YYYY-MM-DD date key.
  *
  * @param isoDate - Date key in YYYY-MM-DD form
@@ -105,18 +129,6 @@ export const plainDateDayOfMonth = (isoDate: string): number =>
     Option.map((dt) => DateTime.toParts(dt).day),
     Option.getOrElse(() => 0)
   )
-
-/**
- * Format for "Next: Monday" style display.
- *
- * @param dateTime - DateTime to format
- * @param locale - Optional locale (e.g., 'fr', 'en-US')
- * @returns Formatted string like "Next: Monday"
- */
-export const formatNextDate = (
-  dateTime: DateTime.DateTime,
-  locale?: Intl.LocalesArgument
-): string => `Next: ${formatDayOfWeek(dateTime, locale)}`
 
 export type RelativeTimeResult =
   | { readonly _tag: 'now' }
@@ -392,19 +404,6 @@ export const formatApiTime = (
 ): string => formatApiDateWith(formatTime, defaultValue)(dateInput)
 
 /**
- * Parse an API date and format it as "Next: [Day]".
- * Convenience function combining parseApiDate and formatNextDate.
- *
- * @param dateInput - Date input (Date, string, number, or null/undefined)
- * @param defaultValue - Value to return if date is invalid (default: "Not set")
- * @returns Formatted string like "Next: Monday", or defaultValue if invalid
- */
-export const formatApiDateAsNextDate = (
-  dateInput: DateInput,
-  defaultValue = 'Not set'
-): string => formatApiDateWith(formatNextDate, defaultValue)(dateInput)
-
-/**
  * Get date group label for grouping items (e.g., "Today", "Yesterday", "Monday, Jan 15").
  *
  * @param dateTime - DateTime to get group label for
@@ -472,6 +471,24 @@ export const formatIsoDate = (
     Option.map(toIsoString),
     Option.flatMap((iso) => Array.head(EffectString.split(iso, 'T'))),
     Option.getOrElse(() => defaultValue)
+  )
+
+/**
+ * The weekday of `dueDay`, as "Next: Monday". A due day is a calendar date in
+ * the plant's care context, so it reads the same in every device timezone.
+ *
+ * @param defaultValue - Returned when there is no due day (default: "Not set")
+ */
+export const formatNextDueDay = (
+  dueDay: CareDay | null | undefined,
+  defaultValue = 'Not set'
+): string =>
+  pipe(
+    Option.fromNullishOr(dueDay),
+    Option.match({
+      onNone: () => defaultValue,
+      onSome: (day) => `Next: ${formatPlainDateWeekday(day)}`,
+    })
   )
 
 /**

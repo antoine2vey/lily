@@ -1,4 +1,5 @@
 import { Array, Match, Option, pipe } from 'effect'
+import type { CareDay } from '../care/care-day'
 import type { CareType } from '../care/types'
 import type { PlantCareSchedule } from './schema'
 
@@ -39,10 +40,11 @@ const getScheduleField = <K extends keyof PlantCareSchedule>(
     Option.getOrNull
   )
 
-export const getNextCareAt = (
+/** The due day of a care on the plant's own care day, null when unscheduled. */
+export const getDueDay = (
   schedules: readonly PlantCareSchedule[],
   careType: CareType
-): Date | null => getScheduleField(schedules, careType, 'nextCareAt')
+): CareDay | null => getScheduleField(schedules, careType, 'dueDay')
 
 export const getLastCareAt = (
   schedules: readonly PlantCareSchedule[],

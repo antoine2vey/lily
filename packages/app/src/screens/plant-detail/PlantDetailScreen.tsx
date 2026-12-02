@@ -1,11 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons'
 import {
   type CareType,
-  formatApiDateAsNextDate,
+  formatNextDueDay,
   getDaysUntilCare,
+  getDueDay,
   getFrequencyDays,
   getLastCareAt,
-  getNextCareAt,
 } from '@lily/shared'
 import { Array, Match, Option, pipe } from 'effect'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -595,10 +595,10 @@ export function PlantDetailScreen() {
   const scheduleData = useMemo(() => {
     if (!plant) return null
     const schedules = plant.schedules
-    const nextWaterAt = getNextCareAt(schedules, 'watering')
-    const nextFertAt = getNextCareAt(schedules, 'fertilization')
-    const nextMistAt = getNextCareAt(schedules, 'misting')
-    const nextRepotAt = getNextCareAt(schedules, 'repotting')
+    const waterDueDay = getDueDay(schedules, 'watering')
+    const fertDueDay = getDueDay(schedules, 'fertilization')
+    const mistDueDay = getDueDay(schedules, 'misting')
+    const repotDueDay = getDueDay(schedules, 'repotting')
     const lastWaterAt = getLastCareAt(schedules, 'watering')
     const lastFertAt = getLastCareAt(schedules, 'fertilization')
     const lastMistAt = getLastCareAt(schedules, 'misting')
@@ -609,10 +609,10 @@ export function PlantDetailScreen() {
     const hasRepotSchedule = getFrequencyDays(schedules, 'repotting') !== null
 
     return {
-      nextWaterAt,
-      nextFertAt,
-      nextMistAt,
-      nextRepotAt,
+      waterDueDay,
+      fertDueDay,
+      mistDueDay,
+      repotDueDay,
       lastWaterAt,
       lastFertAt,
       lastMistAt,
@@ -779,21 +779,13 @@ export function PlantDetailScreen() {
                 onNone: () => (
                   <CareSchedule
                     wateringDays={scheduleData.daysUntilWater}
-                    wateringDate={formatApiDateAsNextDate(
-                      scheduleData.nextWaterAt
-                    )}
+                    wateringDate={formatNextDueDay(scheduleData.waterDueDay)}
                     fertilizingDays={scheduleData.daysUntilFertilize}
-                    fertilizingDate={formatApiDateAsNextDate(
-                      scheduleData.nextFertAt
-                    )}
+                    fertilizingDate={formatNextDueDay(scheduleData.fertDueDay)}
                     mistingDays={scheduleData.daysUntilMist}
-                    mistingDate={formatApiDateAsNextDate(
-                      scheduleData.nextMistAt
-                    )}
+                    mistingDate={formatNextDueDay(scheduleData.mistDueDay)}
                     repottingDays={scheduleData.daysUntilRepot}
-                    repottingDate={formatApiDateAsNextDate(
-                      scheduleData.nextRepotAt
-                    )}
+                    repottingDate={formatNextDueDay(scheduleData.repotDueDay)}
                     onEdit={handleEditSchedule}
                     onWaterNow={handleWaterNow}
                     onFertilizeNow={handleFertilizeNow}

@@ -1,9 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons'
 import {
-  formatShortDate,
-  getNextCareAt,
+  formatPlainDateShort,
+  getDueDay,
   type PlantCareSchedule,
-  parseApiDate,
 } from '@lily/shared'
 import { Array as Arr, Option, pipe } from 'effect'
 import { router } from 'expo-router'
@@ -57,9 +56,8 @@ export function DelegatedTasksSection() {
       <View className="mt-3 gap-2">
         {Arr.map(visibleTasks, (task) => {
           const nextWatering = pipe(
-            Option.fromNullishOr(getNextCareAt(task.schedules, 'watering')),
-            Option.flatMap(parseApiDate),
-            Option.map(formatShortDate),
+            Option.fromNullishOr(getDueDay(task.schedules, 'watering')),
+            Option.map(formatPlainDateShort),
             Option.getOrElse(() => 'No schedule')
           )
 
