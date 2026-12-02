@@ -6,7 +6,10 @@ import {
   type PlantAction,
   type PlantPermit,
 } from '@lily/api/kernel/permit'
-import type { Conversation } from '@lily/api/repositories/chat.repository'
+import type {
+  Conversation,
+  OwnedConversation,
+} from '@lily/api/repositories/chat.repository'
 
 export const mintPermit = <A extends PlantAction>(
   plantId: string,
@@ -32,7 +35,8 @@ export const ownedConversationId = (id: string): OwnedConversationId =>
 
 export const ownedConversation = <C extends Conversation>(
   conversation: C
-): C & { readonly id: OwnedConversationId } => ({
-  ...conversation,
-  id: ownedConversationId(conversation.id),
-})
+): C & OwnedConversation =>
+  ({
+    ...conversation,
+    id: ownedConversationId(conversation.id),
+  }) as C & OwnedConversation
