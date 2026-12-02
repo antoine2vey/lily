@@ -10,7 +10,15 @@ import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Array, Option, Order, Record } from 'effect'
 import pg from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest'
 
 const { Pool } = pg
 
@@ -344,6 +352,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
   () => {
     let pool: pg.Pool
     let db: ReturnType<typeof drizzle<typeof schema>>
+    let pothosCatalogId: string
 
     const runSql = async (text: string) => {
       const client = await pool.connect()
@@ -432,6 +441,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         apiRefreshToken: 'refresh',
       })
 
+      // 0090 reads the toxic names from the catalog, which the stored-refs and
+      // orphan-sweep suites truncate in the shared test database.
+      const [pothos] = await db
+        .insert(schema.plantCatalog)
+        .values({
+          scientificName: 'Epipremnum aureum',
+          wateringFrequencyDays: 7,
+          humidityRating: Rating.make(60),
+          lightingRating: Rating.make(50),
+          petToxicityRating: Rating.make(60),
+          wateringRating: Rating.make(50),
+        })
+        .returning({ id: schema.plantCatalog.id })
+      if (!pothos) throw new Error('Failed to create the Pothos catalog entry')
+      pothosCatalogId = pothos.id
+      await db.insert(schema.plantCatalogTranslations).values({
+        catalogId: pothos.id,
+        language: 'en',
+        name: 'Pothos',
+      })
+
       for (const c of cases) {
         const [row] = await db
           .insert(schema.plants)
@@ -470,6 +500,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           })
         }
       }
+    })
+
+    afterEach(async () => {
+      await db
+        .delete(schema.plantCatalog)
+        .where(eq(schema.plantCatalog.id, pothosCatalogId))
     })
 
     afterAll(async () => {
