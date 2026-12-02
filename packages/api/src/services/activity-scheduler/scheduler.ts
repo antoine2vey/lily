@@ -51,7 +51,7 @@ export const reconcileActiveActivities = Effect.gen(function* () {
   }
 })
 
-const expireStaleStartTokens = Effect.gen(function* () {
+export const expireStaleStartTokens = Effect.gen(function* () {
   const repo = yield* ActivityPushTokenRepository
   const now = DateTime.nowUnsafe()
   const count = yield* repo.expireUnconfirmedStartTokens({

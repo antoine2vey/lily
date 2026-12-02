@@ -429,6 +429,16 @@ module la_start {
   run digestThenLateReminder =
     init.then(deliver("digest")).then(advanceTime(601)).then(deliver("reminder"))
 
+  // #454: the reminder lands past the soft TTL of a card the device confirmed,
+  // while iOS can still show that card.
+  run lateReminderOnConfirmedCard =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(advanceTime(601))
+      .then(sweep)
+      .then(deliver("reminder"))
+
   // #367 gap 2: the soft TTL expires a confirmed card's row while iOS still
   // shows the card. The app re-posts that card's token between the digest's
   // claim and its send, and the sweep expires the row again.
@@ -518,6 +528,8 @@ module la_hard_cap_12h {
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
   run digestThenLateReminderTest =
     digestThenLateReminder.expect(cards.size() == 1)
+  run lateReminderOnConfirmedCardTest =
+    lateReminderOnConfirmedCard.expect(cards.size() == 1)
 }
 
 module la_cooldown10h {

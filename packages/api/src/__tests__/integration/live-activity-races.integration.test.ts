@@ -18,7 +18,11 @@ import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
 import { endActivity } from '@lily/api/services/activity-push-tokens/endpoints/end-activity'
 import { registerActivityToken } from '@lily/api/services/activity-push-tokens/endpoints/register-activity-token'
-import { expireStaleActivities } from '@lily/api/services/activity-scheduler/scheduler'
+import { registerStartToken } from '@lily/api/services/activity-push-tokens/endpoints/register-start-token'
+import {
+  expireStaleActivities,
+  expireStaleStartTokens,
+} from '@lily/api/services/activity-scheduler/scheduler'
 import type { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { syncCards } from '@lily/api/services/live-activity/cards'
 import type { QueueMessage } from '@lily/api/services/message-queue/types'
@@ -378,7 +382,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await asDevice(endActivity(activityId))
     }
 
-    // The seven tests below replay the runs of the same names in
+    // The eight tests below replay the runs of the same names in
     // packages/api/models/la-start.qnt.
     it('digestThenReminder: holds the reminder 2h18m after a digest the device never confirmed', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
@@ -457,6 +461,19 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         count(nextStart, 'LiveActivityStart', 'start-0'),
         'push-to-start sends 13h01m after it'
       ).toBe(1)
+    })
+
+    it('lateReminderOnConfirmedCard: updates a confirmed card 10h1m after it started instead of starting one beside it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      await seedTokens([])
+      await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
+      vi.setSystemTime(Date.now() + 601 * MINUTE)
+      await sweep()
+      const reminder = await deliverBatch()
+      expect(
+        Arr.filter(reminder, (m) => m.to === 'update-0' || m.to === 'start-0'),
+        'pushes to the device whose card can still be on screen'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
     })
 
     it('confirmMidBatch: holds a second batch when an old card posts again between the first batch’s claim and its send', async () => {
@@ -594,6 +611,55 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         .where(eq(schema.activityPushTokens.token, 'update-0-rotated'))
       expect(rows).toEqual([{ status: 'expired' }])
     })
+
+    it.each([
+      {
+        name: 'never confirmed for 14 days',
+        startedDaysAgo: 15,
+        confirmedDaysAgo: Option.none<number>(),
+      },
+      {
+        name: 'last confirmed 31 days ago',
+        startedDaysAgo: 60,
+        confirmedDaysAgo: Option.some(31),
+      },
+    ])(
+      'keeps a start token the app registers again after the sweep expired it: $name',
+      async ({ startedDaysAgo, confirmedDaysAgo }) => {
+        const daysAgo = (days: number) =>
+          new Date(Date.now() - days * 86_400_000)
+        await db.insert(schema.activityPushTokens).values({
+          userId,
+          deviceTokenId: devices[0],
+          kind: 'start',
+          token: 'start-0',
+          status: 'expired',
+          startedAt: daysAgo(startedDaysAgo),
+          lastConfirmedAt: Option.getOrNull(
+            Option.map(confirmedDaysAgo, daysAgo)
+          ),
+        })
+
+        await asDevice(
+          registerStartToken({
+            deviceTokenId: devices[0],
+            startToken: 'start-0',
+          })
+        )
+        await Effect.runPromise(
+          expireStaleStartTokens.pipe(
+            Effect.provide(RepositoriesLive),
+            Effect.provideService(References.MinimumLogLevel, 'None')
+          )
+        )
+
+        const rows = await db
+          .select({ status: schema.activityPushTokens.status })
+          .from(schema.activityPushTokens)
+          .where(eq(schema.activityPushTokens.token, 'start-0'))
+        expect(rows).toEqual([{ status: 'active' }])
+      }
+    )
 
     it('leaves an expired card expired when its end arrives after the sweep', async () => {
       await db.insert(schema.activityPushTokens).values({

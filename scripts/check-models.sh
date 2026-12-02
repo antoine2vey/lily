@@ -25,8 +25,7 @@ packages/api/models/la-start.qnt la_current noDuplicateCard,oneCardOnScreen hold
 packages/api/models/la-start.qnt la_no_guard noDuplicateCard breaks # 258941ed
 packages/api/models/la-start.qnt la_cooldown15 noDuplicateCard breaks # c474de2e
 packages/api/models/la-start.qnt la_check_then_send noDuplicateCard breaks # before 82
-packages/api/models/la-start.qnt la_hard_cap_12h noDuplicateCard holds
-packages/api/models/la-start.qnt la_hard_cap_12h oneCardOnScreen breaks # soft TTL under the 12h cap
+packages/api/models/la-start.qnt la_hard_cap_12h noDuplicateCard,oneCardOnScreen holds
 packages/api/models/la-start.qnt la_cooldown10h noDuplicateCard breaks # before 367, gap 1
 packages/api/models/la-start.qnt la_confirm_mid_batch noDuplicateCard holds
 packages/api/models/la-start.qnt la_confirm_any_post noDuplicateCard breaks # before 367, gap 2
