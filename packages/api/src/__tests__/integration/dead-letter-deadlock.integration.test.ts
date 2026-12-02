@@ -406,24 +406,5 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
       expect(await leftOf(userId)).toEqual({ accounts: 0, deadLetters: 0 })
     })
-
-    it('retries a failed message whose user id is not an account id', async () => {
-      const userId = await aUserWithADevice()
-      const id = await aQueuedPush(userId, {})
-
-      const worker = await consume(`misnamed-${id}`, 'not-an-account', id)
-
-      const [row] = await db
-        .select({
-          status: schema.notifications.status,
-          retryCount: schema.notifications.retryCount,
-        })
-        .from(schema.notifications)
-        .where(eq(schema.notifications.id, id))
-      expect({ worker, row }).toEqual({
-        worker: 'Success',
-        row: { status: 'pending', retryCount: 1 },
-      })
-    })
   }
 )

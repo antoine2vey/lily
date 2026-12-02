@@ -29,13 +29,22 @@ export const RetryCount = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
 )
 
-// Queue message payload for notifications
+// A uuid column as Postgres prints it. `Schema.isUUID` would refuse the ids
+// Postgres stores whose version or variant digit no RFC defines.
+const RowId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i, {
+    message: 'Expected a uuid as Postgres prints it',
+  })
+)
+
+// The dead letter of a message names its account and its first plant in uuid
+// columns, so a payload that names either by another text is refused at decode.
 export const QueueMessagePayload = Schema.Struct({
-  userId: Schema.String,
+  userId: RowId,
   notificationIds: Schema.Array(NotificationId).check(
     Schema.isMaxLength(MAX_NOTIFICATION_IDS)
   ),
-  plantIds: Schema.Array(Schema.String),
+  plantIds: Schema.Array(RowId),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 })
 export type QueueMessagePayload = typeof QueueMessagePayload.Type

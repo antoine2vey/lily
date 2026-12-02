@@ -32,7 +32,7 @@ const message = (id: string, topic: string, metadata?: unknown) =>
     id,
     topic,
     payload: {
-      userId: 'user-1',
+      userId: '7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
       title: 'Water time',
       body: 'Your plants are thirsty',
       notificationIds: ['5b0f3c1e-8a4d-4e2b-9c7a-1d2e3f4a5b6c'],
