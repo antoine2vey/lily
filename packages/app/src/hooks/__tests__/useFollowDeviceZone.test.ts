@@ -10,6 +10,7 @@ import {
   createCacheTestQueryClient,
   renderQueryHook,
 } from '@/__tests__/utils/query-helpers'
+import * as client from '@/utils/client'
 import { USER_SETTINGS_QUERY_KEY } from '@/utils/query-keys'
 import { useFollowDeviceZone } from '../useFollowDeviceZone'
 
@@ -67,6 +68,55 @@ const listenToAppState = () => {
       await act(async () => {
         for (const state of states) {
           for (const listener of [...listeners]) listener(state)
+        }
+      })
+    },
+  }
+}
+
+const heldReplies = () => {
+  const runApiEffect = client.runApiEffect
+  const waiting: Array<() => void> = []
+  let held = true
+  const heldUntilRelease: typeof runApiEffect = async (
+    section,
+    method,
+    params,
+    retryCount
+  ) => {
+    const reply = await runApiEffect(section, method, params, retryCount)
+    if (held) await new Promise<void>((resolve) => waiting.push(resolve))
+    return reply
+  }
+  jest.spyOn(client, 'runApiEffect').mockImplementation(heldUntilRelease)
+  return {
+    release: async () => {
+      held = false
+      await act(async () => {
+        for (const resolve of waiting.splice(0)) resolve()
+      })
+    },
+  }
+}
+
+// A fake clock for timers of a second or more. Shorter ones, which the api
+// client and Effect's scheduler use, keep running on the real clock.
+const holdLongTimers = () => {
+  const realSetTimeout = global.setTimeout
+  const held: Array<{ readonly delay: number; readonly run: () => void }> = []
+  jest.spyOn(global, 'setTimeout').mockImplementation(((
+    run: () => void,
+    delay = 0
+  ) => {
+    if (delay < 1000) return realSetTimeout(run, delay)
+    held.push({ delay, run })
+    return -1
+  }) as typeof setTimeout)
+  return {
+    elapse: async (millis: number) => {
+      await act(async () => {
+        for (const timer of held.filter(({ delay }) => delay <= millis)) {
+          timer.run()
         }
       })
     },
@@ -251,9 +301,12 @@ describe('useFollowDeviceZone', () => {
     const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi()
     const app = listenToAppState()
-
+    const replies = heldReplies()
     renderQueryHook(() => useFollowDeviceZone(ANN))
-    await app.becomes('active')
+    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+
+    await app.becomes('inactive', 'active')
+    await replies.release()
 
     await waitFor(
       () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
@@ -261,5 +314,71 @@ describe('useFollowDeviceZone', () => {
     )
     await settle()
     expect(zonesSent(api.sent)).toEqual(['America/New_York'])
+  })
+
+  it('sends a zone that changed during a request without waiting for another foreground', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+    const replies = heldReplies()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await replies.release()
+
+    await waitFor(
+      () => expect(stored.get(keyOf(ANN))).toBe('Asia/Tokyo'),
+      afterApiRequest
+    )
+    expect(zonesSent(api.sent)).toEqual(['America/New_York', 'Asia/Tokyo'])
+  })
+
+  it('checks again on a later foreground while an earlier request never answers', async () => {
+    onDevice('America/New_York')
+    storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+    heldReplies()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+
+    onDevice('Asia/Tokyo')
+    await app.becomes('background', 'active')
+
+    await waitFor(
+      () =>
+        expect(zonesSent(api.sent)).toEqual(['America/New_York', 'Asia/Tokyo']),
+      afterApiRequest
+    )
+  })
+
+  it('sends the same zone again once a request has gone unanswered for 15 seconds', async () => {
+    const clock = holdLongTimers()
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+    const replies = heldReplies()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+
+    await clock.elapse(15_000)
+    await replies.release()
+    await settle()
+    expect(stored.get(keyOf(ANN))).toBe('Europe/Paris')
+
+    await app.becomes('background', 'active')
+
+    await waitFor(
+      () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
+      afterApiRequest
+    )
+    expect(zonesSent(api.sent)).toEqual([
+      'America/New_York',
+      'America/New_York',
+    ])
   })
 })
