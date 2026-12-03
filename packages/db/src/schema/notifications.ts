@@ -76,6 +76,7 @@ export const notifications = pgTable(
       table.status,
       table.scheduledAt
     ),
+    index('notifications_type_created_at_idx').on(table.type, table.createdAt),
     index('notifications_pending_plant_type_idx')
       .on(table.plantId, table.type)
       .where(sql`${table.status} = 'pending'`),
