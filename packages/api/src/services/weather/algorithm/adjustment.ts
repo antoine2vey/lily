@@ -459,8 +459,8 @@ export function calculateScheduleDelta(
     Match.orElse(() => undefined)
   )
 
-  // --- Fertilization delta ---
-  // Only push by +1 day if fertilization is due/overdue AND conditions are extreme
+  // Extreme conditions hold a fertilization due today until tomorrow. An
+  // overdue one stays overdue.
   const fertCheck = pipe(
     Array.head(forecast),
     Option.map((day) => checkFertilizationSkip(day)),
@@ -472,11 +472,7 @@ export function calculateScheduleDelta(
   let fertilizationDaysDelta = 0
   let fertilizationReason: string | undefined
 
-  if (
-    plant.fertilizationDueDay !== null &&
-    !CareDays.isBefore(today, plant.fertilizationDueDay) &&
-    fertCheck.skip
-  ) {
+  if (plant.fertilizationDueDay === today && fertCheck.skip) {
     fertilizationDaysDelta = 1
     fertilizationReason = fertCheck.reason
   }
