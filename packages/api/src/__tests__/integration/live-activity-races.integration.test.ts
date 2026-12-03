@@ -1266,5 +1266,49 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           )
       ).toEqual([{ token: 'start-0-rotated', status: 'active' }])
     })
+
+    const registerStart0 = (startToken: string) =>
+      asDevice(registerStartToken({ deviceTokenId: devices[0], startToken }))
+
+    const rejectStart0 = async (meanwhile: () => Promise<unknown>) => {
+      const [message] = await enqueueCarePushes(1)
+      if (!message) throw new Error('no care push enqueued')
+      return rejectDuringPush(
+        'start-0',
+        (service) => runWorker([message], service),
+        meanwhile
+      )
+    }
+
+    // The two tests below replay the runs of the same names in
+    // packages/api/models/la-start.qnt.
+    it('rejectedStart: starts a card 15 min after APNs rejected a start, once the app registered a start token', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      await seedTokens([])
+      const rejected = await rejectStart0(() => Promise.resolve())
+      await registerStart0('start-0-next')
+      vi.setSystemTime(Date.now() + 15 * MINUTE)
+      const next = await deliverBatch()
+
+      expect(
+        count(next, 'LiveActivityStart', 'start-0-next'),
+        'push-to-start sends to the device whose start APNs rejected'
+      ).toBe(1)
+      expect(
+        count([...rejected, ...next], 'LiveActivityStart', 'start-1'),
+        'push-to-start sends to the device whose start APNs accepted'
+      ).toBe(1)
+    })
+
+    it('rejectedRotatedStart: starts a card 15 min after APNs rejected a start to the token before the one the app registered', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      await seedTokens([])
+      await rejectStart0(() => registerStart0('start-0-rotated'))
+      vi.setSystemTime(Date.now() + 15 * MINUTE)
+
+      expect(
+        count(await deliverBatch(), 'LiveActivityStart', 'start-0-rotated')
+      ).toBe(1)
+    })
   }
 )
