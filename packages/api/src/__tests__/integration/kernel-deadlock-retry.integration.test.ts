@@ -1,6 +1,6 @@
 import { Transaction, transactQuietly } from '@lily/api/kernel/transact'
 import { PgLive } from '@lily/db'
-import { failureOf } from '@lily/shared/testing'
+import { defectOf, failureOf } from '@lily/shared/testing'
 import { Effect, type Exit, ManagedRuntime, References } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { SqlError } from 'effect/sql/SqlError'
@@ -131,6 +131,67 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           'nested committed',
         ],
         rows: 1,
+      })
+    })
+
+    it('runs the outermost body again when a transaction nested in it dies of the deadlock, as a context command does', async () => {
+      const exit = await ending(
+        transactQuietly(
+          Effect.andThen(
+            noted('outer ran'),
+            transactQuietly(aBodyDeadlocking('nested', 1)).pipe(
+              Effect.catchTag('SqlError', Effect.die)
+            )
+          )
+        )
+      )
+
+      expect({
+        ending: exit._tag,
+        log,
+        rows: await rowsSeenByAnotherSession(),
+      }).toEqual({
+        ending: 'Success',
+        log: [
+          'outer ran',
+          'nested ran',
+          'outer ran',
+          'nested ran',
+          'nested committed',
+        ],
+        rows: 1,
+      })
+    })
+
+    it('dies of the deadlock once a body that dies of it has run three times', async () => {
+      const exit = await ending(
+        transactQuietly(
+          aBodyDeadlocking('body', 3).pipe(
+            Effect.catchTag('SqlError', Effect.die)
+          )
+        )
+      )
+      const defect = defectOf(exit)
+
+      expect({
+        reason: defect instanceof SqlError ? defect.reason._tag : defect,
+        log,
+      }).toEqual({
+        reason: 'DeadlockError',
+        log: ['body ran', 'body ran', 'body ran'],
+      })
+    })
+
+    it('does not run again a body that dies of something else', async () => {
+      const exit = await ending(
+        transactQuietly(
+          Effect.andThen(aBodyDeadlocking('body', 0), Effect.die('a defect'))
+        )
+      )
+
+      expect({ defect: defectOf(exit), log }).toEqual({
+        defect: 'a defect',
+        log: ['body ran'],
       })
     })
 

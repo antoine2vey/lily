@@ -1697,46 +1697,70 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     const { deleteByIds: _sameOrderAsTheRemoval, ...CROSSING_MOVES } =
       HELD_MOVES
 
-    it.each(Object.entries(CROSSING_MOVES))(
-      'removes a plant while %s moves its two reminders, of which the removal has deleted one, and both end well after the deadlock',
-      async (_name, { heldBy, move }) => {
-        const owner = await aUserWithADevice()
-        const plantId = await aPlantOf(owner)
-        // The removal deletes the reminders in the order they were written.
-        // The move takes them by id.
-        const deletedFirst = await aQueuedPush(owner, {
-          id: anIdStarting('f'),
-          type: 'watering_reminder',
-          plantId,
-          scheduledAt: new Date(Date.now() - 3 * MINUTE),
-          ...heldBy,
-        })
-        const movedFirst = await aQueuedPush(owner, {
-          id: anIdStarting('0'),
-          type: 'misting_reminder',
-          plantId,
-          scheduledAt: new Date(Date.now() - 9 * MINUTE),
-          ...heldBy,
-        })
-
-        const outcome = await raced(
-          `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
-          remove(owner, plantId),
-          () =>
-            endingOf(
-              transactQuietly(
-                Effect.flatMap(NotificationDelivery, (delivery) =>
-                  move(delivery, [movedFirst, deletedFirst])
-                )
-              )
-            )
+    // Postgres ends the side whose deadlock check comes first: the one that
+    // waited first, unless it checks later.
+    const ENDED = {
+      'the move': Effect.void,
+      'the removal': Effect.asVoid(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`SET LOCAL deadlock_timeout = '6s'`
         )
+      ),
+    }
 
-        expect({
-          ...outcome,
-          plants: await plantsLeft(plantId),
-          reminders: await notificationsOf(owner),
-        }).toEqual({ ...DEADLOCKED_AND_RETRIED, plants: 0, reminders: 0 })
+    describe.each(Object.entries(ENDED))(
+      'when Postgres ends %s',
+      (_ended, theMoveChecksWhen) => {
+        it.each(Object.entries(CROSSING_MOVES))(
+          'removes a plant while %s moves its two reminders, of which the removal has deleted one, and both end well after the deadlock',
+          async (_name, { heldBy, move }) => {
+            const owner = await aUserWithADevice()
+            const plantId = await aPlantOf(owner)
+            // The removal deletes the reminders in the order they were
+            // written. The move takes them by id.
+            const deletedFirst = await aQueuedPush(owner, {
+              id: anIdStarting('f'),
+              type: 'watering_reminder',
+              plantId,
+              scheduledAt: new Date(Date.now() - 3 * MINUTE),
+              ...heldBy,
+            })
+            const movedFirst = await aQueuedPush(owner, {
+              id: anIdStarting('0'),
+              type: 'misting_reminder',
+              plantId,
+              scheduledAt: new Date(Date.now() - 9 * MINUTE),
+              ...heldBy,
+            })
+
+            const outcome = await raced(
+              `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
+              remove(owner, plantId),
+              () =>
+                endingOf(
+                  transactQuietly(
+                    Effect.andThen(
+                      theMoveChecksWhen,
+                      Effect.flatMap(NotificationDelivery, (delivery) =>
+                        move(delivery, [movedFirst, deletedFirst])
+                      )
+                    )
+                  )
+                )
+            )
+
+            expect({
+              ...outcome,
+              plants: await plantsLeft(plantId),
+              reminders: await notificationsOf(owner),
+            }).toEqual({
+              ...DEADLOCKED_AND_RETRIED,
+              plants: 0,
+              reminders: 0,
+            })
+          }
+        )
       }
     )
   }
