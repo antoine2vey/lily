@@ -26,7 +26,7 @@ import * as schema from '@lily/db/schema'
 import { CareDays, Rating, ZoneName } from '@lily/shared'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { Array, DateTime, Effect, Layer } from 'effect'
+import { Array, Clock, DateTime, Effect, Layer } from 'effect'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -73,8 +73,26 @@ const threeDaysAgoAtUtcHour = (hour: number) =>
     DateTime.setPartsUtc({ hour, minute: 0, second: 0, millisecond: 0 })
   )
 
+const whenItIs =
+  (instant: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const millis = Date.parse(instant)
+    const nanos = BigInt(millis) * 1_000_000n
+    return Clock.clockWith((live) =>
+      Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: () => millis,
+        currentTimeMillis: Effect.succeed(millis),
+        currentTimeNanosUnsafe: () => nanos,
+        currentTimeNanos: Effect.succeed(nanos),
+        monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: live.monotonicTimeNanos,
+        sleep: (duration) => live.sleep(duration),
+      })
+    )
+  }
+
 describe.skipIf(!process.env.DATABASE_URL_TEST)(
-  'The weather readjustment after a timezone change - Integration',
+  'The weather readjustment of stored due days - Integration',
   () => {
     let pool: pg.Pool
     let db: ReturnType<typeof drizzle<typeof schema>>
@@ -131,7 +149,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         .set({ timezone: zone })
         .where(eq(schema.users.id, userId))
 
-    const readjustUnderNeutralWeather = (userId: string, zone: ZoneName) =>
+    const readjustUnderNeutralWeather = (
+      userId: string,
+      zone: ZoneName,
+      at?: string
+    ) =>
       Effect.runPromise(
         readjustCareSchedules(
           weatherScopes(
@@ -146,7 +168,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             []
           ),
           new Map([[weatherLocationKey(LATITUDE, LONGITUDE), neutralWeek]])
-        ).pipe(Effect.andThen(drainOutbox), Effect.provide(ReadjustLive))
+        ).pipe(
+          Effect.andThen(drainOutbox),
+          at === undefined ? (effect) => effect : whenItIs(at),
+          Effect.provide(ReadjustLive)
+        )
       )
 
     const storedDueDayOf = async (plantId: string) => {
@@ -206,5 +232,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(await storedDueDayOf(plantId)).toBe(dueDay)
       }
     )
+
+    it('leaves a plant due 2026-08-17 overdue on the mornings of 08-18 and 08-20 under neutral weather', async () => {
+      const { userId, plantId } = await wateredPlantOf(
+        PARIS,
+        DateTime.makeUnsafe('2026-08-10T07:00:00Z')
+      )
+
+      await readjustUnderNeutralWeather(userId, PARIS, '2026-08-18T04:00:00Z')
+      const afterAugust18 = await storedDueDayOf(plantId)
+      await readjustUnderNeutralWeather(userId, PARIS, '2026-08-20T04:00:00Z')
+
+      expect({
+        afterAugust18,
+        afterAugust20: await storedDueDayOf(plantId),
+      }).toEqual({ afterAugust18: '2026-08-17', afterAugust20: '2026-08-17' })
+    })
   }
 )
