@@ -2,6 +2,7 @@ import { careDayOf } from '@lily/api/__tests__/integration/care-rows'
 import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { withSpanEvents } from '@lily/api/__tests__/mocks/span-events'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import {
   ActivityPushTokenRepository,
@@ -32,11 +33,12 @@ import { PushService } from '@lily/api/services/push/service'
 import {
   type LiveActivityPushMessage,
   PushSendError,
+  PushTokenInvalidatedError,
 } from '@lily/api/services/push/types'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { Rating, ZoneName } from '@lily/shared'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import {
   Array as Arr,
@@ -930,6 +932,136 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(count(sent, 'LiveActivityUpdate', 'update-1')).toBe(1)
       expect(count(sent, 'LiveActivityStart', 'start-0')).toBe(0)
       expect(count(sent, 'LiveActivityStart', 'start-1')).toBe(0)
+    })
+
+    const rejectingUpdateToken = (
+      sent: LiveActivityPushMessage[],
+      rejected: string
+    ) =>
+      Layer.succeed(PushService, {
+        sendBatch: (messages) =>
+          Effect.succeed(
+            Arr.map(messages, () => ({
+              id: `ticket-${crypto.randomUUID()}`,
+              status: 'ok' as const,
+            }))
+          ),
+        sendLiveActivity: (message) => {
+          sent.push(message)
+          return message.to === rejected
+            ? Effect.fail(
+                new PushTokenInvalidatedError({
+                  message: 'gone',
+                  reason: 'ExpiredToken',
+                })
+              )
+            : Effect.succeed({
+                id: `apns-${crypto.randomUUID()}`,
+                status: 'ok' as const,
+              })
+        },
+      })
+
+    const postCard = (activityId: string) =>
+      Effect.runPromise(
+        withSpanEvents(
+          registerActivityToken({
+            deviceTokenId: devices[0],
+            activityId,
+            updateToken: 'update-0',
+          })
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              RepositoriesLive,
+              createMockCurrentUser({ id: userId })
+            )
+          )
+        )
+      )
+
+    // The card of device 0 is still on screen when a care batch finds APNs
+    // calling its update token dead, and the app posts it again after.
+    const rejectThenPost = async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      await seedTokens([0])
+      const [card] = await db
+        .select()
+        .from(schema.activityPushTokens)
+        .where(
+          and(
+            eq(schema.activityPushTokens.userId, userId),
+            eq(schema.activityPushTokens.kind, 'update')
+          )
+        )
+      if (!card?.activityId) throw new Error('seeded card has no activity')
+      const rejectedAt = new Date(Date.now() + MINUTE)
+      vi.setSystemTime(rejectedAt)
+      const sent: LiveActivityPushMessage[] = []
+      const [message] = await enqueueCarePushes(1)
+      if (!message) throw new Error('no care push enqueued')
+      const batch = await Effect.runPromise(
+        withSpanEvents(processMessage(message, `claim-${message.id}`)).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              RepositoriesLive,
+              MockAlerterLive,
+              rejectingUpdateToken(sent, 'update-0')
+            )
+          )
+        )
+      )
+      vi.setSystemTime(Date.now() + 30 * MINUTE)
+      const post = await postCard(card.activityId)
+      return {
+        activityId: card.activityId,
+        startedAt: card.startedAt,
+        rejectedAt,
+        sent,
+        batch,
+        post,
+      }
+    }
+
+    it('logs the activity of an update token APNs rejects, and a later post of that card', async () => {
+      const { activityId, startedAt, rejectedAt, sent, batch, post } =
+        await rejectThenPost()
+
+      expect(batch.events).toContainEqual({
+        name: '[live-activity] LA update token invalidated',
+        attributes: expect.objectContaining({
+          activityId,
+          deviceTokenId: devices[0],
+          reason: 'ExpiredToken',
+        }),
+      })
+      expect(
+        count(sent, 'LiveActivityStart', 'start-0'),
+        'push-to-start sends beside the card the batch took for gone'
+      ).toBe(1)
+      expect(post.events).toContainEqual({
+        name: '[live-activity] LA card outlived its token',
+        attributes: expect.objectContaining({
+          activityId,
+          deviceTokenId: devices[0],
+          startedAt: startedAt.toISOString(),
+          endedAt: rejectedAt.toISOString(),
+        }),
+      })
+      expect(post.value).toMatchObject({
+        activityId,
+        status: 'active',
+      })
+    })
+
+    it('does not call a card outlived when the app ended it after it posted again', async () => {
+      const { activityId } = await rejectThenPost()
+      await asDevice(endActivity(activityId))
+      const repost = await postCard(activityId)
+      expect(
+        Arr.map(repost.events, (e) => e.name),
+        'log lines of a post that follows an end by the app'
+      ).not.toContain('[live-activity] LA card outlived its token')
     })
   }
 )
