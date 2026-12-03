@@ -288,6 +288,7 @@ export const createInMemoryAbsence = (
                   plantId,
                   careType,
                   move: DueMove.AfterAbsence({
+                    since: w.since,
                     endedAt: w.endedAt,
                     days: w.days,
                   }),

@@ -36,7 +36,7 @@ import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
-import { Rating, ZoneName } from '@lily/shared'
+import { CareDays, Rating, ZoneName } from '@lily/shared'
 import { asc, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import {
@@ -336,7 +336,15 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await Effect.runPromise(
         Effect.flatMap(AbsenceStore, (store) =>
           store.apply([
-            VacationWrite.MoveDueDaysAfterAbsence({ userId, endedAt, days: 7 }),
+            VacationWrite.MoveDueDaysAfterAbsence({
+              userId,
+              since: CareDays.of(
+                DateTime.subtract(endedAt, { days: 7 }),
+                ZoneName.make('UTC')
+              ),
+              endedAt,
+              days: 7,
+            }),
           ])
         ).pipe(
           transactInMemory,
