@@ -36,9 +36,9 @@ export type CardOutcome =
       readonly reason: string
     }
 
-// What a token APNs calls dead says of its card. `token-replaced`: the card
-// posted a new token after the batch read the old one, and is still on the
-// device.
+// What a token APNs calls dead says of its device. `token-replaced`: after the
+// batch read that token, its card posted a new one or the device posted
+// another card, which is on screen.
 type TokenRejection = 'token-invalidated' | 'token-replaced'
 
 export interface CardPush {
@@ -153,18 +153,28 @@ const markEnded = (card: ActivityPushToken) =>
   )
 
 // APNs called the token the batch read dead. The row ends only while it still
-// holds that token.
+// holds that token. A device has one card row, so one still active after that
+// was posted since the batch's read.
 const endRejected = (
   card: ActivityPushToken
 ): Effect.Effect<TokenRejection, SqlError, ActivityPushTokenRepository> =>
-  Effect.gen(function* () {
-    const repo = yield* ActivityPushTokenRepository
-    const activityId = card.activityId
-    if (activityId === null) return 'token-invalidated'
-    const ended = yield* repo.markTokenInvalidated(activityId, card.token)
-    if (ended) return 'token-invalidated'
-    const row = yield* repo.findByActivityId(activityId)
-    return row?.status === 'active' ? 'token-replaced' : 'token-invalidated'
+  Option.match(Option.fromNullishOr(card.activityId), {
+    onNone: () => Effect.succeed('token-invalidated'),
+    onSome: (activityId) =>
+      Effect.gen(function* () {
+        const repo = yield* ActivityPushTokenRepository
+        const ended = Option.fromNullishOr(
+          yield* repo.markTokenInvalidated(activityId, card.token)
+        )
+        if (Option.isSome(ended)) return 'token-invalidated'
+        const active = yield* repo.findActiveActivitiesByUserId(card.userId)
+        return Array.some(
+          active,
+          (shown) => shown.deviceTokenId === card.deviceTokenId
+        )
+          ? 'token-replaced'
+          : 'token-invalidated'
+      }),
   })
 
 // The row ends once APNs takes the End push or calls its token dead. A failed
@@ -283,7 +293,7 @@ const sendStarts = (
             alert,
           },
           Effect.as(
-            retireStartTokenForDevice(tok.deviceTokenId),
+            retireStartTokenForDevice(tok.deviceTokenId, tok.token),
             'token-invalidated'
           )
         ),

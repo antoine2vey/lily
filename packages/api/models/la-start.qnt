@@ -11,7 +11,8 @@
 //   replaces, so a retry is a later run of one of the two.
 // - APNs rejects an update token exactly when its card left the device or
 //   holds a newer token. iOS rotates the token of a card on screen, and the
-//   app posts the new one at once: rotateToken is both.
+//   app posts the new one at once: rotateToken is both. rotateStartToken is
+//   the same for the push-to-start token.
 // - A PushConfigError behaves like a PushSendError, so Failed stands for both.
 // - An End push APNs accepts reaches the device. The End names no
 //   apns-expiration, so APNs stores it for an offline phone. APNs stores one
@@ -60,10 +61,15 @@ module la_start {
   // stays active after the card posted. 600 is the shape before #454, under
   // the life of a card: see la_soft_ttl_10h.
   const SOFT_TTL: int
-  // false ends the row of a rejected token's activity whichever token the row
-  // holds, and goes on to the start path: the shape before #519, see
+  // What a token APNs rejects ends. "token" ends a row, start or update, only
+  // while it holds that token, and takes an update row still active after
+  // that for a card on screen. "cardToken" is the shape before #525: it takes
+  // only a newer token of the same activity for a card on screen, and ends
+  // the start row whichever token it holds, see la_end_by_card_token.
+  // "activity" is the shape before #519: it also ends the update row
+  // whichever token it holds, and goes on to the start path, see
   // la_end_by_activity.
-  const END_BY_TOKEN: bool
+  const END_REJECTED: str
 
   pure val UNCONFIRMED_TTL = 20160
   pure val CONFIRMED_TTL = 43200
@@ -75,6 +81,7 @@ module la_start {
     sawActivity: int,
     sawToken: int,
     sawStartToken: bool,
+    startToken: int,
     sawStartSentAt: Stamp,
     sawConfirmedAt: Stamp,
     sawStartConfirmed: bool,
@@ -96,6 +103,7 @@ module la_start {
     lastConfirmedAt: Stamp,
     startActivity: int,
     startConfirmed: bool,
+    token: int,
   }
   var updateRow: {
     status: UpdateStatus, activity: int, token: int, startedAt: int,
@@ -125,7 +133,7 @@ module la_start {
     now' = 0,
     startRow' = {
       active: true, startedAt: 0, lastStartSentAt: NEVER, lastConfirmedAt: NEVER,
-      startActivity: NONE, startConfirmed: false,
+      startActivity: NONE, startConfirmed: false, token: 0,
     },
     updateRow' = { status: NoRow, activity: NONE, token: NONE, startedAt: NONE },
     cards' = Set(),
@@ -133,6 +141,7 @@ module la_start {
     writes' = 0,
     workers' = WORKERS.mapBy(_ => {
       pc: Idle, sawActivity: NONE, sawToken: NONE, sawStartToken: false,
+      startToken: NONE,
       sawStartSentAt: NEVER, sawConfirmedAt: NEVER, sawStartConfirmed: false,
       startId: NONE,
     }),
@@ -159,6 +168,7 @@ module la_start {
       sawActivity: updateRow.activity,
       sawToken: updateRow.token,
       sawStartToken: startRow.active,
+      startToken: startRow.token,
       sawStartSentAt: startRow.lastStartSentAt,
       sawConfirmedAt: startRow.lastConfirmedAt,
       sawStartConfirmed: startRow.startConfirmed,
@@ -171,7 +181,8 @@ module la_start {
   // live-activity/cards.ts stillShowsCard: a failed update counts as a card
   // still shown.
   // An invalidated token ends the row that still holds it, and the batch goes
-  // on to the start path unless the card posted a newer token.
+  // on to the start path unless the device posted since: the same card under
+  // a newer token, or another card.
   action stillShowsCard(w: str, failed: bool): bool = {
     val me = workers.get(w)
     val invalidated = not(failed) and not(
@@ -180,7 +191,9 @@ module la_start {
     val sameActivity = updateRow.activity == me.sawActivity
     val sameToken = updateRow.token == me.sawToken
     val replaced = and {
-      END_BY_TOKEN, sameActivity, not(sameToken), updateRow.status == Active,
+      updateRow.status == Active,
+      if (END_REJECTED == "token") not(sameActivity and sameToken)
+      else END_REJECTED == "cardToken" and sameActivity and not(sameToken),
     }
     all {
       me.pc == UpdatePath,
@@ -191,8 +204,10 @@ module la_start {
           else Idle,
       }),
       updateRow' =
-        if (invalidated and sameActivity and (sameToken or not(END_BY_TOKEN)))
-          { ...updateRow, status: Ended }
+        if (
+          invalidated and sameActivity
+            and (sameToken or END_REJECTED == "activity")
+        ) { ...updateRow, status: Ended }
         else updateRow,
       now' = now, startRow' = startRow, cards' = cards,
       nextCard' = nextCard, writes' = writes,
@@ -232,7 +247,8 @@ module la_start {
   }
 
   // live-activity/cards.ts sendStarts: the LiveActivityStart send, after the
-  // stamp. A failed send keeps the stamp, and a dead token retires the row.
+  // stamp. A failed send keeps the stamp, and a dead token retires the row
+  // that still holds it.
   action sendStarts(w: str, outcome: Send): bool = {
     val me = workers.get(w)
     all {
@@ -246,7 +262,10 @@ module la_start {
         else cards,
       nextCard' = nextCard, writes' = writes,
       startRow' =
-        if (outcome == PushTokenInvalidated) { ...startRow, active: false }
+        if (
+          outcome == PushTokenInvalidated
+            and (END_REJECTED != "token" or startRow.token == me.startToken)
+        ) { ...startRow, active: false }
         else startRow,
       now' = now, updateRow' = updateRow,
     }
@@ -260,6 +279,16 @@ module la_start {
     startRow' = {
       ...startRow, active: true, startedAt: now, lastConfirmedAt: NEVER,
     },
+    now' = now, updateRow' = updateRow, cards' = cards,
+    nextCard' = nextCard, writes' = writes, workers' = workers,
+  }
+
+  // register-start-token.ts registerStartToken on an active row: iOS hands
+  // the app a new push-to-start token, and the upsert keeps both clocks.
+  action rotateStartToken = all {
+    startRow.active,
+    CONFIRM_MID_BATCH or not(midBatch),
+    startRow' = { ...startRow, token: startRow.token + 1 },
     now' = now, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -369,6 +398,7 @@ module la_start {
       sendStarts(w, outcome),
     },
     registerStartToken,
+    rotateStartToken,
     nondet card = cards.oneOf()
     any {
       nondet alone = (if (LOST_POSTS) Set(true, false) else Set(false)).oneOf()
@@ -394,20 +424,22 @@ module la_start {
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
 
+  action startIfDue(w: str): bool =
+    (any {
+      claimStartTokens(w),
+      all { workers.get(w).pc != StartPath, unchanged },
+    }).then(any {
+      sendStarts(w, Delivered),
+      all { workers.get(w).pc != Claimed, unchanged },
+    })
+
   action deliver(w: str): bool =
     findActivities(w)
       .then(any {
         stillShowsCard(w, false),
         all { workers.get(w).pc != UpdatePath, unchanged },
       })
-      .then(any {
-        claimStartTokens(w),
-        all { workers.get(w).pc != StartPath, unchanged },
-      })
-      .then(any {
-        sendStarts(w, Delivered),
-        all { workers.get(w).pc != Claimed, unchanged },
-      })
+      .then(startIfDue(w))
 
   action sweep = any {
     expireStaleActivities,
@@ -519,14 +551,30 @@ module la_start {
       .then(findActivities("reminder"))
       .then(nondet card = cards.oneOf() rotateToken(card))
       .then(stillShowsCard("reminder", false))
-      .then(any {
-        claimStartTokens("reminder"),
-        all { workers.get("reminder").pc != StartPath, unchanged },
-      })
-      .then(any {
-        sendStarts("reminder", Delivered),
-        all { workers.get("reminder").pc != Claimed, unchanged },
-      })
+      .then(startIfDue("reminder"))
+
+  // #525: the card the reminder read left the device. The digest finds its
+  // token dead and starts another card, which the device confirms before APNs
+  // answers the reminder.
+  run newerActivity =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(nondet card = cards.oneOf() swipeAway(card))
+      .then(findActivities("reminder"))
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(stillShowsCard("reminder", false))
+      .then(startIfDue("reminder"))
+
+  // #525: the app registers a new start token between the digest's claim and
+  // the answer of APNs, which calls the old one dead.
+  run rotatedStartToken =
+    init
+      .then(findActivities("digest"))
+      .then(claimStartTokens("digest"))
+      .then(rotateStartToken)
+      .then(sendStarts("digest", PushTokenInvalidated))
 }
 
 module la_current {
@@ -534,7 +582,7 @@ module la_current {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -555,7 +603,7 @@ module la_no_guard {
     GUARD = "none", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -566,7 +614,7 @@ module la_cooldown15 {
     GUARD = "cooldown15", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -577,7 +625,7 @@ module la_check_then_send {
     GUARD = "unresolved", COOLDOWN = 600, CONFIRM_BY = "anyPost",
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -588,7 +636,7 @@ module la_hard_cap_12h {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -603,7 +651,7 @@ module la_soft_ttl_10h {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run lateReminderOnConfirmedCardTest =
@@ -615,7 +663,7 @@ module la_cooldown10h {
     GUARD = "unresolved", COOLDOWN = 600, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run digestThenLateReminderTest =
@@ -627,7 +675,7 @@ module la_confirm_mid_batch {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(noDuplicateCard)
@@ -638,7 +686,7 @@ module la_confirm_any_post {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "anyPost",
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(not(noDuplicateCard))
@@ -649,7 +697,7 @@ module la_lost_post {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run lostPostTest = lostPost.expect(noDuplicateCard)
@@ -660,7 +708,7 @@ module la_lost_post_any_post {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "anyPost",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run lostPostTest = lostPost.expect(not(noDuplicateCard))
@@ -671,7 +719,7 @@ module la_end_first {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token"
   ).*
 
   run lostEndTest = lostEnd.expect(not(oneCardOnScreen))
@@ -682,7 +730,7 @@ module la_end_delivered {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run secondActivityTest = secondActivity.expect(oneCardOnScreen)
@@ -693,7 +741,7 @@ module la_stale_started_at {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = false, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = false, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run secondActivityTest = secondActivity.expect(not(oneCardOnScreen))
@@ -704,13 +752,31 @@ module la_rotated_token {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = true
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token"
   ).*
 
   run rotatedTokenTest = rotatedToken.expect(
     cards == Set({ id: 0, sentAt: 0, confirmed: true, token: 1 })
       and updateRow.status == Active and updateRow.token == 1
   )
+  run newerActivityTest = newerActivity.expect(
+    cards == Set({ id: 1, sentAt: 0, confirmed: true, token: 0 })
+      and updateRow.status == Active and updateRow.activity == 1
+  )
+  run rotatedStartTokenTest = rotatedStartToken.expect(startRow.active)
+}
+
+module la_end_by_card_token {
+  import la_start(
+    GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
+    ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
+    LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "cardToken"
+  ).*
+
+  run rotatedTokenTest = rotatedToken.expect(oneCardOnScreen)
+  run newerActivityTest = newerActivity.expect(not(oneCardOnScreen))
+  run rotatedStartTokenTest = rotatedStartToken.expect(not(startRow.active))
 }
 
 module la_end_by_activity {
@@ -718,7 +784,7 @@ module la_end_by_activity {
     GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
-    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_BY_TOKEN = false
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "activity"
   ).*
 
   run rotatedTokenTest = rotatedToken.expect(not(oneCardOnScreen))

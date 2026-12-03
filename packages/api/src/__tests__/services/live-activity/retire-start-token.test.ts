@@ -32,7 +32,7 @@ describe('retireStartTokenForDevice', () => {
 
     const remainingActive = await Effect.runPromise(
       Effect.gen(function* () {
-        yield* retireStartTokenForDevice(deviceTokenId)
+        yield* retireStartTokenForDevice(deviceTokenId, 'apns-start-token')
         const repo = yield* ActivityPushTokenRepository
         return yield* repo.findStartTokensByUserId('user-1')
       }).pipe(Effect.provide(repoLayer))
@@ -40,6 +40,24 @@ describe('retireStartTokenForDevice', () => {
 
     // The start row is now `ended`, so it no longer appears among active rows.
     expect(remainingActive).toHaveLength(0)
+  })
+
+  it('keeps the row active when it holds another token than the rejected one', async () => {
+    const remainingActive = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* retireStartTokenForDevice('device-1', 'apns-start-token-before')
+        const repo = yield* ActivityPushTokenRepository
+        return yield* repo.findStartTokensByUserId('user-1')
+      }).pipe(
+        Effect.provide(
+          createMockActivityPushTokenRepository({
+            tokens: [startToken('device-1')],
+          })
+        )
+      )
+    )
+
+    expect(remainingActive).toMatchObject([{ token: 'apns-start-token' }])
   })
 
   it('requires only ActivityPushTokenRepository — never the device-token repo', async () => {
@@ -50,7 +68,7 @@ describe('retireStartTokenForDevice', () => {
     // retireStartTokenForDevice, this assignment stops type-checking and CI's
     // `bun run tsc` gate fails.
     const program: Effect.Effect<void, unknown, ActivityPushTokenRepository> =
-      retireStartTokenForDevice('device-1')
+      retireStartTokenForDevice('device-1', 'apns-start-token')
 
     await Effect.runPromise(
       program.pipe(
