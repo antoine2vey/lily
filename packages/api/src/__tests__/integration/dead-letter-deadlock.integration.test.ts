@@ -25,7 +25,10 @@ import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
 import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
 import { CarePlanRepositoryLive } from '@lily/api/repositories/care-plan.repository'
 import { CareScheduleRepositoryLive } from '@lily/api/repositories/care-schedule.repository'
-import { DeadLetterRepositoryLive } from '@lily/api/repositories/dead-letter.repository'
+import {
+  DeadLetterRepository,
+  DeadLetterRepositoryLive,
+} from '@lily/api/repositories/dead-letter.repository'
 import { DelegationRepositoryLive } from '@lily/api/repositories/delegation.repository'
 import { DeviceTokenRepositoryLive } from '@lily/api/repositories/device-token.repository'
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
@@ -1584,5 +1587,181 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
       expect(await leftOf(owner)).toEqual({ accounts: 0, deadLetters: 0 })
     })
+
+    const DEADLOCKED_AND_RETRIED = {
+      paused: 1,
+      first: 'Success',
+      second: 'Success',
+      deadlocks: 1,
+    }
+
+    it('purges an owner who has deleted one plant while the worker holds the plants a message of a caretaker names, and both end well after the deadlock', async () => {
+      const owner = await aUserWithADevice()
+      const caretaker = await aUserWithADevice()
+      const aPlantWithId = async (id: string) => {
+        await db.insert(schema.plants).values({
+          id,
+          userId: owner,
+          createdByUserId: owner,
+          name: 'Fern',
+          health: 'HEALTHY',
+          humidityRating: Rating.make(3),
+          lightingRating: Rating.make(3),
+          petToxicityRating: Rating.make(1),
+          wateringRating: Rating.make(3),
+        })
+        return id
+      }
+      // The purge deletes the plants in the order they were added. The hold
+      // takes them by id.
+      const deletedFirst = await aPlantWithId(anIdStarting('f'))
+      const pausedAt = await aPlantWithId(anIdStarting('8'))
+      const heldFirst = await aPlantWithId(anIdStarting('0'))
+
+      const outcome = await raced(
+        `BEFORE DELETE ON plants FOR EACH ROW WHEN (OLD.id = '${pausedAt}')`,
+        purge(owner),
+        () =>
+          endingOf(
+            transactQuietly(
+              Effect.flatMap(DeadLetterRepository, (deadLetters) =>
+                deadLetters.holdNamed({
+                  userId: caretaker,
+                  plantIds: [heldFirst, deletedFirst],
+                })
+              )
+            )
+          )
+      )
+
+      expect({
+        ...outcome,
+        left: await leftOf(owner),
+        accountOfTheCaretaker: (await leftOf(caretaker)).accounts,
+      }).toEqual({
+        ...DEADLOCKED_AND_RETRIED,
+        left: { accounts: 0, deadLetters: 0 },
+        accountOfTheCaretaker: 1,
+      })
+    })
+
+    it('purges an owner when the purge is the one Postgres ends, having waited first for a plant the worker holds', async () => {
+      const owner = await aUserWithADevice()
+      const caretaker = await aUserWithADevice()
+      const deletedFirst = await aPlantOf(owner)
+      const heldFirst = await aPlantOf(owner)
+      const before = await deadlocks(pool)
+      const gate = await pool.connect()
+
+      try {
+        await gate.query('SELECT pg_advisory_lock($1, 0)', [PAUSE_KEYSPACE])
+        const seen = await inTurn(
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.gen(function* () {
+                  const deadLetters = yield* DeadLetterRepository
+                  const sql = yield* SqlClient.SqlClient
+                  yield* deadLetters.holdNamed({
+                    userId: caretaker,
+                    plantIds: [heldFirst],
+                  })
+                  yield* sql`SELECT pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0)`
+                  yield* deadLetters.holdNamed({
+                    userId: caretaker,
+                    plantIds: [deletedFirst],
+                  })
+                })
+              )
+            ),
+          purge(owner),
+          () => gate.query('SELECT pg_advisory_unlock_all()')
+        )
+
+        expect({
+          ...seen,
+          deadlocks: (await deadlocks(pool)) - before,
+          left: await leftOf(owner),
+        }).toEqual({
+          ...DEADLOCKED_AND_RETRIED,
+          left: { accounts: 0, deadLetters: 0 },
+        })
+      } finally {
+        await gate.query('SELECT pg_advisory_unlock_all()')
+        gate.release()
+      }
+    })
+
+    // On a table this small deleteByIds takes the rows in the order they were
+    // written, as the removal does, so those two do not cross here.
+    const { deleteByIds: _sameOrderAsTheRemoval, ...CROSSING_MOVES } =
+      HELD_MOVES
+
+    // Postgres ends the side whose deadlock check comes first: the one that
+    // waited first, unless it checks later.
+    const ENDED = {
+      'the move': Effect.void,
+      'the removal': Effect.asVoid(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`SET LOCAL deadlock_timeout = '6s'`
+        )
+      ),
+    }
+
+    describe.each(Object.entries(ENDED))(
+      'when Postgres ends %s',
+      (_ended, theMoveChecksWhen) => {
+        it.each(Object.entries(CROSSING_MOVES))(
+          'removes a plant while %s moves its two reminders, of which the removal has deleted one, and both end well after the deadlock',
+          async (_name, { heldBy, move }) => {
+            const owner = await aUserWithADevice()
+            const plantId = await aPlantOf(owner)
+            // The removal deletes the reminders in the order they were
+            // written. The move takes them by id.
+            const deletedFirst = await aQueuedPush(owner, {
+              id: anIdStarting('f'),
+              type: 'watering_reminder',
+              plantId,
+              scheduledAt: new Date(Date.now() - 3 * MINUTE),
+              ...heldBy,
+            })
+            const movedFirst = await aQueuedPush(owner, {
+              id: anIdStarting('0'),
+              type: 'misting_reminder',
+              plantId,
+              scheduledAt: new Date(Date.now() - 9 * MINUTE),
+              ...heldBy,
+            })
+
+            const outcome = await raced(
+              `BEFORE DELETE ON notifications FOR EACH ROW WHEN (OLD.id = '${deletedFirst}')`,
+              remove(owner, plantId),
+              () =>
+                endingOf(
+                  transactQuietly(
+                    Effect.andThen(
+                      theMoveChecksWhen,
+                      Effect.flatMap(NotificationDelivery, (delivery) =>
+                        move(delivery, [movedFirst, deletedFirst])
+                      )
+                    )
+                  )
+                )
+            )
+
+            expect({
+              ...outcome,
+              plants: await plantsLeft(plantId),
+              reminders: await notificationsOf(owner),
+            }).toEqual({
+              ...DEADLOCKED_AND_RETRIED,
+              plants: 0,
+              reminders: 0,
+            })
+          }
+        )
+      }
+    )
   }
 )
