@@ -1645,6 +1645,53 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
+    it('purges an owner when the purge is the one Postgres ends, having waited first for a plant the worker holds', async () => {
+      const owner = await aUserWithADevice()
+      const caretaker = await aUserWithADevice()
+      const deletedFirst = await aPlantOf(owner)
+      const heldFirst = await aPlantOf(owner)
+      const before = await deadlocks(pool)
+      const gate = await pool.connect()
+
+      try {
+        await gate.query('SELECT pg_advisory_lock($1, 0)', [PAUSE_KEYSPACE])
+        const seen = await inTurn(
+          () =>
+            endingOf(
+              transactQuietly(
+                Effect.gen(function* () {
+                  const deadLetters = yield* DeadLetterRepository
+                  const sql = yield* SqlClient.SqlClient
+                  yield* deadLetters.holdNamed({
+                    userId: caretaker,
+                    plantIds: [heldFirst],
+                  })
+                  yield* sql`SELECT pg_advisory_xact_lock(${PAUSE_KEYSPACE}, 0)`
+                  yield* deadLetters.holdNamed({
+                    userId: caretaker,
+                    plantIds: [deletedFirst],
+                  })
+                })
+              )
+            ),
+          purge(owner),
+          () => gate.query('SELECT pg_advisory_unlock_all()')
+        )
+
+        expect({
+          ...seen,
+          deadlocks: (await deadlocks(pool)) - before,
+          left: await leftOf(owner),
+        }).toEqual({
+          ...DEADLOCKED_AND_RETRIED,
+          left: { accounts: 0, deadLetters: 0 },
+        })
+      } finally {
+        await gate.query('SELECT pg_advisory_unlock_all()')
+        gate.release()
+      }
+    })
+
     // On a table this small deleteByIds takes the rows in the order they were
     // written, as the removal does, so those two do not cross here.
     const { deleteByIds: _sameOrderAsTheRemoval, ...CROSSING_MOVES } =
