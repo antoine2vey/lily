@@ -636,9 +636,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     })
 
     // Postgres reads two ids of a large table through the primary key, in id
-    // order. It reads them of a small one in the order they were written,
-    // which is the order of the purge. This makes the transaction read a
-    // small table as it reads a large one.
+    // order. Of a small one it may read them in the order they were written,
+    // which is the order of the purge. Which it does follows the statistics
+    // of the rows earlier cases wrote, and TRUNCATE keeps those. This makes
+    // the transaction read a small table as it reads a large one.
     const readingByThePrimaryKey = Effect.flatMap(SqlClient.SqlClient, (sql) =>
       Effect.andThen(
         sql`SET LOCAL enable_seqscan = off`,
@@ -1692,11 +1693,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       }
     })
 
-    // On a table this small deleteByIds takes the rows in the order they were
-    // written, as the removal does, so those two do not cross here.
-    const { deleteByIds: _sameOrderAsTheRemoval, ...CROSSING_MOVES } =
-      HELD_MOVES
-
     // Postgres ends the side whose deadlock check comes first: the one that
     // waited first, unless it checks later.
     const ENDED = {
@@ -1712,7 +1708,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     describe.each(Object.entries(ENDED))(
       'when Postgres ends %s',
       (_ended, theMoveChecksWhen) => {
-        it.each(Object.entries(CROSSING_MOVES))(
+        it.each(Object.entries(HELD_MOVES))(
           'removes a plant while %s moves its two reminders, of which the removal has deleted one, and both end well after the deadlock',
           async (_name, { heldBy, move }) => {
             const owner = await aUserWithADevice()
@@ -1740,10 +1736,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
               () =>
                 endingOf(
                   transactQuietly(
-                    Effect.andThen(
-                      theMoveChecksWhen,
-                      Effect.flatMap(NotificationDelivery, (delivery) =>
-                        move(delivery, [movedFirst, deletedFirst])
+                    readingByThePrimaryKey.pipe(
+                      Effect.andThen(theMoveChecksWhen),
+                      Effect.andThen(
+                        Effect.flatMap(NotificationDelivery, (delivery) =>
+                          move(delivery, [movedFirst, deletedFirst])
+                        )
                       )
                     )
                   )
