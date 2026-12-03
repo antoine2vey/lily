@@ -1083,12 +1083,13 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return { ...row, activityId: row.activityId }
     }
 
-    // The card of device 0 posts a rotated token while a push to its old one
-    // is on its way to APNs, which then calls the old one dead.
-    const rotateDuringPush = async (
-      push: (service: Layer.Layer<PushService>) => Promise<unknown>
+    // APNs holds the push to `held` while `meanwhile` runs, then calls that
+    // token dead.
+    const rejectDuringPush = async (
+      held: string,
+      push: (service: Layer.Layer<PushService>) => Promise<unknown>,
+      meanwhile: () => Promise<unknown>
     ) => {
-      const { activityId } = await updateRow()
       let reached = () => {}
       const atSend = new Promise<void>((resolve) => {
         reached = resolve
@@ -1104,7 +1105,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           sendLiveActivity: (message) =>
             Effect.gen(function* () {
               sent.push(message)
-              if (message.to !== 'update-0') {
+              if (message.to !== held) {
                 return {
                   id: `apns-${crypto.randomUUID()}`,
                   status: 'ok' as const,
@@ -1120,15 +1121,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
       )
       await atSend
-      await asDevice(
-        registerActivityToken({
-          deviceTokenId: devices[0],
-          activityId,
-          updateToken: 'update-0-rotated',
-        })
-      )
+      await meanwhile()
       release()
       await run
+      return sent
+    }
+
+    // The card of device 0 posts a rotated token while a push to its old one
+    // is on its way to APNs.
+    const rotateDuringPush = async (
+      push: (service: Layer.Layer<PushService>) => Promise<unknown>
+    ) => {
+      const { activityId } = await updateRow()
+      const sent = await rejectDuringPush('update-0', push, () =>
+        asDevice(
+          registerActivityToken({
+            deviceTokenId: devices[0],
+            activityId,
+            updateToken: 'update-0-rotated',
+          })
+        )
+      )
       return { activityId, sent }
     }
 
@@ -1185,6 +1198,73 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         status: 'active',
         lastFailedAt: null,
       })
+    })
+
+    // Replays the run of the same name in packages/api/models/la-start.qnt.
+    it('newerActivity: starts no card beside one the device confirmed while a batch pushed the card before it', async () => {
+      await seedTokens([])
+      await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
+      await db
+        .delete(schema.notifications)
+        .where(eq(schema.notifications.userId, userId))
+      const [reminder, digest] = await enqueueCarePushes(2)
+      if (!reminder || !digest) throw new Error('two care pushes expected')
+      const digestSent: LiveActivityPushMessage[] = []
+      const reminderSent = await rejectDuringPush(
+        'update-0',
+        (service) => runWorker([reminder], service),
+        async () => {
+          await runWorker(
+            [digest],
+            rejectingUpdateToken(digestSent, 'update-0')
+          )
+          await confirm(startedOn(digestSent, 'start-0'), 'update-0-newer')
+        }
+      )
+
+      expect(
+        pushesToDevice0(reminderSent),
+        'pushes of the batch that read the card before the one on screen'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
+      expect(await updateRow()).toMatchObject({
+        activityId: startedOn(digestSent, 'start-0'),
+        token: 'update-0-newer',
+        status: 'active',
+        lastFailedAt: null,
+      })
+    })
+
+    // Replays the run of the same name in packages/api/models/la-start.qnt.
+    it('rotatedStartToken: keeps the start token the app registered while a start went to the one before it', async () => {
+      await seedTokens([])
+      const [message] = await enqueueCarePushes(1)
+      if (!message) throw new Error('no care push enqueued')
+      await rejectDuringPush(
+        'start-0',
+        (service) => runWorker([message], service),
+        () =>
+          asDevice(
+            registerStartToken({
+              deviceTokenId: devices[0],
+              startToken: 'start-0-rotated',
+            })
+          )
+      )
+
+      expect(
+        await db
+          .select({
+            token: schema.activityPushTokens.token,
+            status: schema.activityPushTokens.status,
+          })
+          .from(schema.activityPushTokens)
+          .where(
+            and(
+              eq(schema.activityPushTokens.deviceTokenId, devices[0]),
+              eq(schema.activityPushTokens.kind, 'start')
+            )
+          )
+      ).toEqual([{ token: 'start-0-rotated', status: 'active' }])
     })
   }
 )
