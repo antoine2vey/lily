@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import { GiftCodeRepository } from '@lily/api/repositories/gift-code.repository'
 import { SubscriptionRepository } from '@lily/api/repositories/subscription.repository'
 import { computePeriodEnd } from '@lily/api/services/helpers/gift-duration'
@@ -16,7 +17,7 @@ import {
   GiftCodeNotFoundError,
 } from '@lily/shared/errors/gift-code'
 import { DateTime, Effect } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
+import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export const redeemGiftCode = (
@@ -39,7 +40,6 @@ export const redeemGiftCode = (
   Effect.gen(function* () {
     const giftCodeRepo = yield* GiftCodeRepository
     const subRepo = yield* SubscriptionRepository
-    const sql = yield* SqlClient.SqlClient
     const rateLimiter = yield* RateLimiterService
 
     // Codes are admin-chosen words, so guessing must be throttled
@@ -67,7 +67,7 @@ export const redeemGiftCode = (
     const periodStart = DateTime.toDate(DateTime.nowUnsafe())
     const periodEnd = computePeriodEnd(giftCode.duration)
 
-    yield* sql.withTransaction(
+    yield* transactQuietly(
       Effect.gen(function* () {
         const claimed = yield* giftCodeRepo.claimUsage(giftCode.id)
         if (!claimed) {
