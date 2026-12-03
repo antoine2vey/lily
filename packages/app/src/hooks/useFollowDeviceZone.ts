@@ -13,6 +13,9 @@ class ReportedZoneStorageError extends Data.TaggedError(
 
 const reportedZoneKey = (userId: string) => `@lily/reported_zone/${userId}`
 
+// The number of the last report sent for each account in this process.
+const lastReport = new Map<string, number>()
+
 const storage = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
@@ -25,11 +28,11 @@ const storage = <A>(run: () => Promise<A>) =>
  * report, not with the account zone, keeps a zone the user picked in the
  * settings until the device itself changes zone.
  *
- * The record is cleared before the request and holds a zone only once a reply
- * confirmed it, so a request whose reply is lost, or an app killed before the
- * reply, is sent again on the next activation. Every reply writes its own
- * zone, so when two reports land out of order the record and the device
- * disagree and the next activation sends again.
+ * The record is cleared before the request and holds a zone only once the
+ * reply to the last report sent confirmed it. A failed or lost reply, or an
+ * app killed before the reply, leaves it clear. A reply to a report that a
+ * newer one replaced clears it too, since the server may have applied either
+ * one last. A clear record makes the next activation send again.
  */
 const followDeviceZone = (
   userId: string,
@@ -40,12 +43,20 @@ const followDeviceZone = (
     const reported = yield* storage(() => AsyncStorage.getItem(key))
     if (reported === zone) return false
     yield* storage(() => AsyncStorage.removeItem(key))
+    const report =
+      Option.getOrElse(Option.fromNullishOr(lastReport.get(userId)), () => 0) +
+      1
+    lastReport.set(userId, report)
     const updated = yield* Effect.promise(() =>
       runApiEffect('users', 'updateUserSettings', {
         payload: { timezone: zone },
       })
     )
     if (Result.isFailure(updated)) return false
+    if (lastReport.get(userId) !== report) {
+      yield* storage(() => AsyncStorage.removeItem(key))
+      return false
+    }
     yield* storage(() => AsyncStorage.setItem(key, zone))
     return true
   }).pipe(
