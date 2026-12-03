@@ -69,4 +69,8 @@ export const registerActivityToken = (
     )
 
     return created
-  }).pipe(Effect.withSpan('ActivityPushTokensService.registerActivityToken'))
+  }).pipe(
+    Effect.withSpan('ActivityPushTokensService.registerActivityToken', {
+      attributes: { activityId: request.activityId },
+    })
+  )
