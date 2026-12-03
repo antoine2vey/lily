@@ -8,9 +8,11 @@ import type {
 import {
   Array,
   absurd,
+  Cause,
   Context,
   Duration,
   Effect,
+  Exit,
   identity,
   Option,
   Random,
@@ -136,32 +138,45 @@ const DEADLOCK_PAUSE = Duration.millis(50)
  * Postgres breaks a deadlock by ending one of its transactions with SQLSTATE
  * 40P01, which the client reports as this reason.
  */
-const isDeadlock = (error: unknown): error is SqlError =>
+const isDeadlock = (error: unknown) =>
   isSqlError(error) && error.reason._tag === 'DeadlockError'
+
+/**
+ * Whether a deadlock ended the transaction, as its failure or as a defect: a
+ * context command nested in it dies of its `SqlError`.
+ */
+const endedByADeadlock = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit) &&
+  Array.some(
+    exit.cause.reasons,
+    (reason) =>
+      (Cause.isFailReason(reason) && isDeadlock(reason.error)) ||
+      (Cause.isDieReason(reason) && isDeadlock(reason.defect))
+  )
 
 /**
  * Runs `transaction` again, from its first statement, when Postgres ended it
  * to break a deadlock: `DEADLOCK_RERUNS` times at most, after a pause that
- * grows and varies, so two victims do not meet again at once. The count goes
- * on the span around the transaction as `db.deadlock.reruns`.
+ * grows and varies, so two victims do not meet again at once. The last run
+ * ends as it ended, failure or defect. The count goes on the span around the
+ * transaction as `db.deadlock.reruns`.
  */
 const rerunningDeadlocks = <A, E, R>(
   transaction: Effect.Effect<A, E, R>,
   rerun = 1
 ): Effect.Effect<A, E, R> =>
-  Effect.catchIf(
-    transaction,
-    (error) => rerun <= DEADLOCK_RERUNS && isDeadlock(error),
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.annotateCurrentSpan('db.deadlock.reruns', rerun)
-        yield* Effect.logWarning('Transaction deadlocked, running it again', {
-          rerun,
+  Effect.flatMap(Effect.exit(transaction), (exit) =>
+    rerun <= DEADLOCK_RERUNS && endedByADeadlock(exit)
+      ? Effect.gen(function* () {
+          yield* Effect.annotateCurrentSpan('db.deadlock.reruns', rerun)
+          yield* Effect.logWarning('Transaction deadlocked, running it again', {
+            rerun,
+          })
+          const jitter = yield* Random.nextBetween(1, 2)
+          yield* Effect.sleep(Duration.times(DEADLOCK_PAUSE, rerun * jitter))
+          return yield* rerunningDeadlocks(transaction, rerun + 1)
         })
-        const jitter = yield* Random.nextBetween(1, 2)
-        yield* Effect.sleep(Duration.times(DEADLOCK_PAUSE, rerun * jitter))
-        return yield* rerunningDeadlocks(transaction, rerun + 1)
-      })
+      : exit
   )
 
 /**
