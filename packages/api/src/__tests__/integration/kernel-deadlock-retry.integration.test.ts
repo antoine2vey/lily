@@ -69,6 +69,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         if (runs <= deadlocks) yield* endedByPostgres
       })
 
+    const rowsOfEveryRun = async () => {
+      const { rowCount } = await pool.query(
+        'SELECT 1 FROM users WHERE email LIKE $1',
+        [`${email}%`]
+      )
+      return rowCount
+    }
+
+    /** A body that commits, and writes a row of its own on each of its runs. */
+    const aBodyThatCommits = <R>(
+      afterItsCommit: Effect.Effect<void, never, R>
+    ) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const transaction = yield* Transaction
+        yield* noted('body ran')
+        const run = log.filter((event) => event === 'body ran').length
+        yield* sql`INSERT INTO users (email, email_verified) VALUES (${`${email}.run-${run}`}, true)`
+        yield* transaction.afterCommit(afterItsCommit)
+      })
+
     const ending = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
       runtime.runPromiseExit(
         Effect.provideService(effect, References.MinimumLogLevel, 'None')
@@ -192,6 +213,48 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect({ defect: defectOf(exit), log }).toEqual({
         defect: 'a defect',
         log: ['body ran'],
+      })
+    })
+
+    it('does not run a committed body again when an effect registered for after its commit dies of a deadlock', async () => {
+      const exit = await ending(
+        transactQuietly(
+          aBodyThatCommits(
+            Effect.andThen(noted('effect ran'), Effect.orDie(endedByPostgres))
+          )
+        )
+      )
+      const defect = defectOf(exit)
+
+      expect({
+        reason: defect instanceof SqlError ? defect.reason._tag : defect,
+        log,
+        rows: await rowsOfEveryRun(),
+      }).toEqual({
+        reason: 'DeadlockError',
+        log: ['body ran', 'effect ran'],
+        rows: 1,
+      })
+    })
+
+    it('does not run a committed body again when a transaction opened after its commit has deadlocked three times', async () => {
+      const exit = await ending(
+        transactQuietly(
+          aBodyThatCommits(
+            Effect.orDie(transactQuietly(aBodyDeadlocking('effect', Infinity)))
+          )
+        )
+      )
+      const defect = defectOf(exit)
+
+      expect({
+        reason: defect instanceof SqlError ? defect.reason._tag : defect,
+        log,
+        rows: await rowsOfEveryRun(),
+      }).toEqual({
+        reason: 'DeadlockError',
+        log: ['body ran', 'effect ran', 'effect ran', 'effect ran'],
+        rows: 1,
       })
     })
 
