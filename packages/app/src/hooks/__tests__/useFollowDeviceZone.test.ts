@@ -15,6 +15,7 @@ import { useFollowDeviceZone } from '../useFollowDeviceZone'
 
 const ANN = '0b6e1a52-3c4d-4e5f-8a7b-9c0d1e2f3a4b'
 const BEN = '7d2f4c61-8e9a-4b0c-9d1e-2f3a4b5c6d7e'
+const keyOf = (userId: string) => `@lily/reported_zone/${userId}`
 
 const encodeSettings = Schema.encodeSync(UserSettings)
 
@@ -52,20 +53,31 @@ const zonesSent = (sent: ReadonlyArray<SentRequest>) =>
   sent.map(({ body }) => (body as { timezone: string }).timezone)
 
 const listenToAppState = () => {
-  const listeners: Array<(state: AppStateStatus) => void> = []
+  const listeners = new Set<(state: AppStateStatus) => void>()
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((
     _type: string,
     listener: (state: AppStateStatus) => void
   ) => {
-    listeners.push(listener)
-    return { remove: jest.fn() }
+    listeners.add(listener)
+    return { remove: () => listeners.delete(listener) }
   }) as typeof AppState.addEventListener)
-  return async (...states: ReadonlyArray<AppStateStatus>) => {
-    await act(async () => {
-      for (const state of states) listeners.at(-1)?.(state)
-    })
+  return {
+    listeners,
+    becomes: async (...states: ReadonlyArray<AppStateStatus>) => {
+      await act(async () => {
+        for (const state of states) {
+          for (const listener of [...listeners]) listener(state)
+        }
+      })
+    },
   }
 }
+
+const renderSession = (userId: string | undefined) =>
+  renderQueryHook(
+    ({ userId }: { userId: string | undefined }) => useFollowDeviceZone(userId),
+    { initialProps: { userId } }
+  )
 
 const settle = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 50)))
@@ -77,16 +89,13 @@ describe('useFollowDeviceZone', () => {
 
   it('moves the account to the device zone when a session opens in a new zone', async () => {
     onDevice('America/New_York')
-    const stored = storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi()
 
     renderQueryHook(() => useFollowDeviceZone(ANN))
 
     await waitFor(
-      () =>
-        expect(stored.get(`@lily/reported_zone/${ANN}`)).toBe(
-          'America/New_York'
-        ),
+      () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
       afterApiRequest
     )
     expect(zonesSent(api.sent)).toEqual(['America/New_York'])
@@ -94,7 +103,7 @@ describe('useFollowDeviceZone', () => {
 
   it('refreshes the cached settings once the account zone moved', async () => {
     onDevice('America/New_York')
-    storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    storage({ [keyOf(ANN)]: 'Europe/Paris' })
     settingsApi()
     const queryClient = createCacheTestQueryClient()
     queryClient.setQueryData(
@@ -115,18 +124,18 @@ describe('useFollowDeviceZone', () => {
 
   it('moves the account when the app returns to the foreground in a new zone', async () => {
     onDevice('Europe/Paris')
-    const stored = storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi()
-    const appBecomes = listenToAppState()
+    const app = listenToAppState()
     renderQueryHook(() => useFollowDeviceZone(ANN))
     await settle()
 
-    await appBecomes('background')
+    await app.becomes('background')
     onDevice('Asia/Tokyo')
-    await appBecomes('active')
+    await app.becomes('active')
 
     await waitFor(
-      () => expect(stored.get(`@lily/reported_zone/${ANN}`)).toBe('Asia/Tokyo'),
+      () => expect(stored.get(keyOf(ANN))).toBe('Asia/Tokyo'),
       afterApiRequest
     )
     expect(zonesSent(api.sent)).toEqual(['Asia/Tokyo'])
@@ -134,12 +143,12 @@ describe('useFollowDeviceZone', () => {
 
   it('leaves a zone picked in the settings alone while the device stays put', async () => {
     onDevice('Europe/Paris')
-    storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi()
-    const appBecomes = listenToAppState()
+    const app = listenToAppState()
 
     renderQueryHook(() => useFollowDeviceZone(ANN))
-    await appBecomes('background', 'active')
+    await app.becomes('background', 'active')
     await settle()
 
     expect(api.sent).toEqual([])
@@ -147,7 +156,7 @@ describe('useFollowDeviceZone', () => {
 
   it('reports the device zone for an account this device has not reported yet', async () => {
     onDevice('Europe/Paris')
-    storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi()
 
     renderQueryHook(() => useFollowDeviceZone(BEN))
@@ -162,10 +171,10 @@ describe('useFollowDeviceZone', () => {
     onDevice('America/New_York')
     storage()
     const api = settingsApi()
-    const appBecomes = listenToAppState()
+    const app = listenToAppState()
 
     renderQueryHook(() => useFollowDeviceZone(undefined))
-    await appBecomes('background', 'active')
+    await app.becomes('background', 'active')
     await settle()
 
     expect(api.sent).toEqual([])
@@ -184,16 +193,73 @@ describe('useFollowDeviceZone', () => {
 
   it('stays quiet when the api refuses, and reports again on the next foreground', async () => {
     onDevice('America/New_York')
-    const stored = storage({ [`@lily/reported_zone/${ANN}`]: 'Europe/Paris' })
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
     const api = settingsApi(404)
-    const appBecomes = listenToAppState()
+    const app = listenToAppState()
     renderQueryHook(() => useFollowDeviceZone(ANN))
     await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
     await settle()
 
-    await appBecomes('background', 'active')
+    await app.becomes('background', 'active')
 
     await waitFor(() => expect(api.sent).toHaveLength(2), afterApiRequest)
-    expect(stored.get(`@lily/reported_zone/${ANN}`)).toBe('Europe/Paris')
+    expect(stored.get(keyOf(ANN))).toBe('Europe/Paris')
+  })
+
+  it('reports once the session opens after the layout mounted signed out', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const { rerender } = renderSession(undefined)
+    await settle()
+
+    rerender({ userId: ANN })
+
+    await waitFor(
+      () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
+      afterApiRequest
+    )
+    expect(zonesSent(api.sent)).toEqual(['America/New_York'])
+  })
+
+  it('reports for the next account that signs in on the same phone, and stops listening once signed out', async () => {
+    onDevice('Europe/Paris')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+    const { rerender } = renderSession(ANN)
+    await settle()
+
+    rerender({ userId: undefined })
+    rerender({ userId: BEN })
+    await waitFor(
+      () => expect(stored.get(keyOf(BEN))).toBe('Europe/Paris'),
+      afterApiRequest
+    )
+    rerender({ userId: undefined })
+    onDevice('Asia/Tokyo')
+    await app.becomes('background', 'active')
+    await settle()
+
+    expect(app.listeners.size).toBe(0)
+    expect(zonesSent(api.sent)).toEqual(['Europe/Paris'])
+    expect(stored.get(keyOf(ANN))).toBe('Europe/Paris')
+  })
+
+  it('sends one request when the app becomes active while the launch report is in flight', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await app.becomes('active')
+
+    await waitFor(
+      () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
+      afterApiRequest
+    )
+    await settle()
+    expect(zonesSent(api.sent)).toEqual(['America/New_York'])
   })
 })
