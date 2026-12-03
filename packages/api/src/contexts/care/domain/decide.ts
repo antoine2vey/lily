@@ -756,11 +756,17 @@ export type DueMove = Data.TaggedEnum<{
   /** Earlier or later by whole days. */
   By: { readonly days: number }
   /**
-   * After an absence: a line whose due day had begun when the absence ended
-   * moves later by `days`, and never lands before the day after it ended. A
-   * line due on the day of a return at midnight was not missed and stays.
+   * After an absence that began on the day `since`: a line that came due on
+   * that day or later, and whose due day had begun when the absence ended,
+   * moves later by `days` and never lands before the day after it ended. A
+   * line overdue before `since` stays overdue, and a line due on the day of a
+   * return at midnight was not missed and stays.
    */
-  AfterAbsence: { readonly endedAt: DateTime.Utc; readonly days: number }
+  AfterAbsence: {
+    readonly since: CareDay
+    readonly endedAt: DateTime.Utc
+    readonly days: number
+  }
 }>
 export const DueMove = Data.taggedEnum<DueMove>()
 
@@ -768,11 +774,10 @@ const movedDueDay = (plant: CarePlant, dueDay: CareDay, move: DueMove) =>
   DueMove.$match(move, {
     To: ({ instant }) => CareDays.of(instant, plant.timezone),
     By: ({ days }) => CareDays.addDays(dueDay, days),
-    AfterAbsence: ({ endedAt, days }) => {
-      const cameDue = DateTime.isLessThan(
-        CareDays.startOf(dueDay, plant.timezone),
-        endedAt
-      )
+    AfterAbsence: ({ since, endedAt, days }) => {
+      const cameDue =
+        !CareDays.isBefore(dueDay, since) &&
+        DateTime.isLessThan(CareDays.startOf(dueDay, plant.timezone), endedAt)
       return cameDue
         ? CareDays.latest(
             CareDays.addDays(dueDay, days),

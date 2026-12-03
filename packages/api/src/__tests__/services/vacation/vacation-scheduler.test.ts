@@ -6,7 +6,7 @@ import { createVacationWorld } from '@lily/api/__tests__/mocks/vacation-world'
 import type { AbsenceStore, Edge } from '@lily/api/contexts/absence/store'
 import { DueMove } from '@lily/api/contexts/care'
 import { pollAndTransitionVacations } from '@lily/api/services/vacation-scheduler/scheduler'
-import { CARE_TYPES, type User, ZoneName } from '@lily/shared'
+import { CARE_TYPES, CareDays, type User, ZoneName } from '@lily/shared'
 import type { Notification } from '@lily/shared/notification'
 import {
   Array,
@@ -210,6 +210,10 @@ describe('vacation-scheduler', () => {
           plantId: plant.id,
           careType,
           move: DueMove.AfterAbsence({
+            since: CareDays.of(
+              DateTime.makeUnsafe(daysFromNow(-10)),
+              ZoneName.make('UTC')
+            ),
             endedAt: DateTime.makeUnsafe(vacationEnd),
             days: 7,
           }),

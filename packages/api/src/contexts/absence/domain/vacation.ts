@@ -4,6 +4,7 @@ import {
   type Decision as KernelDecision,
 } from '@lily/api/kernel/transact'
 import {
+  type CareDay,
   CareDays,
   PickedDays,
   VACATION_MAX_DURATION_DAYS,
@@ -162,6 +163,7 @@ export const RULES = {
 export type VacationWrite = Data.TaggedEnum<{
   MoveDueDaysAfterAbsence: {
     readonly userId: string
+    readonly since: CareDay
     readonly endedAt: DateTime.Utc
     readonly days: number
   }
@@ -301,6 +303,7 @@ const ended = (
         ? [
             VacationWrite.MoveDueDaysAfterAbsence({
               userId: held.userId,
+              since: PickedDays.of(away.start),
               endedAt,
               days: daysAway(away, endedAt, held.timezone),
             }),

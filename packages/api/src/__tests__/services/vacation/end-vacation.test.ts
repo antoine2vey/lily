@@ -16,7 +16,7 @@ import type { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { DueMove } from '@lily/api/contexts/care'
 import type { CareScheduleRow } from '@lily/api/repositories/care-schedule.repository'
 import type { DelegationRow } from '@lily/api/repositories/delegation.repository'
-import { CARE_TYPES, ZoneName } from '@lily/shared'
+import { CARE_TYPES, CareDay, ZoneName } from '@lily/shared'
 import type { Notification } from '@lily/shared/notification'
 import { Array, DateTime, Effect, Option, pipe, References } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,6 +140,7 @@ describe('ending a vacation that is over', () => {
             plantId,
             careType,
             move: DueMove.AfterAbsence({
+              since: CareDay.make('2026-08-10'),
               endedAt: DateTime.makeUnsafe(PARIS_MIDNIGHT_OF_THE_END),
               days: 7,
             }),

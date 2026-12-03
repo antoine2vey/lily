@@ -26,6 +26,7 @@ import {
   vacationColumnsOf,
 } from '@lily/api/contexts/absence/store'
 import {
+  CareDay,
   DEFAULT_ZONE,
   type UserStatus,
   VACATION_MAX_DURATION_DAYS,
@@ -358,6 +359,7 @@ describe('what a vacation decision writes', () => {
     expect(decided.writes).toEqual([
       VacationWrite.MoveDueDaysAfterAbsence({
         userId: 'alex',
+        since: CareDay.make('2026-08-14'),
         endedAt: now,
         days: 3,
       }),
@@ -384,6 +386,7 @@ describe('what a vacation decision writes', () => {
     expect(decided.writes[0]).toEqual(
       VacationWrite.MoveDueDaysAfterAbsence({
         userId: 'alex',
+        since: CareDay.make('2026-08-08'),
         endedAt: over.end,
         days: 7,
       })
@@ -561,6 +564,7 @@ describe('vacationOf', () => {
     expect(advance(held, now).writes[0]).toEqual(
       VacationWrite.MoveDueDaysAfterAbsence({
         userId: 'alex',
+        since: CareDay.make('2026-08-15'),
         endedAt: daysFromNow(-2),
         days: 0,
       })

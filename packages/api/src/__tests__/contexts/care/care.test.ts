@@ -807,7 +807,21 @@ describe('Care', () => {
       ['by the days away', '2026-11-10', 5, MORNING, '2026-11-15'],
       ['no earlier than the day after', '2026-11-10', 1, MORNING, '2026-11-13'],
       ['when due on the day it ended', '2026-11-12', 1, MORNING, '2026-11-13'],
+      [
+        'when due on the day it started',
+        '2026-11-07',
+        5,
+        MORNING,
+        '2026-11-13',
+      ],
       ['not at all when due later', '2026-11-14', 5, MORNING, '2026-11-14'],
+      [
+        'not at all when overdue before it started',
+        '2026-11-06',
+        5,
+        MORNING,
+        '2026-11-06',
+      ],
       [
         'when due the eve of a midnight return',
         '2026-11-11',
@@ -849,6 +863,7 @@ describe('Care', () => {
             [
               watering1(
                 DueMove.AfterAbsence({
+                  since: CareDay.make('2026-11-07'),
                   endedAt: DateTime.makeUnsafe(endedAt),
                   days,
                 })

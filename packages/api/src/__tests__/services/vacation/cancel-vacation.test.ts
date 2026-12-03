@@ -6,7 +6,7 @@ import { Vacation } from '@lily/api/contexts/absence/domain/vacation'
 import type { AbsenceStore } from '@lily/api/contexts/absence/store'
 import { DueMove } from '@lily/api/contexts/care'
 import { cancelVacation } from '@lily/api/services/vacation/endpoints/cancel-vacation'
-import { CARE_TYPES, ZoneName } from '@lily/shared'
+import { CARE_TYPES, CareDay, ZoneName } from '@lily/shared'
 import {
   Array,
   Cause,
@@ -102,6 +102,7 @@ describe('cancelVacation', () => {
           plantId: plant.id,
           careType,
           move: DueMove.AfterAbsence({
+            since: CareDay.make('2026-08-10'),
             endedAt: DateTime.makeUnsafe(NOW),
             days: 7,
           }),
