@@ -32,9 +32,14 @@ const LA_START_COOLDOWN = LA_CARD_LIFE
 export type CardOutcome =
   | { readonly kind: 'accepted'; readonly apnsId: string }
   | {
-      readonly kind: 'send-error' | 'config-error' | 'token-invalidated'
+      readonly kind: 'send-error' | 'config-error' | TokenRejection
       readonly reason: string
     }
+
+// What a token APNs calls dead says of its card. `token-replaced`: the card
+// posted a new token after the batch read the old one, and is still on the
+// device.
+type TokenRejection = 'token-invalidated' | 'token-replaced'
 
 export interface CardPush {
   readonly push: 'start' | 'update' | 'end'
@@ -64,13 +69,18 @@ type CardDeps =
   | CanopyRepository
 
 // One push with its three errors folded into the outcome. A token APNs calls
-// dead runs `onInvalidated`; a failed cleanup is logged and retried by the
-// next push to that token, so one device never cancels the others' pushes.
+// dead runs `onInvalidated`, which names the outcome; a failed cleanup is
+// logged and retried by the next push to that token, so one device never
+// cancels the others' pushes.
 const pushCard = (
   push: CardPush['push'],
   deviceTokenId: string,
   message: LiveActivityPushMessage,
-  onInvalidated: Effect.Effect<unknown, SqlError, ActivityPushTokenRepository>
+  onInvalidated: Effect.Effect<
+    TokenRejection,
+    SqlError,
+    ActivityPushTokenRepository
+  >
 ): Effect.Effect<CardPush, never, PushService | ActivityPushTokenRepository> =>
   Effect.gen(function* () {
     const pushService = yield* PushService
@@ -95,15 +105,15 @@ const pushCard = (
         PushTokenInvalidatedError: (e) =>
           onInvalidated.pipe(
             Effect.catchTag('SqlError', (error) =>
-              Effect.logWarning(`[live-activity] LA ${push} cleanup failed`, {
-                deviceTokenId,
-                error: error.message,
-              })
+              Effect.as(
+                Effect.logWarning(`[live-activity] LA ${push} cleanup failed`, {
+                  deviceTokenId,
+                  error: error.message,
+                }),
+                'token-invalidated' as const
+              )
             ),
-            Effect.as<CardOutcome>({
-              kind: 'token-invalidated',
-              reason: e.reason,
-            })
+            Effect.map((kind): CardOutcome => ({ kind, reason: e.reason }))
           ),
       })
     )
@@ -119,6 +129,11 @@ const pushCard = (
           `[live-activity] LA ${push} token invalidated`
         ).pipe(Effect.annotateLogs({ deviceTokenId, reason }))
       ),
+      Match.when({ kind: 'token-replaced' }, ({ reason }) =>
+        Effect.logInfo(`[live-activity] LA ${push} token replaced`).pipe(
+          Effect.annotateLogs({ deviceTokenId, reason })
+        )
+      ),
       Match.orElse(({ kind, reason }) =>
         Effect.logWarning(
           `[live-activity] LA ${push} ${kind === 'send-error' ? 'failed' : 'config error'}`,
@@ -129,23 +144,33 @@ const pushCard = (
     return { push, deviceTokenId, outcome }
   })
 
-const markEnded = (
-  card: ActivityPushToken,
-  by: 'end-push' | 'token-invalidated'
-) =>
+const markEnded = (card: ActivityPushToken) =>
   Effect.flatMap(ActivityPushTokenRepository, (repo) =>
     Option.match(Option.fromNullishOr(card.activityId), {
       onNone: () => Effect.void,
-      onSome: (id) =>
-        Effect.asVoid(
-          by === 'end-push' ? repo.markEnded(id) : repo.markTokenInvalidated(id)
-        ),
+      onSome: (id) => Effect.asVoid(repo.markEnded(id)),
     })
   )
 
+// APNs called the token the batch read dead. The row ends only while it still
+// holds that token.
+const endRejected = (
+  card: ActivityPushToken
+): Effect.Effect<TokenRejection, SqlError, ActivityPushTokenRepository> =>
+  Effect.gen(function* () {
+    const repo = yield* ActivityPushTokenRepository
+    const activityId = card.activityId
+    if (activityId === null) return 'token-invalidated'
+    const ended = yield* repo.markTokenInvalidated(activityId, card.token)
+    if (ended) return 'token-invalidated'
+    const row = yield* repo.findByActivityId(activityId)
+    return row?.status === 'active' ? 'token-replaced' : 'token-invalidated'
+  })
+
 // The row ends once APNs takes the End push or calls its token dead. A failed
-// End leaves the row active, so the next batch updates the card instead of
-// starting one beside it, and the next reconcile sweep sends the End again.
+// End, or one sent to a token the card replaced, leaves the row active, so
+// the next batch updates the card instead of starting one beside it, and the
+// next reconcile sweep sends the End again.
 const endCards = (cards: ReadonlyArray<ActivityPushToken>) =>
   Effect.forEach(
     cards,
@@ -158,12 +183,10 @@ const endCards = (cards: ReadonlyArray<ActivityPushToken>) =>
           to: card.token,
           dismissalPolicy: 'immediate',
         },
-        markEnded(card, 'token-invalidated')
+        endRejected(card)
       ).pipe(
         Effect.tap(({ outcome }) =>
-          outcome.kind === 'accepted'
-            ? markEnded(card, 'end-push')
-            : Effect.void
+          outcome.kind === 'accepted' ? markEnded(card) : Effect.void
         ),
         Effect.annotateLogs('activityId', card.activityId)
       ),
@@ -181,13 +204,13 @@ const updateCards = (
         'update',
         card.deviceTokenId,
         { _tag: 'LiveActivityUpdate', to: card.token, contentState },
-        markEnded(card, 'token-invalidated')
+        endRejected(card)
       ).pipe(Effect.annotateLogs('activityId', card.activityId)),
     { concurrency: 'unbounded' }
   )
 
-// APNs rejects an update token exactly when its card left the device, so
-// any other failed update still counts as a card on screen.
+// APNs rejects the update token a row still holds exactly when its card left
+// the device, so any other failed update still counts as a card on screen.
 const stillShowsCard = (update: CardPush) =>
   update.outcome.kind !== 'token-invalidated'
 
@@ -259,7 +282,10 @@ const sendStarts = (
             contentState,
             alert,
           },
-          retireStartTokenForDevice(tok.deviceTokenId)
+          Effect.as(
+            retireStartTokenForDevice(tok.deviceTokenId),
+            'token-invalidated'
+          )
         ),
       { concurrency: 'unbounded' }
     )

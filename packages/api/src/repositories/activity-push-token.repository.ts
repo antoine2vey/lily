@@ -92,9 +92,13 @@ export interface IActivityPushTokenRepository {
   readonly markEnded: (
     activityId: string
   ) => Effect.Effect<ActivityPushToken | null, SqlError>
-  /** `markEnded` for a card whose update token APNs called dead. */
+  /**
+   * `markEnded` for a card whose update token APNs called dead. Null too when
+   * the card posted another token since.
+   */
   readonly markTokenInvalidated: (
-    activityId: string
+    activityId: string,
+    token: string
   ) => Effect.Effect<ActivityPushToken | null, SqlError>
   readonly expireStaleOlderThan: (
     cutoff: Date
@@ -279,12 +283,15 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
 
       markTokenInvalidated: Effect.fn(
         'ActivityPushTokenRepository.markTokenInvalidated'
-      )(function* (activityId: string) {
+      )(function* (activityId: string, token: string) {
         const [row] = yield* transitionEach(db, 'ActivityToken', {
           from: ['active'],
           to: 'ended',
           also: { lastFailedAt: nowAsDate() },
-          where: eq(activityPushTokens.activityId, activityId),
+          where: and(
+            eq(activityPushTokens.activityId, activityId),
+            eq(activityPushTokens.token, token)
+          ),
         })
         return row ? mapRow(row) : null
       }),
