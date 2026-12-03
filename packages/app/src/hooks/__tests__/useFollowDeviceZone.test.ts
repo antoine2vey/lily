@@ -99,6 +99,49 @@ const heldReplies = () => {
   }
 }
 
+// The server keeps the zone of the last PUT that reached it.
+const account = (zone: string) => {
+  const server = { zone }
+  stubApi(({ method, path, body }: SentRequest) => {
+    if (method !== 'PUT' || path !== '/users/settings') return undefined
+    server.zone = (body as { timezone: string }).timezone
+    return ok(encodeSettings({ ...mockUserSettings, ...(body as object) }))
+  })
+  return server
+}
+
+// Each request waits on the wire until the test delivers it, so the test
+// picks the order in which requests reach the server.
+const onTheWire = () => {
+  const runApiEffect = client.runApiEffect
+  const pending: Array<() => void> = []
+  const heldOnTheWire: typeof runApiEffect = async (
+    section,
+    method,
+    params,
+    retryCount
+  ) => {
+    await new Promise<void>((deliver) => pending.push(deliver))
+    return runApiEffect(section, method, params, retryCount)
+  }
+  jest.spyOn(client, 'runApiEffect').mockImplementation(heldOnTheWire)
+  const deliver = async (index: number) => {
+    await act(async () => {
+      pending[index]?.()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+  }
+  return {
+    pending,
+    deliver,
+    deliverFrom: async (from: number) => {
+      for (let index = from; index < pending.length; index++) {
+        await deliver(index)
+      }
+    },
+  }
+}
+
 // A fake clock for timers of a second or more. Shorter ones, which the api
 // client and Effect's scheduler use, keep running on the real clock.
 const holdLongTimers = () => {
@@ -296,14 +339,17 @@ describe('useFollowDeviceZone', () => {
     expect(stored.get(keyOf(ANN))).toBe('Europe/Paris')
   })
 
-  it('sends one request when the app becomes active while the launch report is in flight', async () => {
+  it('ends on the device zone when the app becomes active while the launch report is in flight', async () => {
     onDevice('America/New_York')
     const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
-    const api = settingsApi()
+    const server = account('Europe/Paris')
     const app = listenToAppState()
     const replies = heldReplies()
     renderQueryHook(() => useFollowDeviceZone(ANN))
-    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+    await waitFor(
+      () => expect(server.zone).toBe('America/New_York'),
+      afterApiRequest
+    )
 
     await app.becomes('inactive', 'active')
     await replies.release()
@@ -312,8 +358,7 @@ describe('useFollowDeviceZone', () => {
       () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
       afterApiRequest
     )
-    await settle()
-    expect(zonesSent(api.sent)).toEqual(['America/New_York'])
+    expect(server.zone).toBe('America/New_York')
   })
 
   it('sends a zone that changed during a request without waiting for another foreground', async () => {
@@ -380,5 +425,83 @@ describe('useFollowDeviceZone', () => {
       'America/New_York',
       'America/New_York',
     ])
+  })
+
+  it('keeps waiting for a reply until 15 seconds have passed', async () => {
+    const clock = holdLongTimers()
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const replies = heldReplies()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(api.sent).toHaveLength(1), afterApiRequest)
+
+    await clock.elapse(14_900)
+    await replies.release()
+
+    await waitFor(
+      () => expect(stored.get(keyOf(ANN))).toBe('America/New_York'),
+      afterApiRequest
+    )
+  })
+
+  it('ends on the device zone when an older request reaches the server last', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const server = account('Europe/Paris')
+    const app = listenToAppState()
+    const requests = onTheWire()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(requests.pending).toHaveLength(1))
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(requests.pending).toHaveLength(2))
+
+    await requests.deliver(1)
+    await requests.deliver(0)
+    await app.becomes('background', 'active')
+    await settle()
+    await requests.deliverFrom(2)
+
+    await waitFor(
+      () =>
+        expect({
+          record: stored.get(keyOf(ANN)),
+          account: server.zone,
+        }).toEqual({ record: 'Asia/Tokyo', account: 'Asia/Tokyo' }),
+      afterApiRequest
+    )
+  })
+
+  it('ends on the device zone after a trip there and back when the middle request lands last', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const server = account('Europe/Paris')
+    const app = listenToAppState()
+    const requests = onTheWire()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(requests.pending).toHaveLength(1))
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(requests.pending).toHaveLength(2))
+    onDevice('America/New_York')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(requests.pending).toHaveLength(3))
+
+    await requests.deliver(0)
+    await requests.deliver(2)
+    await requests.deliver(1)
+    await app.becomes('background', 'active')
+    await settle()
+    await requests.deliverFrom(3)
+
+    await waitFor(
+      () =>
+        expect({
+          record: stored.get(keyOf(ANN)),
+          account: server.zone,
+        }).toEqual({ record: 'America/New_York', account: 'America/New_York' }),
+      afterApiRequest
+    )
   })
 })
