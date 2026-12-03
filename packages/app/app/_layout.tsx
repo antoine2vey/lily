@@ -45,6 +45,7 @@ import { ThemeProvider, useThemeContext } from '@/contexts/ThemeContext'
 import '@/global.css'
 import { useAchievementNotifications } from '@/hooks/useAchievementNotifications'
 import { useAppStateSync } from '@/hooks/useAppStateSync'
+import { useFollowDeviceZone } from '@/hooks/useFollowDeviceZone'
 import { useOTAUpdates } from '@/hooks/useOTAUpdates'
 import '@/i18n'
 import * as RevenueCatService from '@/services/revenuecat'
@@ -97,6 +98,14 @@ function RootLayoutNav({ fontsLoaded }: RootLayoutNavProps) {
 
   // Add app state sync for subscription (syncs when app returns to foreground)
   useAppStateSync(isAuthenticated)
+
+  useFollowDeviceZone(
+    pipe(
+      Match.value(state),
+      Match.when({ _tag: 'Authenticated' }, ({ user }) => user.id),
+      Match.orElse(() => undefined)
+    )
+  )
 
   useOTAUpdates()
 
