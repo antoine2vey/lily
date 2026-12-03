@@ -478,13 +478,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
     })
 
+    const setDue = (at: Date) =>
+      db
+        .update(schema.plantCareSchedules)
+        .set({ nextCareAt: at, dueDay: careDayOf(at) })
+        .where(eq(schema.plantCareSchedules.plantId, plantId))
+
     // Ends the user's cards as a reconcile sweep with nothing due does.
     const endCards = async (failingTokens: ReadonlyArray<string>) => {
-      const setDue = (at: Date) =>
-        db
-          .update(schema.plantCareSchedules)
-          .set({ nextCareAt: at, dueDay: careDayOf(at) })
-          .where(eq(schema.plantCareSchedules.plantId, plantId))
       const ended: LiveActivityPushMessage[] = []
       await setDue(new Date(Date.now() + 7 * 86_400_000))
       try {
@@ -1066,6 +1067,123 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Arr.map(repost.events, (e) => e.name),
         'log lines of a post that follows an end by the app'
       ).not.toContain('[live-activity] LA card outlived its token')
+    })
+
+    const updateRow = async () => {
+      const [row] = await db
+        .select()
+        .from(schema.activityPushTokens)
+        .where(
+          and(
+            eq(schema.activityPushTokens.userId, userId),
+            eq(schema.activityPushTokens.kind, 'update')
+          )
+        )
+      if (!row?.activityId) throw new Error('no card row with an activity')
+      return { ...row, activityId: row.activityId }
+    }
+
+    // The card of device 0 posts a rotated token while a push to its old one
+    // is on its way to APNs, which then calls the old one dead.
+    const rotateDuringPush = async (
+      push: (service: Layer.Layer<PushService>) => Promise<unknown>
+    ) => {
+      const { activityId } = await updateRow()
+      let reached = () => {}
+      const atSend = new Promise<void>((resolve) => {
+        reached = resolve
+      })
+      let release = () => {}
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const sent: LiveActivityPushMessage[] = []
+      const run = push(
+        Layer.succeed(PushService, {
+          sendBatch: () => Effect.succeed([]),
+          sendLiveActivity: (message) =>
+            Effect.gen(function* () {
+              sent.push(message)
+              if (message.to !== 'update-0') {
+                return {
+                  id: `apns-${crypto.randomUUID()}`,
+                  status: 'ok' as const,
+                }
+              }
+              reached()
+              yield* Effect.promise(() => released)
+              return yield* new PushTokenInvalidatedError({
+                message: 'gone',
+                reason: 'ExpiredToken',
+              })
+            }),
+        })
+      )
+      await atSend
+      await asDevice(
+        registerActivityToken({
+          deviceTokenId: devices[0],
+          activityId,
+          updateToken: 'update-0-rotated',
+        })
+      )
+      release()
+      await run
+      return { activityId, sent }
+    }
+
+    const pushesToDevice0 = (sent: ReadonlyArray<LiveActivityPushMessage>) =>
+      Arr.filter(sent, (m) => m.to === 'start-0' || m.to.startsWith('update-0'))
+
+    it('rotatedToken: keeps the card that posted a rotated token while a batch pushed its old one', async () => {
+      await seedTokens([])
+      await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
+      await db
+        .delete(schema.notifications)
+        .where(eq(schema.notifications.userId, userId))
+      const [message] = await enqueueCarePushes(1)
+      if (!message) throw new Error('no care push enqueued')
+      const { activityId, sent } = await rotateDuringPush((service) =>
+        runWorker([message], service)
+      )
+
+      expect(await updateRow()).toMatchObject({
+        activityId,
+        token: 'update-0-rotated',
+        status: 'active',
+        lastFailedAt: null,
+      })
+      expect(
+        pushesToDevice0(sent),
+        'pushes of the batch that held the old token'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the next batch to the device that still shows its card'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0-rotated' }])
+    })
+
+    it('keeps the card that posted a rotated token while an End push went to its old one', async () => {
+      await seedTokens([0])
+      await setDue(new Date(Date.now() + 7 * 86_400_000))
+      const rotated = await rotateDuringPush((service) =>
+        Effect.runPromise(
+          syncCards(userId, 'keep').pipe(
+            Effect.provide(Layer.mergeAll(RepositoriesLive, service)),
+            Effect.provideService(References.MinimumLogLevel, 'None')
+          )
+        )
+      ).finally(() => setDue(new Date(Date.now() - 86_400_000)))
+
+      expect(rotated.sent).toMatchObject([
+        { _tag: 'LiveActivityEnd', to: 'update-0' },
+      ])
+      expect(await updateRow()).toMatchObject({
+        activityId: rotated.activityId,
+        token: 'update-0-rotated',
+        status: 'active',
+        lastFailedAt: null,
+      })
     })
   }
 )
