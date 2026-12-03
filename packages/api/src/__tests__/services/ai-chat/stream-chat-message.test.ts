@@ -369,23 +369,19 @@ describe('streamChatMessage', () => {
     expect(result).toBeDefined()
   })
 
-  it('strips providerMetadata from forwarded chunks and keeps the other fields', async () => {
+  it('forwards providerMetadata on chunks unchanged', async () => {
     const toolOutput = {
       type: 'tool-output-available',
       toolCallId: 'call-1',
       output: { diagnosisId: 'diag-123' },
+      providerMetadata: { openai: { itemId: 'fc_1' } },
     }
 
     const result = await Effect.runPromise(
       streamChatMessage(testConversation, { message: 'Is it sick?' }).pipe(
         Effect.provide(
           createTestLayer({
-            uiChunks: [
-              {
-                ...toolOutput,
-                providerMetadata: { openai: { itemId: 'fc_1' } },
-              },
-            ],
+            uiChunks: [toolOutput],
           })
         )
       )
