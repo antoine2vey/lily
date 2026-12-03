@@ -607,7 +607,6 @@ const discardPoisonMessage = (
     const alerter = yield* Alerter
     const deadLetterRepo = yield* DeadLetterRepository
     const notificationRepo = yield* NotificationDelivery
-    const sql = yield* SqlClient.SqlClient
 
     const headline = pipe(error, Str.split('\n'), Array.headNonEmpty)
 
@@ -629,7 +628,9 @@ const discardPoisonMessage = (
     }
     // One transaction, so a redelivery finds the dead letter and the failed
     // rows together or not at all. The first write runs in a savepoint: a
-    // payload Postgres refuses must not abort the write of its raw text.
+    // payload Postgres refuses must not abort the write of its raw text. A
+    // refused value is an `UnknownError`; any other reason, a deadlock among
+    // them, ends the transaction so that it runs again.
     const written = yield* transactQuietly(
       Effect.gen(function* () {
         const claimedIds = yield* Option.match(ids.messageId, {
@@ -644,16 +645,16 @@ const discardPoisonMessage = (
               Array.flatten
             ),
         })
-        const stored = yield* sql
-          .withTransaction(deadLetterRepo.create({ ...deadLetter, payload }))
-          .pipe(
-            Effect.catchTag('SqlError', () =>
-              deadLetterRepo.create({
-                ...deadLetter,
-                payload: toPostgresText(rawData),
-              })
-            )
+        const stored = yield* transactQuietly(
+          deadLetterRepo.create({ ...deadLetter, payload })
+        ).pipe(
+          Effect.catchReason('SqlError', 'UnknownError', () =>
+            deadLetterRepo.create({
+              ...deadLetter,
+              payload: toPostgresText(rawData),
+            })
           )
+        )
         yield* Effect.forEach(
           Array.chunksOf(claimedIds, MAX_NOTIFICATION_IDS),
           (chunk) => notificationRepo.markManyAsFailed(chunk, headline),

@@ -691,6 +691,23 @@ describe('captured contexts', () => {
   })
 })
 
+// alertDeadLetterOnce sends its alert inside its transaction, and a rerun
+// would send it again.
+const RAW_TRANSACTIONS = [TRANSACT, 'services/notification-scheduler/worker.ts']
+
+describe('transactions', () => {
+  it('open through transact or transactQuietly, which run a deadlocked one again', () => {
+    const openers = files
+      .filter((file) => /\.withTransaction\b/.test(codeOf(file)))
+      .map(name)
+
+    expect(
+      openers.sort(),
+      'A transaction opened with sql.withTransaction ends with the deadlock Postgres ends it for. Open it with transact or transactQuietly, and keep its body safe to run again.'
+    ).toEqual([...RAW_TRANSACTIONS].sort())
+  })
+})
+
 const MINT = 'shared/src/services/file/stored-ref-mint.ts'
 const storedRefWriters = serverCode.filter(
   (file) => relative(PACKAGES, file) !== MINT

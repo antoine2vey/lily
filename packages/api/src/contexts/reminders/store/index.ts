@@ -14,7 +14,7 @@ import {
   ReminderStore,
   type StoredReminder,
 } from '@lily/api/contexts/reminders/store/rows'
-import type { Transaction } from '@lily/api/kernel/transact'
+import { type Transaction, transactQuietly } from '@lily/api/kernel/transact'
 import { CanopyRepository } from '@lily/api/repositories/canopy.repository'
 import type { DelegationRepository } from '@lily/api/repositories/delegation.repository'
 import {
@@ -46,7 +46,7 @@ import {
   pipe,
   Schema,
 } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
+import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export type StoreContext =
@@ -355,9 +355,8 @@ export const apply = (
 > =>
   Effect.gen(function* () {
     if (Array.isReadonlyArrayEmpty(changes)) return
-    const sql = yield* SqlClient.SqlClient
     const store = yield* ReminderStore
-    yield* sql.withTransaction(
+    yield* transactQuietly(
       store.writeReminders({
         removeIds: pipe(
           changes,

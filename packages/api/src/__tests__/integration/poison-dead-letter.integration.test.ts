@@ -151,5 +151,40 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(alerts).toHaveLength(1)
       }
     )
+
+    it('runs the discard again when Postgres ends it at the dead letter, and keeps the entry as JSON', async () => {
+      await pool.query(`
+        CREATE FUNCTION deadlock_first_dead_letter() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF nextval('deadlock_dead_letter_runs') = 1 THEN
+            RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01';
+          END IF;
+          RETURN NULL;
+        END $$`)
+      await pool.query('CREATE SEQUENCE deadlock_dead_letter_runs')
+      await pool.query(
+        `CREATE TRIGGER deadlock_first_dead_letter AFTER INSERT ON dead_letter_messages FOR EACH ROW EXECUTE FUNCTION deadlock_first_dead_letter()`
+      )
+      const raw = '{"id":"msg-deadlock","topic":"bogus"}'
+      try {
+        const { acked, alerts } = await consume(raw)
+
+        const stored = await db.execute(
+          sql`SELECT original_message_id, jsonb_typeof(payload) AS type FROM dead_letter_messages`
+        )
+        expect(stored.rows).toEqual([
+          { original_message_id: 'msg-deadlock', type: 'object' },
+        ])
+        expect(acked).toEqual([raw])
+        expect(alerts).toHaveLength(1)
+      } finally {
+        await pool.query(
+          'DROP TRIGGER deadlock_first_dead_letter ON dead_letter_messages'
+        )
+        await pool.query('DROP FUNCTION deadlock_first_dead_letter()')
+        await pool.query('DROP SEQUENCE deadlock_dead_letter_runs')
+      }
+    })
   }
 )

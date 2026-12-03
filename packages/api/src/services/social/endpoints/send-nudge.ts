@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import { FollowRepository } from '@lily/api/repositories/follow.repository'
 import { UserRepository } from '@lily/api/repositories/user.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
@@ -13,7 +14,6 @@ import {
   UserNotFoundError,
 } from '@lily/shared'
 import { DateTime, Duration, Effect } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
 
 export const sendNudge = Effect.fn('SocialService.sendNudge')(function* (
   params: NudgeRequest
@@ -51,8 +51,7 @@ export const sendNudge = Effect.fn('SocialService.sendNudge')(function* (
     }
   }
 
-  const sql = yield* SqlClient.SqlClient
-  const notification = yield* sql.withTransaction(
+  const notification = yield* transactQuietly(
     followRepo
       .recordNudge(currentUserId, targetUserId)
       .pipe(

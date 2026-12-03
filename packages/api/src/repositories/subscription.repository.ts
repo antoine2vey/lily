@@ -1,5 +1,5 @@
 import { pinAccounts } from '@lily/api/kernel/locks'
-import type { Transaction } from '@lily/api/kernel/transact'
+import { type Transaction, transactQuietly } from '@lily/api/kernel/transact'
 import { expectWritten } from '@lily/api/kernel/written'
 import { getPaginationParams } from '@lily/api/repositories/helpers/pagination'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
@@ -234,6 +234,10 @@ export const SubscriptionRepositoryLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* PgDrizzle.PgDrizzle
     const client = yield* SqlClient.SqlClient
+    const inTransaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+      transactQuietly(body).pipe(
+        Effect.provideService(SqlClient.SqlClient, client)
+      )
 
     // The id as the users row answers it, in lowercase.
     const heldAccountId = Effect.fn('SubscriptionRepository.heldAccountId')(
@@ -577,7 +581,7 @@ export const SubscriptionRepositoryLive = Layer.effect(
           )
 
         return { reservationId, usage } satisfies ReservedUsage
-      }, client.withTransaction),
+      }, inTransaction),
 
       releaseUsage: Effect.fn('SubscriptionRepository.releaseUsage')(function* (
         reservationId: ReservationId
@@ -616,7 +620,7 @@ export const SubscriptionRepositoryLive = Layer.effect(
               () => new ReservationSettledMeanwhile()
             ),
             Effect.as(true),
-            client.withTransaction,
+            inTransaction,
             Effect.catchTag('ReservationSettledMeanwhile', () =>
               Effect.succeed(false)
             )
