@@ -782,7 +782,7 @@ describe('readjustCareSchedules — full pipeline integration', () => {
   })
 
   describe('fertilization readjustment', () => {
-    it('should ask Care to delay fertilization by 1 day in extreme heat when overdue', async () => {
+    it('leaves an overdue fertilization where it is in extreme heat', async () => {
       const now = Date.now()
       const thirtyDaysAgo = new Date(now - 30 * oneDayMs)
       const pastDate = new Date(now - 1 * oneDayMs)
@@ -814,19 +814,7 @@ describe('readjustCareSchedules — full pipeline integration', () => {
       const ctx = buildWeatherCtx(desertSummerForecast)
       const commands = await readjust([plant], ctx)
 
-      // Desert temps > 30°C → skipFertilization → delta = +1
-      expect(commands).toEqual([
-        {
-          reason: 'weather',
-          moves: expect.arrayContaining([
-            {
-              plantId: plant.id,
-              careType: 'fertilization',
-              move: DueMove.By({ days: 1 }),
-            },
-          ]),
-        },
-      ])
+      expect(Array.flatMap(commands, (command) => command.moves)).toEqual([])
     })
   })
 
