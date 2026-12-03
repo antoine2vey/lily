@@ -432,14 +432,15 @@ export function calculateScheduleDelta(
   const maxDelay = Math.ceil(plant.wateringFrequencyDays / 2)
   const cappedDelta = Math.max(-maxDelay, Math.min(rawDelta, maxDelay))
 
-  // The due day may not land before today, nor on the day of the last
-  // watering, and an acceleration never moves it later.
+  // An overdue due day stays until the plant is watered. Any other due day
+  // may not land before today, nor on the day of the last watering, and an
+  // acceleration never moves it later.
   const toEarliestDay = CareDays.daysBetween(
     dueDay,
     CareDays.latest(today, CareDays.addDays(lastWateredDay, 1))
   )
   const wateringDaysDelta =
-    rawDelta < 0 && toEarliestDay >= 0
+    CareDays.isBefore(dueDay, today) || (rawDelta < 0 && toEarliestDay >= 0)
       ? 0
       : Math.max(cappedDelta, toEarliestDay)
 
