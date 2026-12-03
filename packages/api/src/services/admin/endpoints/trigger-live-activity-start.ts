@@ -36,11 +36,12 @@ export const triggerLiveActivityStart = (userId: string) =>
               apnsId,
             })
           ),
+          // The response names what APNs said of the token the push went to.
           Match.orElse(
             ({ kind, reason }): Outcome => ({
               deviceTokenId,
               push,
-              kind,
+              kind: kind === 'token-replaced' ? 'token-invalidated' : kind,
               reason,
             })
           )

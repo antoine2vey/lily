@@ -21,15 +21,12 @@ export const createMockActivityPushTokenRepository = (
   const inactiveDevices = new Set<string>(data.inactiveDeviceTokenIds ?? [])
 
   const endActive = (
-    activityId: string,
+    holds: (row: ActivityPushToken) => boolean,
     stamps: Partial<ActivityPushToken>
   ): Effect.Effect<ActivityPushToken | null> =>
     Effect.sync(() =>
       pipe(
-        Array.findFirstIndex(
-          store,
-          (t) => t.activityId === activityId && t.status === 'active'
-        ),
+        Array.findFirstIndex(store, (t) => holds(t) && t.status === 'active'),
         Option.flatMap((idx) =>
           pipe(
             Array.get(store, idx),
@@ -119,9 +116,12 @@ export const createMockActivityPushTokenRepository = (
         store.push(row)
         return row
       }),
-    markEnded: (activityId) => endActive(activityId, {}),
-    markTokenInvalidated: (activityId) =>
-      endActive(activityId, { lastFailedAt: new Date() }),
+    markEnded: (activityId) =>
+      endActive((row) => row.activityId === activityId, {}),
+    markTokenInvalidated: (activityId, token) =>
+      endActive((row) => row.activityId === activityId && row.token === token, {
+        lastFailedAt: new Date(),
+      }),
     expireStaleOlderThan: (cutoff) =>
       Effect.sync(() => {
         const cutoffMs = cutoff.getTime()
