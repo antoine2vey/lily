@@ -94,7 +94,7 @@ export interface IActivityPushTokenRepository {
   ) => Effect.Effect<ActivityPushToken | null, SqlError>
   /**
    * `markEnded` for a card whose update token APNs called dead. Null too when
-   * the card posted another token since.
+   * the card posted another token since, or the device another card.
    */
   readonly markTokenInvalidated: (
     activityId: string,
@@ -112,8 +112,10 @@ export interface IActivityPushTokenRepository {
     userId: string,
     keepDeviceTokenId: string
   ) => Effect.Effect<number, SqlError>
-  readonly endStartTokenByDeviceTokenId: (
-    deviceTokenId: string
+  /** Ends no row when the device registered another start token since. */
+  readonly markStartTokenInvalidated: (
+    deviceTokenId: string,
+    token: string
   ) => Effect.Effect<number, SqlError>
   readonly expireUnconfirmedStartTokens: (params: {
     unconfirmedOlderThan: Date
@@ -367,22 +369,24 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
         return Array.length(rows)
       }),
 
-      // Targeted invalidation: APNs returned BadDeviceToken/Unregistered for a
-      // specific device's start-row, so mark it `ended`. The next registration
-      // re-activates it with whatever token the device vends; for a genuinely
+      // Targeted invalidation: APNs returned BadDeviceToken/Unregistered for
+      // the token of a device's start-row, so mark the row `ended` while it
+      // still holds that token. The next registration re-activates it with
+      // whatever token the device vends; for a genuinely
       // bad token (e.g. a dev-build sandbox token) it simply retries until the
       // device provides a valid one — harmless now that retiring no longer
       // touches `device_tokens.is_active` (see retire-start-token.ts).
-      endStartTokenByDeviceTokenId: Effect.fn(
-        'ActivityPushTokenRepository.endStartTokenByDeviceTokenId'
-      )(function* (deviceTokenId: string) {
+      markStartTokenInvalidated: Effect.fn(
+        'ActivityPushTokenRepository.markStartTokenInvalidated'
+      )(function* (deviceTokenId: string, token: string) {
         const rows = yield* transitionEach(db, 'ActivityToken', {
           from: ['active'],
           to: 'ended',
           also: { updatedAt: nowAsDate() },
           where: and(
             eq(activityPushTokens.deviceTokenId, deviceTokenId),
-            eq(activityPushTokens.kind, 'start')
+            eq(activityPushTokens.kind, 'start'),
+            eq(activityPushTokens.token, token)
           ),
         })
         return Array.length(rows)

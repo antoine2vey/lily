@@ -180,14 +180,15 @@ export const createMockActivityPushTokenRepository = (
         })
         return count
       }),
-    endStartTokenByDeviceTokenId: (deviceTokenId) =>
+    markStartTokenInvalidated: (deviceTokenId, token) =>
       Effect.sync(() => {
         let count = 0
         Array.forEach(store, (row, i) => {
           if (
             row.kind === 'start' &&
             row.status === 'active' &&
-            row.deviceTokenId === deviceTokenId
+            row.deviceTokenId === deviceTokenId &&
+            row.token === token
           ) {
             store[i] = { ...row, status: 'ended', updatedAt: new Date() }
             count++
