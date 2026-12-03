@@ -6,6 +6,8 @@ import {
 } from '@lily/api/__tests__/integration/absence-layers'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
+import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
+import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { createMockWeatherRepository } from '@lily/api/__tests__/mocks/weather.repository'
 import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
@@ -13,6 +15,7 @@ import { Absence } from '@lily/api/contexts/absence'
 import { CareReadsLive } from '@lily/api/contexts/care'
 import { ReminderStoreLive } from '@lily/api/contexts/reminders'
 import { CanopyRepositoryLive } from '@lily/api/repositories/canopy.repository'
+import { CareLogRepositoryLive } from '@lily/api/repositories/care-log.repository'
 import { CareScheduleRepositoryLive } from '@lily/api/repositories/care-schedule.repository'
 import { DelegationRepositoryLive } from '@lily/api/repositories/delegation.repository'
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
@@ -20,6 +23,7 @@ import { NotificationDeliveryLive } from '@lily/api/repositories/notification-de
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
 import { pollAndTransition } from '@lily/api/services/delegation-scheduler/scheduler'
+import { updateUserSettings } from '@lily/api/services/user/endpoints/update-user-settings'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { CareDay, DelegationDateError, Rating, ZoneName } from '@lily/shared'
@@ -246,6 +250,51 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(await delegationStatuses()).toEqual(['pending'])
       }
     )
+
+    it('opens a delegation that starts tomorrow in New York once a Paris account follows its device there', async () => {
+      const owner = await user('owner', 'Europe/Paris')
+      const caretaker = await user('caretaker', 'America/New_York')
+      const fern = await plantDueOn(owner, '2024-06-18')
+      const sevenPmInNewYork = '2024-06-16T23:00:00Z'
+      const openFromNewYork = () =>
+        at(
+          sevenPmInNewYork,
+          Effect.flatMap(Absence, (absence) =>
+            absence.openDelegation({
+              by: owner,
+              caretakerId: caretaker,
+              start: DateTime.fromDateUnsafe(picked('2024-06-17')),
+              end: DateTime.fromDateUnsafe(picked('2024-06-20')),
+              message: Option.none(),
+              plantIds: [fern],
+            })
+          )
+        )
+
+      const beforeTheMove = await openFromNewYork()
+      const moved = await at(
+        sevenPmInNewYork,
+        updateUserSettings({
+          timezone: ZoneName.make('America/New_York'),
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              createMockCurrentUser({ id: owner }),
+              createMockRateLimiterService(),
+              CareLogRepositoryLive
+            )
+          )
+        )
+      )
+      const afterTheMove = await openFromNewYork()
+
+      expect(failureOf(beforeTheMove)).toBeInstanceOf(DelegationDateError)
+      expect(Exit.isSuccess(moved)).toBe(true)
+      expect(afterTheMove).toEqual(
+        Exit.succeed({ delegationId: expect.any(String) })
+      )
+      expect(await delegationStatuses()).toEqual(['pending'])
+    })
 
     it('refuses a delegation that starts on the day its owner is in', async () => {
       const owner = await user('owner', 'Pacific/Kiritimati')

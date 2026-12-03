@@ -496,20 +496,23 @@ export function setupNotificationListeners(
 }
 
 /**
- * Get the device's IANA timezone in canonical form ("Asia/Calcutta" becomes
- * "Asia/Kolkata"). Returns UTC when the device reports none or an unknown one.
+ * The device's IANA timezone in canonical form ("Asia/Calcutta" becomes
+ * "Asia/Kolkata"), or none when the device reports none or an unknown one.
  */
-export function getDeviceTimezone(): ZoneName {
+export function deviceZone(): Option.Option<ZoneName> {
   try {
     return pipe(
       Option.fromNullishOr(Intl.DateTimeFormat().resolvedOptions().timeZone),
-      Option.flatMap(Schema.decodeUnknownOption(ZoneName)),
-      Option.getOrElse(() => DEFAULT_ZONE)
+      Option.flatMap(Schema.decodeUnknownOption(ZoneName))
     )
   } catch {
-    return DEFAULT_ZONE
+    return Option.none()
   }
 }
+
+/** `deviceZone`, or UTC when the device reports none or an unknown one. */
+export const getDeviceTimezone = (): ZoneName =>
+  Option.getOrElse(deviceZone(), () => DEFAULT_ZONE)
 
 /**
  * Get the device's preferred language as a supported LanguageCode.
