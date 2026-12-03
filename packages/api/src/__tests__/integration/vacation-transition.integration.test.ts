@@ -703,6 +703,46 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toEqual(['handed back', 'own', 'tended by an account that is gone'])
     })
 
+    it('leaves a care that was overdue before the vacation on its due day and moves one that came due while away', async () => {
+      const ann = await user('ann', {
+        vacationStatus: 'active',
+        vacationStart: new Date(Date.now() - 5 * DAY_MS),
+        vacationEnd: new Date(Date.now() + 2 * DAY_MS),
+      })
+      const dueOn = async (name: string, dueAt: Date) => {
+        const id = await plant(name, ann.id)
+        await db
+          .update(schema.plantCareSchedules)
+          .set({ nextCareAt: dueAt, dueDay: careDayOf(dueAt) })
+          .where(eq(schema.plantCareSchedules.plantId, id))
+      }
+      const twoDaysBeforeTheStart = new Date(Date.now() - 7 * DAY_MS)
+      await dueOn('overdue before', twoDaysBeforeTheStart)
+      await dueOn('due on the start day', new Date(Date.now() - 5 * DAY_MS))
+      await dueOn('due while away', new Date(Date.now() - 2 * DAY_MS))
+
+      expect(await run(returnFromVacation(ann.id))).toEqual(Exit.void)
+
+      const schedules = await db
+        .select({
+          plantId: schema.plantCareSchedules.plantId,
+          dueDay: schema.plantCareSchedules.dueDay,
+        })
+        .from(schema.plantCareSchedules)
+      expect(
+        Object.fromEntries(
+          Arr.map(schedules, (schedule) => [
+            names.get(schedule.plantId),
+            schedule.dueDay,
+          ])
+        )
+      ).toEqual({
+        'overdue before': careDayOf(twoDaysBeforeTheStart),
+        'due on the start day': careDayOf(new Date(Date.now() + DAY_MS)),
+        'due while away': careDayOf(new Date(Date.now() + 3 * DAY_MS)),
+      })
+    })
+
     it('gives a caretaker back the reminders of the plants they care for', async () => {
       const owner = await user('owner', { vacationStatus: 'none' })
       const ann = await user('ann', {
