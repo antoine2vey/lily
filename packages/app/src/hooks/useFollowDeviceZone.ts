@@ -47,23 +47,33 @@ const followDeviceZone = (userId: string): Effect.Effect<boolean> =>
 
 /**
  * Keeps the account zone on the device zone while `userId` is signed in,
- * checked when the session opens and whenever the app becomes active. The
- * account zone sets care days, reminder times and picked vacation and
- * delegation days, so a move refetches every query.
+ * checked when the session opens and whenever the app becomes active, one
+ * check at a time. The account zone sets care days, reminder times and picked
+ * vacation and delegation days, so a move refetches every query.
  */
 export function useFollowDeviceZone(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   useEffect(() => {
     if (userId === undefined) return
-    const follow = () =>
+    let following = false
+    const follow = () => {
+      if (following) return
+      following = true
       Effect.runFork(
         Effect.flatMap(followDeviceZone(userId), (moved) =>
           moved
             ? Effect.promise(() => queryClient.invalidateQueries())
             : Effect.void
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              following = false
+            })
+          )
         )
       )
+    }
     follow()
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') follow()
