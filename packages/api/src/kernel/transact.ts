@@ -9,16 +9,18 @@ import {
   Array,
   absurd,
   Context,
+  Duration,
   Effect,
   identity,
   Option,
+  Random,
   Ref,
   type Result,
   type Schema,
   Tracer,
 } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import type { SqlError } from 'effect/sql/SqlError'
+import { isSqlError, type SqlError } from 'effect/sql/SqlError'
 
 export interface Decision<W, E, A, N = never> {
   readonly writes: ReadonlyArray<W>
@@ -127,11 +129,52 @@ const afterTheTransaction =
       Tracer.ParentSpan
     )(registeredIn) as Context.Context<R>
 
+const DEADLOCK_RERUNS = 2
+const DEADLOCK_PAUSE = Duration.millis(50)
+
+/**
+ * Postgres breaks a deadlock by ending one of its transactions with SQLSTATE
+ * 40P01, which the client reports as this reason.
+ */
+const isDeadlock = (error: unknown): error is SqlError =>
+  isSqlError(error) && error.reason._tag === 'DeadlockError'
+
+/**
+ * Runs `transaction` again, from its first statement, when Postgres ended it
+ * to break a deadlock: `DEADLOCK_RERUNS` times at most, after a pause that
+ * grows and varies, so two victims do not meet again at once. The count goes
+ * on the span around the transaction as `db.deadlock.reruns`.
+ */
+const rerunningDeadlocks = <A, E, R>(
+  transaction: Effect.Effect<A, E, R>,
+  rerun = 1
+): Effect.Effect<A, E, R> =>
+  Effect.catchIf(
+    transaction,
+    (error) => rerun <= DEADLOCK_RERUNS && isDeadlock(error),
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.annotateCurrentSpan('db.deadlock.reruns', rerun)
+        yield* Effect.logWarning('Transaction deadlocked, running it again', {
+          rerun,
+        })
+        const jitter = yield* Random.nextBetween(1, 2)
+        yield* Effect.sleep(Duration.times(DEADLOCK_PAUSE, rerun * jitter))
+        return yield* rerunningDeadlocks(transaction, rerun + 1)
+      })
+  )
+
 /**
  * One transaction (a savepoint when the caller already holds one) with no
  * relay wake, for a body that appends nothing to the outbox. What the body
  * registered with `afterCommit` runs here when this is the outermost
  * transaction, and goes to the transaction around it otherwise.
+ *
+ * The outermost transaction runs again when Postgres ended it to break a
+ * deadlock, so its body must be safe to repeat. Whatever it does outside
+ * the database either goes through `afterCommit`, which a rolled back run
+ * drops, or is a read or a delete that a second run repeats without harm.
+ * A savepoint is not run again: the transaction around it is over.
  */
 export const transactQuietly = <A, E, R>(
   body: Effect.Effect<A, E, R>
@@ -143,6 +186,19 @@ export const transactQuietly = <A, E, R>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const around = yield* Effect.serviceOption(Transaction)
+    const onTheClient = yield* Effect.serviceOption(sql.transactionService)
+    const once = oneTransaction(sql, around, body)
+    return yield* Option.isNone(around) && Option.isNone(onTheClient)
+      ? rerunningDeadlocks(once)
+      : once
+  })
+
+const oneTransaction = <A, E, R>(
+  sql: SqlClient.SqlClient,
+  around: Option.Option<Transaction['Service']>,
+  body: Effect.Effect<A, E, R>
+): Effect.Effect<A, E | SqlError, Exclude<R, Transaction>> =>
+  Effect.gen(function* () {
     const registered = yield* Ref.make<ReadonlyArray<Effect.Effect<void>>>([])
     const held = yield* Option.match(
       Option.flatMap(around, (outer) => outer.held),
