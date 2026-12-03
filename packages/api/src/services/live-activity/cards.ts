@@ -116,9 +116,8 @@ const pushCard = (
       ),
       Match.when({ kind: 'token-invalidated' }, ({ reason }) =>
         (push === 'start' ? Effect.logWarning : Effect.logInfo)(
-          `[live-activity] LA ${push} token invalidated`,
-          { deviceTokenId, reason }
-        )
+          `[live-activity] LA ${push} token invalidated`
+        ).pipe(Effect.annotateLogs({ deviceTokenId, reason }))
       ),
       Match.orElse(({ kind, reason }) =>
         Effect.logWarning(
@@ -130,11 +129,17 @@ const pushCard = (
     return { push, deviceTokenId, outcome }
   })
 
-const markEnded = (card: ActivityPushToken) =>
+const markEnded = (
+  card: ActivityPushToken,
+  by: 'end-push' | 'token-invalidated'
+) =>
   Effect.flatMap(ActivityPushTokenRepository, (repo) =>
     Option.match(Option.fromNullishOr(card.activityId), {
       onNone: () => Effect.void,
-      onSome: (id) => Effect.asVoid(repo.markEnded(id)),
+      onSome: (id) =>
+        Effect.asVoid(
+          by === 'end-push' ? repo.markEnded(id) : repo.markTokenInvalidated(id)
+        ),
     })
   )
 
@@ -153,11 +158,14 @@ const endCards = (cards: ReadonlyArray<ActivityPushToken>) =>
           to: card.token,
           dismissalPolicy: 'immediate',
         },
-        markEnded(card)
+        markEnded(card, 'token-invalidated')
       ).pipe(
         Effect.tap(({ outcome }) =>
-          outcome.kind === 'accepted' ? markEnded(card) : Effect.void
-        )
+          outcome.kind === 'accepted'
+            ? markEnded(card, 'end-push')
+            : Effect.void
+        ),
+        Effect.annotateLogs('activityId', card.activityId)
       ),
     { concurrency: 'unbounded' }
   )
@@ -173,8 +181,8 @@ const updateCards = (
         'update',
         card.deviceTokenId,
         { _tag: 'LiveActivityUpdate', to: card.token, contentState },
-        markEnded(card)
-      ),
+        markEnded(card, 'token-invalidated')
+      ).pipe(Effect.annotateLogs('activityId', card.activityId)),
     { concurrency: 'unbounded' }
   )
 
