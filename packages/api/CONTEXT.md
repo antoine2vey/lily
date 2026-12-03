@@ -40,7 +40,7 @@ Care covers plants and their life, their care schedules, the care history, care 
 | **Frequency** | The number of care days between two cares of a schedule. At least 1. | |
 | **Due day** | The care day on which a schedule's next care should happen. A new schedule's first due day is the day it is created. It is stored with the schedule, and it stays the same calendar day when the owner changes timezone. | "due date" as an instant |
 | **Weather adjustment** | A change to the number of days until the next watering, computed from current weather, recent history and forecast at the care context's location. | |
-| **Due-day move** | A change of a schedule's due day that no care caused. A care plan sets it to a day, the weather shifts it by whole days, the end of a vacation pushes later every line that came due while the owner was away, and reviving a dead plant restarts every line at today plus its frequency. | "reschedule" for a recompute after a care |
+| **Due-day move** | A change of a schedule's due day that no care caused. A care plan sets it to a day, the weather shifts it by whole days, the end of a vacation pushes later every line that came due while the owner was away, and reviving a dead plant restarts every line at today plus its frequency. The weather never moves an overdue due day: the schedule stays overdue until its care is recorded. | "reschedule" for a recompute after a care |
 
 ### Care status
 

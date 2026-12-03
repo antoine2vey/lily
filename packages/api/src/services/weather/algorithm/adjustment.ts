@@ -432,14 +432,15 @@ export function calculateScheduleDelta(
   const maxDelay = Math.ceil(plant.wateringFrequencyDays / 2)
   const cappedDelta = Math.max(-maxDelay, Math.min(rawDelta, maxDelay))
 
-  // The due day may not land before today, nor on the day of the last
-  // watering, and an acceleration never moves it later.
+  // An overdue due day stays until the plant is watered. Any other due day
+  // may not land before today, nor on the day of the last watering, and an
+  // acceleration never moves it later.
   const toEarliestDay = CareDays.daysBetween(
     dueDay,
     CareDays.latest(today, CareDays.addDays(lastWateredDay, 1))
   )
   const wateringDaysDelta =
-    rawDelta < 0 && toEarliestDay >= 0
+    CareDays.isBefore(dueDay, today) || (rawDelta < 0 && toEarliestDay >= 0)
       ? 0
       : Math.max(cappedDelta, toEarliestDay)
 
@@ -458,8 +459,8 @@ export function calculateScheduleDelta(
     Match.orElse(() => undefined)
   )
 
-  // --- Fertilization delta ---
-  // Only push by +1 day if fertilization is due/overdue AND conditions are extreme
+  // Extreme conditions hold a fertilization due today until tomorrow. An
+  // overdue one stays overdue.
   const fertCheck = pipe(
     Array.head(forecast),
     Option.map((day) => checkFertilizationSkip(day)),
@@ -471,11 +472,7 @@ export function calculateScheduleDelta(
   let fertilizationDaysDelta = 0
   let fertilizationReason: string | undefined
 
-  if (
-    plant.fertilizationDueDay !== null &&
-    !CareDays.isBefore(today, plant.fertilizationDueDay) &&
-    fertCheck.skip
-  ) {
+  if (plant.fertilizationDueDay === today && fertCheck.skip) {
     fertilizationDaysDelta = 1
     fertilizationReason = fertCheck.reason
   }

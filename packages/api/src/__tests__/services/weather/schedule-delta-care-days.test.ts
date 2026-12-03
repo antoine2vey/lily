@@ -4,6 +4,7 @@ import {
   makeSchedulePlant,
   mockHeatWaveHistory,
   mockWeatherDataModerate,
+  tropicalMonsoonForecast,
 } from '@lily/api/__tests__/fixtures/weather'
 import { calculateScheduleDelta } from '@lily/api/services/weather/algorithm/adjustment'
 import { CareDay, CareDays, ZoneName } from '@lily/shared'
@@ -29,6 +30,7 @@ const wateringDelta = (care: {
   readonly frequency: number
   readonly isOutdoor: boolean
   readonly weather: ReturnType<typeof buildWeatherCtx>
+  readonly latitude?: number
 }) =>
   calculateScheduleDelta(
     makeSchedulePlant({
@@ -38,7 +40,8 @@ const wateringDelta = (care: {
       wateringDueDay: CareDay.make(care.dueDay),
     }),
     care.weather,
-    parisDayOf(care.now)
+    parisDayOf(care.now),
+    care.latitude
   ).wateringDaysDelta
 
 const dueThreeDaysAfter = (wateredAt: string, dueDay: string) =>
@@ -95,5 +98,60 @@ describe('calculateScheduleDelta counts in care days', () => {
         weather: buildWeatherCtx(hotWeekForecast, mockHeatWaveHistory),
       })
     ).toBe(0)
+  })
+
+  it.each([
+    { plant: 'an outdoor plant', isOutdoor: true },
+    { plant: 'an indoor plant', isOutdoor: false },
+    {
+      plant: 'an indoor plant at a known latitude',
+      isOutdoor: false,
+      latitude: 48.86,
+    },
+  ])(
+    'leaves $plant due 2026-08-17 overdue on the mornings of 08-18 and 08-20 under neutral weather',
+    ({ isOutdoor, latitude }) => {
+      const deltaOn = (now: string) =>
+        wateringDelta({
+          wateredAt: '2026-08-10T07:00:00Z',
+          dueDay: '2026-08-17',
+          now,
+          frequency: 7,
+          isOutdoor,
+          weather: moderateWeek,
+          ...(latitude === undefined ? {} : { latitude }),
+        })
+
+      expect({
+        august18At6: deltaOn('2026-08-18T04:00:00Z'),
+        august20At6: deltaOn('2026-08-20T04:00:00Z'),
+      }).toEqual({ august18At6: 0, august20At6: 0 })
+    }
+  )
+
+  it('leaves an overdue due day where it is when the weather asks for water later', () => {
+    expect(
+      wateringDelta({
+        wateredAt: '2026-08-10T07:00:00Z',
+        dueDay: '2026-08-17',
+        now: '2026-08-18T04:00:00Z',
+        frequency: 7,
+        isOutdoor: true,
+        weather: buildWeatherCtx(tropicalMonsoonForecast),
+      })
+    ).toBe(0)
+  })
+
+  it('still delays a plant due today when the weather asks for water later', () => {
+    expect(
+      wateringDelta({
+        wateredAt: '2026-08-10T07:00:00Z',
+        dueDay: '2026-08-17',
+        now: '2026-08-17T04:00:00Z',
+        frequency: 7,
+        isOutdoor: true,
+        weather: buildWeatherCtx(tropicalMonsoonForecast),
+      })
+    ).toBeGreaterThan(0)
   })
 })

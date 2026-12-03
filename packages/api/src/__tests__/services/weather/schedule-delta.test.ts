@@ -467,7 +467,19 @@ describe('calculateScheduleDelta', () => {
   })
 
   describe('fertilization delta', () => {
-    it('Fertilization due + extreme heat → delta = +1', () => {
+    it('Fertilization due today + extreme heat → delta = +1', () => {
+      const plant = makeSchedulePlant({
+        wateringFrequencyDays: 7,
+        isOutdoor: true,
+        fertilizationFrequencyDays: 30,
+        fertilizationDueDay: today,
+      })
+      const ctx = buildWeatherCtx(desertSummerForecast)
+      const delta = calculateScheduleDelta(plant, ctx, today)
+      expect(delta.fertilizationDaysDelta).toBe(1)
+    })
+
+    it('Fertilization overdue + extreme heat → delta = 0', () => {
       const plant = makeSchedulePlant({
         wateringFrequencyDays: 7,
         isOutdoor: true,
@@ -476,7 +488,7 @@ describe('calculateScheduleDelta', () => {
       })
       const ctx = buildWeatherCtx(desertSummerForecast)
       const delta = calculateScheduleDelta(plant, ctx, today)
-      expect(delta.fertilizationDaysDelta).toBe(1)
+      expect(delta.fertilizationDaysDelta).toBe(0)
     })
 
     it('Fertilization due + moderate temp → delta = 0', () => {
