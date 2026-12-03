@@ -102,11 +102,13 @@ const heldReplies = () => {
   }
 }
 
-// The server keeps the zone of the last PUT that reached it.
+// The server keeps the zone of the last PUT that reached it, and refuses
+// every PUT while it is down.
 const account = (zone: string) => {
-  const server = { zone }
+  const server = { zone, down: false }
   stubApi(({ method, path, body }: SentRequest) => {
     if (method !== 'PUT' || path !== '/users/settings') return undefined
+    if (server.down) return { status: 503 }
     server.zone = (body as { timezone: string }).timezone
     return ok(encodeSettings({ ...mockUserSettings, ...(body as object) }))
   })
@@ -586,5 +588,98 @@ describe('useFollowDeviceZone', () => {
       record: 'Europe/Paris',
       account: 'Europe/Paris',
     })
+  })
+
+  it('ends on the device zone when the replies come back reversed and the device returns to the first zone', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const server = account('Europe/Paris')
+    const app = listenToAppState()
+    const wire = onTheWire()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(wire.requests).toHaveLength(1))
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(wire.requests).toHaveLength(2))
+
+    await wire.land(0)
+    await wire.land(1)
+    await wire.answer(1)
+    await wire.answer(0)
+    onDevice('America/New_York')
+    await threeMoreActivations(app, wire)
+
+    expect({ record: stored.get(keyOf(ANN)), account: server.zone }).toEqual({
+      record: 'America/New_York',
+      account: 'America/New_York',
+    })
+  })
+
+  it('ends on the device zone when an earlier reply comes after the next request was sent, the next reply is lost, and the device returns', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const server = account('Europe/Paris')
+    const app = listenToAppState()
+    const wire = onTheWire()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(wire.requests).toHaveLength(1))
+    await wire.land(0)
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(wire.requests).toHaveLength(2))
+
+    await wire.answer(0)
+    await wire.land(1)
+    onDevice('America/New_York')
+    await threeMoreActivations(app, wire)
+
+    expect({ record: stored.get(keyOf(ANN)), account: server.zone }).toEqual({
+      record: 'America/New_York',
+      account: 'America/New_York',
+    })
+  })
+
+  it('ends on the device zone when the send on the way back fails before the first reply comes', async () => {
+    onDevice('America/New_York')
+    const stored = storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const server = account('Europe/Paris')
+    const app = listenToAppState()
+    const wire = onTheWire()
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await waitFor(() => expect(wire.requests).toHaveLength(1))
+    await wire.land(0)
+    onDevice('Asia/Tokyo')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(wire.requests).toHaveLength(2))
+    await wire.deliver(1)
+    onDevice('America/New_York')
+    await app.becomes('inactive', 'active')
+    await waitFor(() => expect(wire.requests).toHaveLength(3))
+
+    server.down = true
+    await wire.deliver(2)
+    server.down = false
+    await wire.answer(0)
+    await threeMoreActivations(app, wire)
+
+    expect({ record: stored.get(keyOf(ANN)), account: server.zone }).toEqual({
+      record: 'America/New_York',
+      account: 'America/New_York',
+    })
+  })
+
+  it('sends nothing while the record cannot be cleared', async () => {
+    onDevice('America/New_York')
+    storage({ [keyOf(ANN)]: 'Europe/Paris' })
+    const api = settingsApi()
+    const app = listenToAppState()
+    jest.mocked(AsyncStorage.removeItem).mockRejectedValue(new Error('disk'))
+
+    renderQueryHook(() => useFollowDeviceZone(ANN))
+    await settle()
+    await app.becomes('background', 'active')
+    await settle()
+
+    expect(api.sent).toEqual([])
   })
 })
