@@ -53,7 +53,7 @@ import {
   Match,
   Option,
   pipe,
-  Record,
+  type Record,
   Schedule,
   Stream,
 } from 'effect'
@@ -109,11 +109,8 @@ const SSE_HEADERS = {
   connection: 'keep-alive',
 }
 
-// ai@6.0.82 clients parse chunks with z.strictObject and reject providerMetadata (#216)
 const toSseEvent = (chunk: Record.ReadonlyRecord<string, unknown>) =>
-  encoder.encode(
-    `data: ${JSON.stringify(Record.remove(chunk, 'providerMetadata'))}\n\n`
-  )
+  encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`)
 
 const uiStreamToSse = (
   stream: AsyncIterable<Record.ReadonlyRecord<string, unknown>>,
