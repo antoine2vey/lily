@@ -190,6 +190,10 @@ const rerunningDeadlocks = <A, E, R>(
  * the database either goes through `afterCommit`, which a rolled back run
  * drops, or is a read or a delete that a second run repeats without harm.
  * A savepoint is not run again: the transaction around it is over.
+ *
+ * Only a run that rolled back runs again. The effects registered with
+ * `afterCommit` run once, after the commit, and a deadlock one of them dies
+ * of reaches the caller.
  */
 export const transactQuietly = <A, E, R>(
   body: Effect.Effect<A, E, R>
@@ -202,17 +206,33 @@ export const transactQuietly = <A, E, R>(
     const sql = yield* SqlClient.SqlClient
     const around = yield* Effect.serviceOption(Transaction)
     const onTheClient = yield* Effect.serviceOption(sql.transactionService)
-    const once = oneTransaction(sql, around, body)
-    return yield* Option.isNone(around) && Option.isNone(onTheClient)
+    const once = oneRun(sql, around, body)
+    const [result, registered] = yield* Option.isNone(around) &&
+    Option.isNone(onTheClient)
       ? rerunningDeadlocks(once)
       : once
+    yield* Option.match(around, {
+      onNone: () => Effect.forEach(registered, identity, { discard: true }),
+      onSome: (outer) =>
+        Effect.forEach(registered, outer.afterCommit, { discard: true }),
+    })
+    return result
   })
 
-const oneTransaction = <A, E, R>(
+/**
+ * One run of the body in a transaction, to its commit or its rollback. A run
+ * that commits answers what the body registered with `afterCommit`, and a
+ * run that rolls back drops it.
+ */
+const oneRun = <A, E, R>(
   sql: SqlClient.SqlClient,
   around: Option.Option<Transaction['Service']>,
   body: Effect.Effect<A, E, R>
-): Effect.Effect<A, E | SqlError, Exclude<R, Transaction>> =>
+): Effect.Effect<
+  readonly [A, ReadonlyArray<Effect.Effect<void>>],
+  E | SqlError,
+  Exclude<R, Transaction>
+> =>
   Effect.gen(function* () {
     const registered = yield* Ref.make<ReadonlyArray<Effect.Effect<void>>>([])
     const held = yield* Option.match(
@@ -243,13 +263,7 @@ const oneTransaction = <A, E, R>(
         )
       )
       .pipe(Effect.onError(() => Ref.set(held, atEntry)))
-    const committed = yield* Ref.get(registered)
-    yield* Option.match(around, {
-      onNone: () => Effect.forEach(committed, identity, { discard: true }),
-      onSome: (outer) =>
-        Effect.forEach(committed, outer.afterCommit, { discard: true }),
-    })
-    return result
+    return [result, yield* Ref.get(registered)] as const
   })
 
 /**
