@@ -45,6 +45,8 @@ packages/api/models/la-start.qnt la_lost_post_any_post - scenarios # before 367,
 packages/api/models/la-start.qnt la_end_first oneCardOnScreen breaks # before 367, gap 3
 packages/api/models/la-start.qnt la_end_delivered noDuplicateCard,oneCardOnScreen holds
 packages/api/models/la-start.qnt la_stale_started_at - scenarios # 367 gap 4, createActivity before its fix
+packages/api/models/la-start.qnt la_rotated_token - scenarios
+packages/api/models/la-start.qnt la_end_by_activity - scenarios # before 519, a rejected token ends the row of a card that posted a newer one
 packages/api/models/usage-reservation.qnt usage_current neverOverLimit,repliesWithinPlan,noChargeWithoutReply,noUnitTakenByAnotherRefund,settledExactlyOnce,refusedTurnStoresNothing holds
 packages/api/models/usage-reservation.qnt usage_check_then_count neverOverLimit breaks # before 80
 packages/api/models/usage-reservation.qnt usage_check_then_count noChargeWithoutReply breaks # before 80

@@ -1135,6 +1135,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     const pushesToDevice0 = (sent: ReadonlyArray<LiveActivityPushMessage>) =>
       Arr.filter(sent, (m) => m.to === 'start-0' || m.to.startsWith('update-0'))
 
+    // Replays the run of the same name in packages/api/models/la-start.qnt.
     it('rotatedToken: keeps the card that posted a rotated token while a batch pushed its old one', async () => {
       await seedTokens([])
       await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
