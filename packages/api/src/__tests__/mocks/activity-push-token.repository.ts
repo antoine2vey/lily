@@ -220,6 +220,21 @@ export const createMockActivityPushTokenRepository = (
         })
         return claimed
       }),
+    releaseStartClaim: (deviceTokenId, activityId) =>
+      Effect.sync(() => {
+        let count = 0
+        Array.forEach(store, (row, i) => {
+          if (
+            row.kind === 'start' &&
+            row.deviceTokenId === deviceTokenId &&
+            row.startActivityId === activityId
+          ) {
+            store[i] = { ...row, lastStartSentAt: null, startActivityId: null }
+            count++
+          }
+        })
+        return count
+      }),
     expireUnconfirmedStartTokens: (params) =>
       Effect.sync(() => {
         const unconfirmedMs = params.unconfirmedOlderThan.getTime()

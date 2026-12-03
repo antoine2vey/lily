@@ -4,7 +4,7 @@ import type { CanopyRepository } from '@lily/api/repositories/canopy.repository'
 import type { CareLogRepository } from '@lily/api/repositories/care-log.repository'
 import type { UserRepository } from '@lily/api/repositories/user.repository'
 import { buildLiveActivityContentState } from '@lily/api/services/care-tasks/helpers/group-tasks'
-import { retireStartTokenForDevice } from '@lily/api/services/live-activity/retire-start-token'
+import { retireRejectedStart } from '@lily/api/services/live-activity/retire-start-token'
 import { PushService } from '@lily/api/services/push/service'
 import {
   LA_CARD_LIFE,
@@ -26,7 +26,8 @@ import type { SqlError } from 'effect/sql/SqlError'
 // preferred time) falls through to the start path and creates another
 // identical card, and the server has no update token to end the first one.
 // So the guard spans the longest the card can stay on screen, which stays
-// under the 24h cadence of the next day's reminder.
+// under the 24h cadence of the next day's reminder. A start APNs rejected put
+// no card on the device, so its claim is released.
 const LA_START_COOLDOWN = LA_CARD_LIFE
 
 export type CardOutcome =
@@ -279,6 +280,11 @@ const sendStarts = (
       startTokenCount: startable.length,
     })
     const alert = start.alert(contentState)
+    // A claim that passed the cooldown leaves the device as it was once it is
+    // released. A forced one may have replaced the claim of a card on screen.
+    const releasable = start.bypassCooldown
+      ? Option.none()
+      : Option.some(activityId)
     return yield* Effect.forEach(
       startable,
       (tok) =>
@@ -293,7 +299,7 @@ const sendStarts = (
             alert,
           },
           Effect.as(
-            retireStartTokenForDevice(tok.deviceTokenId, tok.token),
+            retireRejectedStart(tok.deviceTokenId, tok.token, releasable),
             'token-invalidated'
           )
         ),

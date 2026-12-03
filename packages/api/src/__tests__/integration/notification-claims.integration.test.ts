@@ -1425,6 +1425,33 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         ])
       })
 
+      const releaseStart = (activityId: string) =>
+        Effect.flatMap(ActivityPushTokenRepository, (repo) =>
+          repo.releaseStartClaim(deviceTokenId, activityId)
+        )
+
+      it('frees the device again once the claim of its start is released', async () => {
+        await insertStartToken()
+
+        expect(await run(claimStart)).toEqual([deviceTokenId])
+        expect(await run(releaseStart('start-a'))).toBe(1)
+
+        expect(await run(claimStartAs(userId, 'start-b'))).toEqual([
+          deviceTokenId,
+        ])
+      })
+
+      it('keeps the device held when a release names another start than the one holding it', async () => {
+        await insertStartToken()
+
+        expect(await run(claimStartAs(userId, 'start-b'))).toEqual([
+          deviceTokenId,
+        ])
+        expect(await run(releaseStart('start-a'))).toBe(0)
+
+        expect(await run(claimStart)).toEqual([])
+      })
+
       it('frees the device again once its unconfirmed start is older than the cutoff', async () => {
         await insertStartToken({ lastStartSentAt: minutesAgo(781) })
 

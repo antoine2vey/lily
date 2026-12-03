@@ -127,6 +127,11 @@ export interface IActivityPushTokenRepository {
     cutoff: Date,
     activityId: string
   ) => Effect.Effect<ReadonlyArray<string>, SqlError>
+  /** Undoes the claim of start `activityId`. A later claim stays. */
+  readonly releaseStartClaim: (
+    deviceTokenId: string,
+    activityId: string
+  ) => Effect.Effect<number, SqlError>
 }
 
 export class ActivityPushTokenRepository extends Context.Service<
@@ -428,6 +433,27 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
           )
           .returning({ deviceTokenId: activityPushTokens.deviceTokenId })
         return Array.map(rows, (row) => row.deviceTokenId)
+      }),
+
+      releaseStartClaim: Effect.fn(
+        'ActivityPushTokenRepository.releaseStartClaim'
+      )(function* (deviceTokenId: string, activityId: string) {
+        const rows = yield* db
+          .update(activityPushTokens)
+          .set({
+            lastStartSentAt: null,
+            startActivityId: null,
+            updatedAt: nowAsDate(),
+          })
+          .where(
+            and(
+              eq(activityPushTokens.deviceTokenId, deviceTokenId),
+              eq(activityPushTokens.kind, 'start'),
+              eq(activityPushTokens.startActivityId, activityId)
+            )
+          )
+          .returning({ id: activityPushTokens.id })
+        return Array.length(rows)
       }),
 
       // Background sweep: kills start-tokens that have never been confirmed

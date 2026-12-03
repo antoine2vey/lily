@@ -1,8 +1,8 @@
 import { createMockActivityPushTokenRepository } from '@lily/api/__tests__/mocks/activity-push-token.repository'
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
-import { retireStartTokenForDevice } from '@lily/api/services/live-activity/retire-start-token'
+import { retireRejectedStart } from '@lily/api/services/live-activity/retire-start-token'
 import type { ActivityPushToken } from '@lily/shared'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const startToken = (deviceTokenId: string): ActivityPushToken => ({
@@ -23,7 +23,7 @@ const startToken = (deviceTokenId: string): ActivityPushToken => ({
   updatedAt: new Date(),
 })
 
-describe('retireStartTokenForDevice', () => {
+describe('retireRejectedStart', () => {
   it('ends the active start-token row for the device', async () => {
     const deviceTokenId = 'device-1'
     const repoLayer = createMockActivityPushTokenRepository({
@@ -32,7 +32,11 @@ describe('retireStartTokenForDevice', () => {
 
     const remainingActive = await Effect.runPromise(
       Effect.gen(function* () {
-        yield* retireStartTokenForDevice(deviceTokenId, 'apns-start-token')
+        yield* retireRejectedStart(
+          deviceTokenId,
+          'apns-start-token',
+          Option.none()
+        )
         const repo = yield* ActivityPushTokenRepository
         return yield* repo.findStartTokensByUserId('user-1')
       }).pipe(Effect.provide(repoLayer))
@@ -45,7 +49,11 @@ describe('retireStartTokenForDevice', () => {
   it('keeps the row active when it holds another token than the rejected one', async () => {
     const remainingActive = await Effect.runPromise(
       Effect.gen(function* () {
-        yield* retireStartTokenForDevice('device-1', 'apns-start-token-before')
+        yield* retireRejectedStart(
+          'device-1',
+          'apns-start-token-before',
+          Option.none()
+        )
         const repo = yield* ActivityPushTokenRepository
         return yield* repo.findStartTokensByUserId('user-1')
       }).pipe(
@@ -65,10 +73,10 @@ describe('retireStartTokenForDevice', () => {
     // NOT deactivate the shared Expo `device_token` (which drives regular
     // pushes). The explicit context type below is `ActivityPushTokenRepository`
     // ONLY — if anyone re-introduces a DeviceTokenRepository write into
-    // retireStartTokenForDevice, this assignment stops type-checking and CI's
+    // retireRejectedStart, this assignment stops type-checking and CI's
     // `bun run tsc` gate fails.
     const program: Effect.Effect<void, unknown, ActivityPushTokenRepository> =
-      retireStartTokenForDevice('device-1', 'apns-start-token')
+      retireRejectedStart('device-1', 'apns-start-token', Option.none())
 
     await Effect.runPromise(
       program.pipe(
