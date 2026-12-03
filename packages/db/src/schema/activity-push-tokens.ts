@@ -38,8 +38,9 @@ export const activityPushTokens = pgTable(
     // when a `kind='update'` row arrives for the same (userId, deviceTokenId).
     // Drives staleness eviction so we don't silently push to dead tokens.
     lastConfirmedAt: timestamp('last_confirmed_at', { withTimezone: true }),
-    // Set when an APNs send returns a non-success status. Reserved for a
-    // future change-detection / circuit-breaker pass; not load-bearing yet.
+    // Update rows only: when APNs called the card's update token dead, which
+    // ended the row. A post of the card clears it, so a set value on an ended
+    // row means the token died while the card may still have shown (#483).
     lastFailedAt: timestamp('last_failed_at', { withTimezone: true }),
     // Start rows only: when we last dispatched a push-to-start to this device.
     // The worker refuses to start another activity within a short cooldown so

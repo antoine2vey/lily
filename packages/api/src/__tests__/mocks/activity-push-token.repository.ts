@@ -20,6 +20,35 @@ export const createMockActivityPushTokenRepository = (
   const store: ActivityPushToken[] = [...(data.tokens ?? [])]
   const inactiveDevices = new Set<string>(data.inactiveDeviceTokenIds ?? [])
 
+  const endActive = (
+    activityId: string,
+    stamps: Partial<ActivityPushToken>
+  ): Effect.Effect<ActivityPushToken | null> =>
+    Effect.sync(() =>
+      pipe(
+        Array.findFirstIndex(
+          store,
+          (t) => t.activityId === activityId && t.status === 'active'
+        ),
+        Option.flatMap((idx) =>
+          pipe(
+            Array.get(store, idx),
+            Option.map((row) => {
+              const updated: ActivityPushToken = {
+                ...row,
+                ...stamps,
+                status: 'ended',
+                updatedAt: new Date(),
+              }
+              store[idx] = updated
+              return updated
+            })
+          )
+        ),
+        Option.getOrNull
+      )
+    )
+
   const service: IActivityPushTokenRepository = {
     findStartTokensByUserId: (userId) =>
       Effect.succeed(
@@ -90,30 +119,9 @@ export const createMockActivityPushTokenRepository = (
         store.push(row)
         return row
       }),
-    markEnded: (activityId) =>
-      Effect.sync(() =>
-        pipe(
-          Array.findFirstIndex(
-            store,
-            (t) => t.activityId === activityId && t.status === 'active'
-          ),
-          Option.flatMap((idx) =>
-            pipe(
-              Array.get(store, idx),
-              Option.map((row) => {
-                const updated: ActivityPushToken = {
-                  ...row,
-                  status: 'ended',
-                  updatedAt: new Date(),
-                }
-                store[idx] = updated
-                return updated
-              })
-            )
-          ),
-          Option.getOrNull
-        )
-      ),
+    markEnded: (activityId) => endActive(activityId, {}),
+    markTokenInvalidated: (activityId) =>
+      endActive(activityId, { lastFailedAt: new Date() }),
     expireStaleOlderThan: (cutoff) =>
       Effect.sync(() => {
         const cutoffMs = cutoff.getTime()

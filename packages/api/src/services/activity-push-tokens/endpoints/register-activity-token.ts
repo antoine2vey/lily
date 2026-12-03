@@ -8,7 +8,7 @@ import type {
   DeviceTokenNotFoundError,
   RegisterActivityTokenRequest,
 } from '@lily/shared'
-import { DateTime, Effect, Option } from 'effect'
+import { DateTime, Effect, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export const registerActivityToken = (
@@ -22,6 +22,8 @@ export const registerActivityToken = (
     const repo = yield* ActivityPushTokenRepository
     const { id: userId } = yield* CurrentUser
     const deviceTokenId = yield* requireOwnDeviceToken(request.deviceTokenId)
+
+    const earlier = yield* repo.findByActivityId(request.activityId)
 
     const endsAt = DateTime.toDateUtc(
       DateTime.addDuration(DateTime.nowUnsafe(), LA_CARD_LIFE)
@@ -43,5 +45,32 @@ export const registerActivityToken = (
       Option.fromNullishOr(request.startId)
     )
 
+    // The device still shows a card whose update token APNs called dead.
+    yield* pipe(
+      Option.fromNullishOr(earlier),
+      Option.flatMap(({ startedAt, lastFailedAt }) =>
+        Option.map(Option.fromNullishOr(lastFailedAt), (endedAt) => ({
+          startedAt,
+          endedAt,
+        }))
+      ),
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: ({ startedAt, endedAt }) =>
+          Effect.logWarning('[live-activity] LA card outlived its token').pipe(
+            Effect.annotateLogs({
+              activityId: request.activityId,
+              deviceTokenId,
+              startedAt: DateTime.formatIso(DateTime.makeUnsafe(startedAt)),
+              endedAt: DateTime.formatIso(DateTime.makeUnsafe(endedAt)),
+            })
+          ),
+      })
+    )
+
     return created
-  }).pipe(Effect.withSpan('ActivityPushTokensService.registerActivityToken'))
+  }).pipe(
+    Effect.withSpan('ActivityPushTokensService.registerActivityToken', {
+      attributes: { activityId: request.activityId },
+    })
+  )
