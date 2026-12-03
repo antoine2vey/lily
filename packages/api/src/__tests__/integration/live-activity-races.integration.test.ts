@@ -1048,6 +1048,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           endedAt: rejectedAt.toISOString(),
         }),
       })
+      expect(post.spans).toContainEqual({
+        name: 'ActivityPushTokensService.registerActivityToken',
+        attributes: expect.objectContaining({ activityId }),
+      })
       expect(post.value).toMatchObject({
         activityId,
         status: 'active',
