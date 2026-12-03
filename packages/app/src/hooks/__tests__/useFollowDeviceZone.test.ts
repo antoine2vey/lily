@@ -336,7 +336,7 @@ describe('useFollowDeviceZone', () => {
     await app.becomes('background', 'active')
 
     await waitFor(() => expect(api.sent).toHaveLength(2), afterApiRequest)
-    expect(stored.get(keyOf(ANN))).toBe('Europe/Paris')
+    expect(stored.has(keyOf(ANN))).toBe(false)
   })
 
   it('reports once the session opens after the layout mounted signed out', async () => {

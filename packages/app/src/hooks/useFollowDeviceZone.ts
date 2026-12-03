@@ -11,9 +11,6 @@ class ReportedZoneStorageError extends Data.TaggedError(
   'ReportedZoneStorageError'
 )<{ readonly cause: unknown }> {}
 
-// The client sets no timeout, and on Android its fetch waits forever.
-const REPORT_TIMEOUT = '15 seconds'
-
 const reportedZoneKey = (userId: string) => `@lily/reported_zone/${userId}`
 
 const storage = <A>(run: () => Promise<A>) =>
@@ -26,7 +23,11 @@ const storage = <A>(run: () => Promise<A>) =>
  * Moves the account to `zone` when it differs from the zone this device last
  * reported for the account, and says whether it moved. Comparing with the last
  * report, not with the account zone, keeps a zone the user picked in the
- * settings until the device itself changes zone. Every reply writes its own
+ * settings until the device itself changes zone.
+ *
+ * The record is cleared before the request and holds a zone only once a reply
+ * confirmed it, so a request whose reply is lost, or an app killed before the
+ * reply, is sent again on the next activation. Every reply writes its own
  * zone, so when two reports land out of order the record and the device
  * disagree and the next activation sends again.
  */
@@ -38,22 +39,16 @@ const followDeviceZone = (
   return Effect.gen(function* () {
     const reported = yield* storage(() => AsyncStorage.getItem(key))
     if (reported === zone) return false
+    yield* storage(() => AsyncStorage.removeItem(key))
     const updated = yield* Effect.promise(() =>
       runApiEffect('users', 'updateUserSettings', {
         payload: { timezone: zone },
       })
     )
-    return Result.isSuccess(updated)
+    if (Result.isFailure(updated)) return false
+    yield* storage(() => AsyncStorage.setItem(key, zone))
+    return true
   }).pipe(
-    Effect.timeoutOption(REPORT_TIMEOUT),
-    Effect.flatMap((sent) =>
-      Option.getOrElse(sent, () => false)
-        ? Effect.as(
-            storage(() => AsyncStorage.setItem(key, zone)),
-            true
-          )
-        : Effect.succeed(false)
-    ),
     Effect.catchTag('ReportedZoneStorageError', () => Effect.succeed(false))
   )
 }
