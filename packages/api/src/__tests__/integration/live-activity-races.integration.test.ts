@@ -25,7 +25,7 @@ import {
   expireStaleStartTokens,
 } from '@lily/api/services/activity-scheduler/scheduler'
 import type { CurrentUser } from '@lily/api/services/auth/middleware.types'
-import { syncCards } from '@lily/api/services/live-activity/cards'
+import { startCards, syncCards } from '@lily/api/services/live-activity/cards'
 import type { QueueMessage } from '@lily/api/services/message-queue/types'
 import { pollAndEnqueue } from '@lily/api/services/notification-scheduler/scheduler'
 import { processMessage } from '@lily/api/services/notification-scheduler/worker'
@@ -1309,6 +1309,33 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(
         count(await deliverBatch(), 'LiveActivityStart', 'start-0-rotated')
       ).toBe(1)
+    })
+
+    it('holds the device of an unconfirmed start after APNs rejected a forced start', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      await seedTokens([])
+      const accepted = await deliverBatch()
+      vi.setSystemTime(Date.now() + MINUTE)
+      await rejectDuringPush(
+        'start-0',
+        (service) =>
+          Effect.runPromise(
+            startCards(userId, {
+              alert: (state) => ({ title: state.title, body: state.headline }),
+              bypassCooldown: true,
+            }).pipe(
+              Effect.provide(Layer.mergeAll(RepositoriesLive, service)),
+              Effect.provideService(References.MinimumLogLevel, 'None')
+            )
+          ),
+        () => Promise.resolve()
+      )
+      await registerStart0('start-0-next')
+      vi.setSystemTime(Date.now() + 15 * MINUTE)
+      const next = await deliverBatch()
+
+      expect(count(accepted, 'LiveActivityStart', 'start-0')).toBe(1)
+      expect(count(next, 'LiveActivityStart', 'start-0-next')).toBe(0)
     })
   }
 )

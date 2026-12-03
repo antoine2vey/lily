@@ -1,5 +1,5 @@
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 // APNs returned a terminal token error (BadDeviceToken / Unregistered) for a
@@ -14,11 +14,20 @@ import type { SqlError } from 'effect/sql/SqlError'
 // notifications until the app happened to re-register. The Expo token's
 // lifecycle is owned by registration (`upsertByToken`) and explicit
 // unregister/logout (which deletes the row) — never by an LA-token failure.
-export const retireStartTokenForDevice = (
+//
+// `claim` names the start whose claim on the device goes with it: APNs put no
+// card on screen, so the next batch may start one.
+export const retireRejectedStart = (
   deviceTokenId: string,
-  token: string
+  token: string,
+  claim: Option.Option<string>
 ): Effect.Effect<void, SqlError, ActivityPushTokenRepository> =>
   Effect.gen(function* () {
     const activityRepo = yield* ActivityPushTokenRepository
     yield* activityRepo.markStartTokenInvalidated(deviceTokenId, token)
+    yield* Option.match(claim, {
+      onNone: () => Effect.void,
+      onSome: (activityId) =>
+        activityRepo.releaseStartClaim(deviceTokenId, activityId),
+    })
   })
