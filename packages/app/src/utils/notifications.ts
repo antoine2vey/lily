@@ -170,12 +170,14 @@ const fetchHeldActivityIds = async (
   }
 }
 
-type CardPresence = 'running' | 'onScreenWithoutUpdates' | 'gone'
+type CardPresence = 'running' | 'keepRow' | 'gone'
 
+// A state this build cannot name keeps its row: ending the row of a card
+// still on screen lets the next batch start a second card beside it.
 const presenceOf = Match.type<ActivityState>().pipe(
   Match.whenOr('active', 'stale', (): CardPresence => 'running'),
-  Match.when('ended', (): CardPresence => 'onScreenWithoutUpdates'),
-  Match.when('unknown', (): CardPresence => 'onScreenWithoutUpdates'),
+  Match.when('ended', (): CardPresence => 'keepRow'),
+  Match.when('unknown', (): CardPresence => 'keepRow'),
   Match.when('dismissed', (): CardPresence => 'gone'),
   Match.exhaustive
 )
@@ -186,11 +188,16 @@ const backgroundLaunchMayReadIncompleteCardList = (): boolean =>
 /**
  * Reconcile Live Activity state with the backend.
  *
- *   1. iOS has a running activity AND user has due care tasks → re-register
+ *   1. The server holds a card the device no longer lists, or lists as
+ *      dismissed → tell the server it ended, so the next batch starts a new
+ *      card (#534). Ask the server before reading the device, and skip this
+ *      on a background launch: packages/app/CLAUDE.md has why.
+ *
+ *   2. iOS has a running activity AND user has due care tasks → re-register
  *      the update token (server might have lost it via DB reset, or this
  *      is the cold-start path where the token never got posted yet).
  *
- *   2. iOS has a running activity BUT user has no due tasks → end the
+ *   3. iOS has a running activity BUT user has no due tasks → end the
  *      activity locally via ActivityKit (bypasses APNs dismissal budget,
  *      guaranteed to work). Tell the server to mark the row ended too.
  *
