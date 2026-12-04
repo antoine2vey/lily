@@ -1,3 +1,5 @@
+import type { OwnedDeviceTokenId } from '@lily/api/kernel/checked-ids'
+import { lockRowsNamed } from '@lily/api/kernel/locks'
 import { extractCount } from '@lily/api/repositories/helpers/pagination'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { deviceTokens } from '@lily/db/schema'
@@ -37,6 +39,15 @@ export interface IDeviceTokenRepository {
     data: CreateDeviceTokenData
   ) => Effect.Effect<DeviceToken | null, SqlError>
   readonly delete: (id: string) => Effect.Effect<DeviceToken | null, SqlError>
+  /**
+   * Pins the device row FOR KEY SHARE until the transaction ends, so a delete
+   * of the device waits for it. A delete cascades to the device's activity
+   * rows, so a transaction that writes them takes this first, in the order
+   * the cascade takes its locks. False when the device is gone.
+   */
+  readonly holdDevice: (
+    id: OwnedDeviceTokenId
+  ) => Effect.Effect<boolean, SqlError>
   readonly deleteByUserId: (userId: string) => Effect.Effect<void, SqlError>
   readonly countActiveByUserId: (
     userId: string
@@ -126,6 +137,21 @@ export const DeviceTokenRepositoryLive = Layer.effect(
           .where(eq(deviceTokens.id, id))
           .returning()
         return row ? mapToDeviceToken(row) : null
+      }),
+
+      holdDevice: Effect.fn('DeviceTokenRepository.holdDevice')(function* (
+        id: OwnedDeviceTokenId
+      ) {
+        const rows = yield* lockRowsNamed(
+          'DeviceToken',
+          'key share',
+          [id],
+          db
+            .select({ id: deviceTokens.id })
+            .from(deviceTokens)
+            .where(eq(deviceTokens.id, id))
+        )
+        return Array.isReadonlyArrayNonEmpty(rows)
       }),
 
       deleteByUserId: Effect.fn('DeviceTokenRepository.deleteByUserId')(
