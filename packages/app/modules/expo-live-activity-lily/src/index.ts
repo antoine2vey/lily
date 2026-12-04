@@ -9,7 +9,18 @@ export interface ActiveActivity {
   // The activity id the server's push-to-start put in the attributes.
   startId: string
   pushToken: string | null
+  // ActivityKit's `activityState`. A card the user swiped away can stay in
+  // `Activity.activities` as `dismissed`. `unknown` is a state this build
+  // does not know.
+  state: ActivityState
 }
+
+export type ActivityState =
+  | 'active'
+  | 'stale'
+  | 'ended'
+  | 'dismissed'
+  | 'unknown'
 
 interface EventSubscription {
   remove(): void
