@@ -19,8 +19,9 @@ import * as Device from 'expo-device'
 import * as Localization from 'expo-localization'
 import * as Notifications from 'expo-notifications'
 import type { Href, ImperativeRouter } from 'expo-router'
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import {
+  type ActivityState,
   endActivity as endLocalActivity,
   isPushToStartSupported,
   listActiveActivities,
@@ -131,46 +132,74 @@ const postActivityToken = async (
   }
 }
 
-/**
- * Notify the server that an activity has ended (we called `endActivity()`
- * locally because there's nothing left to do). Idempotent — ok if the
- * server already has the row marked ended.
- */
+const isUntaggedFailure = Schema.is(
+  Schema.TaggedStruct('UnknownError', { message: Schema.String })
+)
+
+const isActivityNotFound = Schema.is(
+  Schema.TaggedStruct('ActivityNotFoundError', {})
+)
+
 const postActivityEnded = async (activityId: string): Promise<void> => {
   try {
     await apiEffectRunner('activityPushTokens', 'endActivity', {
       params: { activityId },
     })
   } catch (err) {
-    // The DELETE might return 404 if the server already cleaned up — not
-    // worth logging as a warning in that case.
-    if (
-      err &&
-      typeof err === 'object' &&
-      'status' in err &&
-      err.status !== 404
-    ) {
+    if (!isActivityNotFound(err)) {
       console.warn('Failed to tell server activity ended', err)
     }
   }
 }
 
+const fetchHeldActivityIds = async (
+  deviceTokenId: string
+): Promise<ReadonlyArray<string>> => {
+  try {
+    const { activityIds } = await apiEffectRunner(
+      'activityPushTokens',
+      'listDeviceActivities',
+      { query: { deviceTokenId } }
+    )
+    return activityIds
+  } catch (err) {
+    if (!isUntaggedFailure(err)) {
+      console.warn('Failed to fetch the LA cards the server holds', err)
+    }
+    return []
+  }
+}
+
+type CardPresence = 'running' | 'keepRow' | 'gone'
+
+// A state this build cannot name keeps its row: ending the row of a card
+// still on screen lets the next batch start a second card beside it.
+const presenceOf = Match.type<ActivityState>().pipe(
+  Match.whenOr('active', 'stale', (): CardPresence => 'running'),
+  Match.when('ended', (): CardPresence => 'keepRow'),
+  Match.when('unknown', (): CardPresence => 'keepRow'),
+  Match.when('dismissed', (): CardPresence => 'gone'),
+  Match.exhaustive
+)
+
+const backgroundLaunchMayReadIncompleteCardList = (): boolean =>
+  AppState.currentState === 'background'
+
 /**
- * Reconcile Live Activity state with the backend on app foreground.
+ * Reconcile Live Activity state with the backend.
  *
- * Handles three cases by combining what iOS has on-device with what the
- * server thinks is due:
+ *   1. The server holds a card the device no longer lists, or lists as
+ *      dismissed → tell the server it ended, so the next batch starts a new
+ *      card (#534). Ask the server before reading the device, and skip this
+ *      on a background launch: packages/app/CLAUDE.md has why.
  *
- *   1. iOS has a running activity AND user has due care tasks → re-register
+ *   2. iOS has a running activity AND user has due care tasks → re-register
  *      the update token (server might have lost it via DB reset, or this
  *      is the cold-start path where the token never got posted yet).
  *
- *   2. iOS has a running activity BUT user has no due tasks → end the
+ *   3. iOS has a running activity BUT user has no due tasks → end the
  *      activity locally via ActivityKit (bypasses APNs dismissal budget,
  *      guaranteed to work). Tell the server to mark the row ended too.
- *
- *   3. iOS has no activity → nothing to do on the app side. The server's
- *      5-minute reconciliation sweep handles any stale active rows there.
  *
  * Safe to call repeatedly.
  */
@@ -179,8 +208,21 @@ export async function reconcileLiveActivityTokens(
 ): Promise<void> {
   if (Platform.OS !== 'ios') return
   try {
-    const active = await listActiveActivities()
-    if (active.length === 0) return
+    const held = backgroundLaunchMayReadIncompleteCardList()
+      ? []
+      : await fetchHeldActivityIds(deviceTokenId)
+    const listed = await listActiveActivities()
+    const onScreen = pipe(
+      Arr.filter(listed, (a) => presenceOf(a.state) !== 'gone'),
+      Arr.map((a) => a.activityId)
+    )
+    for (const activityId of held) {
+      if (!Arr.contains(onScreen, activityId)) {
+        await postActivityEnded(activityId)
+      }
+    }
+    const running = Arr.filter(listed, (a) => presenceOf(a.state) === 'running')
+    if (running.length === 0) return
 
     // Ask the server whether there are any care tasks that still need doing.
     // If zero, iOS's activity is stale and should be dismissed locally — the
@@ -198,7 +240,7 @@ export async function reconcileLiveActivityTokens(
       // accidentally dismiss a valid activity.
     }
 
-    for (const a of active) {
+    for (const a of running) {
       if (!hasRemainingTasks) {
         // End the activity on-device via ActivityKit. Bypasses APNs budget.
         await endLocalActivity(a.activityId)

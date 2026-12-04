@@ -9,10 +9,11 @@
 //   its UPDATE lands, so two writes a millisecond apart could invert.
 // - Two batches race. A redelivered message runs after the attempt it
 //   replaces, so a retry is a later run of one of the two.
-// - APNs rejects an update token exactly when its card left the device or
-//   holds a newer token. iOS rotates the token of a card on screen, and the
-//   app posts the new one at once: rotateToken is both. rotateStartToken is
-//   the same for the push-to-start token.
+// - APNs takes the update token a card on screen holds. It may take or reject
+//   any other: the token of a card that left the device, which it took on
+//   2026-12-04 (#534), or one the card replaced. iOS rotates the token of a
+//   card on screen, and the app posts the new one at once: rotateToken is
+//   both. rotateStartToken is the same for the push-to-start token.
 // - A PushConfigError behaves like a PushSendError, so Failed stands for both.
 // - An End push APNs accepts reaches the device. The End names no
 //   apns-expiration, so APNs stores it for an offline phone. APNs stores one
@@ -22,6 +23,11 @@
 //   carried in its attributes. A build that sends none confirms the latest
 //   start with any post, which la_confirm_any_post models: gap 2 of #367 is
 //   closed only for builds that send the id.
+// - The app reads a card the user swiped away as dismissed or absent, and
+//   every card on screen as present. A read that misses a card on screen
+//   would end its row in the reconcile. ActivityKit reads are
+//   reported incomplete on a launch in the background, so the app skips the
+//   end step there. Neither behavior is checked on a device here.
 // - The device keeps its device token row. Logging out deletes that row and
 //   both stamps with it.
 module la_start {
@@ -74,6 +80,8 @@ module la_start {
   // the cooldown with no card: the shape before #530, see
   // la_keep_rejected_claim.
   const RELEASE_REJECTED: bool
+  const REPORT_SWIPED: bool
+  const ASK_SERVER_BEFORE_SCREEN_READ: bool
 
   pure val UNCONFIRMED_TTL = 20160
   pure val CONFIRMED_TTL = 43200
@@ -94,6 +102,7 @@ module la_start {
   type Card = { id: int, sentAt: int, confirmed: bool, token: int }
   type Send = Delivered | Failed | PushTokenInvalidated
   type UpdateStatus = NoRow | Active | Ended | Expired
+  type ReconcileReading = NoReading | ServerHolds(int) | ScreenShows(Set[int])
 
   pure val WORKERS = Set("digest", "reminder")
   pure val NONE = -1
@@ -116,6 +125,7 @@ module la_start {
   var nextCard: int
   var writes: int
   var workers: str -> Worker
+  var firstReconcileReading: ReconcileReading
 
   pure def unresolved(
     sentAt: Stamp, confirmedAt: Stamp, startConfirmed: bool, t: int
@@ -135,6 +145,7 @@ module la_start {
 
   action init = all {
     now' = 0,
+    firstReconcileReading' = NoReading,
     startRow' = {
       active: true, startedAt: 0, lastStartSentAt: NEVER, lastConfirmedAt: NEVER,
       startActivity: NONE, startConfirmed: false, token: 0,
@@ -156,6 +167,7 @@ module la_start {
   action advanceTime(dt: int): bool = all {
     not(midBatch),
     now' = now + dt,
+    firstReconcileReading' = firstReconcileReading,
     cards' = cards.filter(c => now + dt - c.sentAt <= CARD_TTL),
     startRow' = startRow, updateRow' = updateRow,
     nextCard' = nextCard, writes' = writes, workers' = workers,
@@ -178,6 +190,7 @@ module la_start {
       sawStartConfirmed: startRow.startConfirmed,
       startId: NONE,
     }),
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes,
   }
@@ -187,9 +200,9 @@ module la_start {
   // An invalidated token ends the row that still holds it, and the batch goes
   // on to the start path unless the device posted since: the same card under
   // a newer token, or another card.
-  action stillShowsCard(w: str, failed: bool): bool = {
+  action stillShowsCard(w: str, failed: bool, apnsAcceptsUnheldToken: bool): bool = {
     val me = workers.get(w)
-    val invalidated = not(failed) and not(
+    val invalidated = not(failed) and not(apnsAcceptsUnheldToken) and not(
       cards.exists(c => c.id == me.sawActivity and c.token == me.sawToken)
     )
     val sameActivity = updateRow.activity == me.sawActivity
@@ -213,6 +226,7 @@ module la_start {
             and (sameToken or END_REJECTED == "activity")
         ) { ...updateRow, status: Ended }
         else updateRow,
+      firstReconcileReading' = firstReconcileReading,
       now' = now, startRow' = startRow, cards' = cards,
       nextCard' = nextCard, writes' = writes,
     }
@@ -246,6 +260,7 @@ module la_start {
         },
       nextCard' = if (blocked) nextCard else nextCard + 1,
       writes' = writes + 1,
+      firstReconcileReading' = firstReconcileReading,
       now' = now, updateRow' = updateRow, cards' = cards,
     }
   }
@@ -276,6 +291,7 @@ module la_start {
         lastStartSentAt: if (released) NEVER else startRow.lastStartSentAt,
         startActivity: if (released) NONE else startRow.startActivity,
       },
+      firstReconcileReading' = firstReconcileReading,
       now' = now, updateRow' = updateRow,
     }
   }
@@ -288,6 +304,7 @@ module la_start {
     startRow' = {
       ...startRow, active: true, startedAt: now, lastConfirmedAt: NEVER,
     },
+    firstReconcileReading' = firstReconcileReading,
     now' = now, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -298,6 +315,7 @@ module la_start {
     startRow.active,
     CONFIRM_MID_BATCH or not(midBatch),
     startRow' = { ...startRow, token: startRow.token + 1 },
+    firstReconcileReading' = firstReconcileReading,
     now' = now, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -330,6 +348,7 @@ module la_start {
       startConfirmed: startRow.startConfirmed or card.id == startRow.startActivity,
     },
     writes' = writes + 1,
+    firstReconcileReading' = firstReconcileReading,
     now' = now, nextCard' = nextCard, workers' = workers,
   }
 
@@ -347,17 +366,50 @@ module la_start {
     updateRow' =
       if (updateRow.activity == card.id) { ...updateRow, status: Ended }
       else updateRow,
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
 
-  // No server function: the user swipes a card away while the app is not
-  // running.
   action swipeAway(card: Card): bool = all {
     cards.contains(card),
     cards' = cards.exclude(Set(card)),
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow, updateRow' = updateRow,
     nextCard' = nextCard, writes' = writes, workers' = workers,
+  }
+
+  def serverHolds: int =
+    if (updateRow.status == Active) updateRow.activity else NONE
+
+  def screenShows: Set[int] = cards.map(c => c.id)
+
+  action reconcileLiveActivityTokensFirstReading = all {
+    firstReconcileReading' =
+      if (not(REPORT_SWIPED)) NoReading
+      else if (not(ASK_SERVER_BEFORE_SCREEN_READ)) ScreenShows(screenShows)
+      else if (serverHolds == NONE) NoReading
+      else ServerHolds(serverHolds),
+    now' = now, startRow' = startRow, updateRow' = updateRow, cards' = cards,
+    nextCard' = nextCard, writes' = writes, workers' = workers,
+  }
+
+  action reconcileLiveActivityTokensSecondReadingThenEnd = {
+    val heldButNotShown = match firstReconcileReading {
+      | NoReading => NONE
+      | ServerHolds(held) => if (screenShows.contains(held)) NONE else held
+      | ScreenShows(shown) =>
+        if (shown.contains(serverHolds)) NONE else serverHolds
+    }
+    all {
+      firstReconcileReading' = NoReading,
+      updateRow' =
+        if (heldButNotShown != NONE and serverHolds == heldButNotShown)
+          { ...updateRow, status: Ended }
+        else updateRow,
+      now' = now, startRow' = startRow, cards' = cards,
+      nextCard' = nextCard, writes' = writes, workers' = workers,
+    }
   }
 
   // live-activity/cards.ts endCards: an empty backlog ends the cards, whichever
@@ -371,6 +423,7 @@ module la_start {
     cards' =
       if (endDelivered) cards.filter(c => c.id != updateRow.activity)
       else cards,
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -380,6 +433,7 @@ module la_start {
     updateRow.status == Active,
     now - updateRow.startedAt > SOFT_TTL,
     updateRow' = { ...updateRow, status: Expired },
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -390,6 +444,7 @@ module la_start {
     if (startRow.lastConfirmedAt == NEVER) now - startRow.startedAt > UNCONFIRMED_TTL
     else now - startRow.lastConfirmedAt.minute > CONFIRMED_TTL,
     startRow' = { ...startRow, active: false },
+    firstReconcileReading' = firstReconcileReading,
     now' = now, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -401,7 +456,8 @@ module la_start {
     any {
       findActivities(w),
       nondet failed = Set(true, false).oneOf()
-      stillShowsCard(w, failed),
+      nondet apnsAcceptsUnheldToken = Set(true, false).oneOf()
+      stillShowsCard(w, failed, apnsAcceptsUnheldToken),
       claimStartTokens(w),
       nondet outcome = Set(Delivered, Failed, PushTokenInvalidated).oneOf()
       sendStarts(w, outcome),
@@ -418,6 +474,17 @@ module la_start {
     },
     nondet endDelivered = (if (END_PUSH_LOST) Set(true, false) else Set(true)).oneOf()
     endCards(endDelivered),
+    // Only where each changes the state: a step that changes nothing takes
+    // a sample from the traces the verdicts need.
+    all {
+      REPORT_SWIPED,
+      not(ASK_SERVER_BEFORE_SCREEN_READ) or serverHolds != NONE,
+      reconcileLiveActivityTokensFirstReading,
+    },
+    all {
+      firstReconcileReading != NoReading,
+      reconcileLiveActivityTokensSecondReadingThenEnd,
+    },
     expireStaleActivities,
     expireStaleStartTokens,
   }
@@ -429,6 +496,7 @@ module la_start {
   val oneCardOnScreen = cards.size() <= 1
 
   action unchanged = all {
+    firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow, updateRow' = updateRow, cards' = cards,
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
@@ -442,13 +510,15 @@ module la_start {
       all { workers.get(w).pc != Claimed, unchanged },
     })
 
-  action deliver(w: str): bool =
+  action batch(w: str, apnsAcceptsUnheldToken: bool): bool =
     findActivities(w)
       .then(any {
-        stillShowsCard(w, false),
+        stillShowsCard(w, false, apnsAcceptsUnheldToken),
         all { workers.get(w).pc != UpdatePath, unchanged },
       })
       .then(startIfDue(w))
+
+  action deliver(w: str): bool = batch(w, false)
 
   action sweep = any {
     expireStaleActivities,
@@ -559,7 +629,7 @@ module la_start {
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
       .then(findActivities("reminder"))
       .then(nondet card = cards.oneOf() rotateToken(card))
-      .then(stillShowsCard("reminder", false))
+      .then(stillShowsCard("reminder", false, false))
       .then(startIfDue("reminder"))
 
   // #525: the card the reminder read left the device. The digest finds its
@@ -573,7 +643,7 @@ module la_start {
       .then(findActivities("reminder"))
       .then(deliver("digest"))
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
-      .then(stillShowsCard("reminder", false))
+      .then(stillShowsCard("reminder", false, false))
       .then(startIfDue("reminder"))
 
   // #525: the app registers a new start token between the digest's claim and
@@ -599,6 +669,28 @@ module la_start {
   // #530: the same after the app registered a start token mid-batch.
   run rejectedRotatedStart =
     rotatedStartToken.then(advanceTime(15)).then(deliver("reminder"))
+
+  run swipedCard =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(nondet card = cards.oneOf() swipeAway(card))
+      .then(batch("reminder", true))
+      .expect(cards.size() == 0)
+      .then(reconcileLiveActivityTokensFirstReading)
+      .then(reconcileLiveActivityTokensSecondReadingThenEnd)
+      .then(batch("digest", true))
+
+  run startedMidReconcile =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(nondet card = cards.oneOf() swipeAway(card))
+      .then(reconcileLiveActivityTokensFirstReading)
+      .then(deliver("reminder"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(reconcileLiveActivityTokensSecondReadingThenEnd)
+      .then(deliver("digest"))
 }
 
 module la_current {
@@ -607,7 +699,8 @@ module la_current {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -621,6 +714,13 @@ module la_current {
     )
   run secondActivityTest = secondActivity.expect(oneCardOnScreen)
   run lostEndTest = lostEnd.expect(cards.size() == 1)
+  run swipedCardTest = swipedCard.expect(
+    cards == Set({ id: 1, sentAt: 0, confirmed: false, token: 0 })
+  )
+  run startedMidReconcileTest = startedMidReconcile.expect(
+    cards == Set({ id: 1, sentAt: 0, confirmed: true, token: 0 })
+      and updateRow.status == Active and updateRow.activity == 1
+  )
 }
 
 module la_no_guard {
@@ -629,7 +729,8 @@ module la_no_guard {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -641,7 +742,8 @@ module la_cooldown15 {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 2)
@@ -653,7 +755,8 @@ module la_check_then_send {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -665,7 +768,8 @@ module la_hard_cap_12h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenReminderTest = digestThenReminder.expect(cards.size() == 1)
@@ -681,7 +785,8 @@ module la_soft_ttl_10h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run lateReminderOnConfirmedCardTest =
@@ -694,7 +799,8 @@ module la_cooldown10h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run digestThenLateReminderTest =
@@ -707,7 +813,8 @@ module la_confirm_mid_batch {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(noDuplicateCard)
@@ -719,7 +826,8 @@ module la_confirm_any_post {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run confirmMidBatchTest = confirmMidBatch.expect(not(noDuplicateCard))
@@ -731,7 +839,8 @@ module la_lost_post {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run lostPostTest = lostPost.expect(noDuplicateCard)
@@ -743,7 +852,8 @@ module la_lost_post_any_post {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run lostPostTest = lostPost.expect(not(noDuplicateCard))
@@ -755,7 +865,8 @@ module la_end_first {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run lostEndTest = lostEnd.expect(not(oneCardOnScreen))
@@ -767,7 +878,8 @@ module la_end_delivered {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run secondActivityTest = secondActivity.expect(oneCardOnScreen)
@@ -779,7 +891,8 @@ module la_stale_started_at {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = false, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run secondActivityTest = secondActivity.expect(not(oneCardOnScreen))
@@ -791,7 +904,8 @@ module la_rotated_token {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run rotatedTokenTest = rotatedToken.expect(
@@ -813,7 +927,8 @@ module la_keep_rejected_claim {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = false
+    RELEASE_REJECTED = false,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run rejectedStartTest = rejectedStart.expect(cards.size() == 0)
@@ -826,7 +941,8 @@ module la_end_by_card_token {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "cardToken",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run rotatedTokenTest = rotatedToken.expect(oneCardOnScreen)
@@ -840,8 +956,36 @@ module la_end_by_activity {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "activity",
-    RELEASE_REJECTED = true
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run rotatedTokenTest = rotatedToken.expect(not(oneCardOnScreen))
+}
+
+module la_swipe_unreported {
+  import la_start(
+    GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
+    ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
+    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = false, ASK_SERVER_BEFORE_SCREEN_READ = true
+  ).*
+
+  run swipedCardTest = swipedCard.expect(cards.size() == 0)
+}
+
+module la_screen_read_before_ask {
+  import la_start(
+    GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
+    ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
+    LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
+    RELEASE_REJECTED = true,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = false
+  ).*
+
+  run startedMidReconcileTest =
+    startedMidReconcile.expect(not(oneCardOnScreen))
 }

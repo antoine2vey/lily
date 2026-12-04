@@ -9,7 +9,15 @@ export interface ActiveActivity {
   // The activity id the server's push-to-start put in the attributes.
   startId: string
   pushToken: string | null
+  state: ActivityState
 }
+
+export type ActivityState =
+  | 'active'
+  | 'stale'
+  | 'ended'
+  | 'dismissed'
+  | 'unknown'
 
 interface EventSubscription {
   remove(): void

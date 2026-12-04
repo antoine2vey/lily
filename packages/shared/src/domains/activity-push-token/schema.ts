@@ -44,3 +44,13 @@ export const RegisterActivityTokenRequest = Schema.Struct({
 })
 export type RegisterActivityTokenRequest =
   typeof RegisterActivityTokenRequest.Type
+
+export const DeviceActivityListRequest = Schema.Struct({
+  deviceTokenId: Schema.String,
+})
+export type DeviceActivityListRequest = typeof DeviceActivityListRequest.Type
+
+export const DeviceActivityListResponse = Schema.Struct({
+  activityIds: Schema.Array(Schema.String),
+})
+export type DeviceActivityListResponse = typeof DeviceActivityListResponse.Type

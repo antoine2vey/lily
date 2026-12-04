@@ -43,7 +43,7 @@ A term listed under **Avoid** is a synonym that means something else in this cod
 | **Glass** | Liquid Glass, the iOS 26 material that the tab bar, headers and floating buttons use when `useGlass` is true. | |
 | **Today widget** | The Home Screen widget that lists today's cares. It reads the snapshot the app last wrote to the App Group. | |
 | **Snapshot** | The JSON the app writes for the Today widget with `writeTodayWidgetSnapshot`. The Swift decoder in `templates/LilyWidgetsExtension/TodayWidgetSnapshot.swift` reads it, so its shape is a contract. | |
-| **Live Activity** | The Lock Screen and Dynamic Island card for the cares due now. The server starts and updates it by push. The app registers the push tokens and ends activities. | |
+| **Live Activity** | The Lock Screen and Dynamic Island card for the cares due now. The server starts and updates it by push. The app registers the push tokens, ends activities, and tells the server when the user removed one from the device. | |
 | **Push-to-start token** | The token iOS issues so the server can start a Live Activity while the app is not running. The app sends it to the api from `src/utils/notifications.ts`. | |
 
 ## Relationships

@@ -15,6 +15,19 @@ import ExpoModulesCore
 // the widget extension reads them verbatim. Keep the `CareTasksAttributes`
 // struct in sync with the shared schema in `@lily/shared/server`.
 
+// A card the user swiped away can stay in `Activity.activities` as
+// `.dismissed`, so JS needs the state to tell it from a card on screen.
+@available(iOS 16.2, *)
+private func activityStateName(_ state: ActivityState) -> String {
+  switch state {
+  case .active: return "active"
+  case .stale: return "stale"
+  case .ended: return "ended"
+  case .dismissed: return "dismissed"
+  @unknown default: return "unknown"
+  }
+}
+
 // No class-level `@available` gate — the module must instantiate on every
 // iOS version we support (down to 15.1) so JS can call `isPushToStartSupported`
 // and friends without crashing. Individual ActivityKit calls below gate at
@@ -51,6 +64,7 @@ public class ExpoLiveActivityLilyModule: Module {
             "activityId": activity.id,
             "startId": activity.attributes.activityId,
             "pushToken": token,
+            "state": activityStateName(activity.activityState),
           ]
         }
       }

@@ -63,6 +63,17 @@ export const createMockActivityPushTokenRepository = (
             t.userId === userId && t.kind === 'update' && t.status === 'active'
         )
       ),
+    findActiveActivitiesOnDevice: (userId, deviceTokenId) =>
+      Effect.succeed(
+        Array.filter(
+          store,
+          (t) =>
+            t.userId === userId &&
+            t.deviceTokenId === deviceTokenId &&
+            t.kind === 'update' &&
+            t.status === 'active'
+        )
+      ),
     findAllActiveUpdateTokens: Effect.sync(() =>
       Array.filter(store, (t) => t.kind === 'update' && t.status === 'active')
     ),

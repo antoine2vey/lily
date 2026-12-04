@@ -18,6 +18,7 @@ import { NotificationDeliveryLive } from '@lily/api/repositories/notification-de
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
 import { endActivity } from '@lily/api/services/activity-push-tokens/endpoints/end-activity'
+import { listDeviceActivities } from '@lily/api/services/activity-push-tokens/endpoints/list-device-activities'
 import { registerActivityToken } from '@lily/api/services/activity-push-tokens/endpoints/register-activity-token'
 import { registerStartToken } from '@lily/api/services/activity-push-tokens/endpoints/register-start-token'
 import {
@@ -1336,6 +1337,87 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
       expect(count(accepted, 'LiveActivityStart', 'start-0')).toBe(1)
       expect(count(next, 'LiveActivityStart', 'start-0-next')).toBe(0)
+    })
+
+    const replayAppReconcileOnDevice0 = async (
+      meanwhile: () => Promise<ReadonlyArray<string>>
+    ) => {
+      const { activityIds } = await asDevice(
+        listDeviceActivities({ deviceTokenId: devices[0] })
+      )
+      const shown = await meanwhile()
+      const reported: Array<{ activityId: string; ended: boolean }> = []
+      for (const activityId of activityIds) {
+        if (Arr.contains(shown, activityId)) continue
+        const exit = await Effect.runPromiseExit(
+          endActivity(activityId).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                RepositoriesLive,
+                createMockCurrentUser({ id: userId })
+              )
+            )
+          )
+        )
+        reported.push({ activityId, ended: Exit.isSuccess(exit) })
+      }
+      return reported
+    }
+
+    it('swipedCard: starts a card once the app reported the one the user swiped away', async () => {
+      await seedTokens([])
+      const swiped = startedOn(await deliverBatch(), 'start-0')
+      await confirm(swiped, 'update-0')
+
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the batch that still holds the card the user swiped away'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
+
+      expect(
+        await replayAppReconcileOnDevice0(() => Promise.resolve([])),
+        'cards the app reported once the device showed none'
+      ).toEqual([{ activityId: swiped, ended: true }])
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the batch after the app reported the swiped card'
+      ).toMatchObject([{ _tag: 'LiveActivityStart', to: 'start-0' }])
+    })
+
+    it('startedMidReconcile: keeps the card that started and posted while the app reported the one before it', async () => {
+      await seedTokens([])
+      const swiped = startedOn(await deliverBatch(), 'start-0')
+      await confirm(swiped, 'update-0')
+      await db
+        .delete(schema.notifications)
+        .where(eq(schema.notifications.userId, userId))
+      const [reminder] = await enqueueCarePushes(1)
+      if (!reminder) throw new Error('no care push enqueued')
+      const reminderSent: LiveActivityPushMessage[] = []
+
+      const reported = await replayAppReconcileOnDevice0(async () => {
+        await runWorker(
+          [reminder],
+          rejectingUpdateToken(reminderSent, 'update-0')
+        )
+        const next = startedOn(reminderSent, 'start-0')
+        await confirm(next, 'update-0-next')
+        return [next]
+      })
+
+      expect(
+        reported,
+        'cards the app reported while the device showed the next one'
+      ).toEqual([{ activityId: swiped, ended: false }])
+      expect(await updateRow()).toMatchObject({
+        activityId: startedOn(reminderSent, 'start-0'),
+        token: 'update-0-next',
+        status: 'active',
+      })
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the batch after the reconcile'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0-next' }])
     })
   }
 )

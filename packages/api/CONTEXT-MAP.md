@@ -32,7 +32,7 @@ One row per directory of `src/services/`, in directory order. "Repositories" nam
 | `account-cleanup` | Hourly hard delete of users past the deletion grace period (`cleanupExpiredAccounts`, through `purgeAccount`). | Identity & Access | generic | User |
 | `achievement-scheduler` | Reconciles threshold achievements every 12 hours. | Engagement | supporting | Achievement |
 | `achievements` | Lists and unlocks achievements. `src/services/achievements/checker.ts` is the EventBus subscriber, and `src/services/achievements/notifier.ts` pushes unlocks over SSE. | Engagement | supporting | Achievement |
-| `activity-push-tokens` | Registers Live Activity start and activity tokens, and ends an activity. | Notifications | core | ActivityPushToken, DeviceToken |
+| `activity-push-tokens` | Registers Live Activity start and activity tokens, lists the activities held for a device, and ends an activity. | Notifications | core | ActivityPushToken, DeviceToken |
 | `activity-scheduler` | Every 5 minutes, expires stale Live Activity tokens and ends orphaned activities. | Notifications | core | ActivityPushToken |
 | `admin` | Back office for users, roles, gifts, gift codes, the prompt preview and the user overview. | Admin & Ops | generic | User, Subscription, GiftCode, Chat, Plant, CareLog, DeviceToken, CareSchedule, Notification, Canopy, ActivityPushToken, Room, Achievement |
 | `admin-analytics` | Reads analytics metrics for the dashboard. | Admin & Ops | generic | Analytics |

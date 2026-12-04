@@ -1,20 +1,14 @@
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
+import { ActivityNotFoundError } from '@lily/shared'
 import { Effect } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
-interface EndActivityError {
-  readonly error: string
-}
-
-// Local dismissal: the app is telling us it ended the activity itself (e.g.
-// user explicitly dismissed it from the lock screen). Ownership is checked so
-// a user can't mark another user's activity as ended.
 export const endActivity = (
   activityId: string
 ): Effect.Effect<
   { message: string },
-  EndActivityError | SqlError,
+  ActivityNotFoundError | SqlError,
   ActivityPushTokenRepository | CurrentUser
 > =>
   Effect.gen(function* () {
@@ -24,9 +18,7 @@ export const endActivity = (
     const existing = yield* repo.findByActivityId(activityId)
 
     if (!existing || existing.userId !== userId) {
-      return yield* Effect.fail<EndActivityError>({
-        error: 'activity not found',
-      })
+      return yield* new ActivityNotFoundError()
     }
 
     yield* repo.markEnded(activityId)
