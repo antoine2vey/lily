@@ -19,8 +19,9 @@ import * as Device from 'expo-device'
 import * as Localization from 'expo-localization'
 import * as Notifications from 'expo-notifications'
 import type { Href, ImperativeRouter } from 'expo-router'
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import {
+  type ActiveActivity,
   endActivity as endLocalActivity,
   isPushToStartSupported,
   listActiveActivities,
@@ -131,16 +132,31 @@ const postActivityToken = async (
   }
 }
 
-const isNotFound = (err: unknown): boolean =>
-  typeof err === 'object' &&
-  err !== null &&
-  'status' in err &&
-  err.status === 404
+// What apiEffectRunner throws for an answer with no tagged error: a request
+// that did not get through, a route the API does not have, or an untagged
+// error body, which it carries as JSON in `message`. It keeps no HTTP status.
+const isUntaggedFailure = Schema.is(
+  Schema.TaggedStruct('UnknownError', { message: Schema.String })
+)
+
+const decodeErrorBody = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ error: Schema.String }))
+)
+
+// The 404 of `endActivity` in the api (end-activity.ts): no row of the caller
+// has that activity id. The 401 of that endpoint has the same shape.
+const isActivityNotFound = (err: unknown): boolean =>
+  isUntaggedFailure(err) &&
+  Option.exists(
+    decodeErrorBody(err.message),
+    ({ error }) => error === 'activity not found'
+  )
 
 /**
  * Tell the server a card is gone: the app ended it, or the device no longer
- * shows it. Idempotent. The server answers 404 once the row has ended or
- * holds another card.
+ * shows it. Idempotent: the server answers 200 for a row that already ended,
+ * and 404 when no row of the caller has that id, as when the device has
+ * posted another card since.
  */
 const postActivityEnded = async (activityId: string): Promise<void> => {
   try {
@@ -148,7 +164,7 @@ const postActivityEnded = async (activityId: string): Promise<void> => {
       params: { activityId },
     })
   } catch (err) {
-    if (!isNotFound(err)) {
+    if (!isActivityNotFound(err)) {
       console.warn('Failed to tell server activity ended', err)
     }
   }
@@ -156,8 +172,9 @@ const postActivityEnded = async (activityId: string): Promise<void> => {
 
 /**
  * The cards the server holds as running on this device. Empty when the
- * question fails, so a failure ends nothing. An API older than this build
- * answers 404.
+ * question fails, so a failure ends nothing. An untagged failure is an API
+ * that cannot answer, such as one older than this build, which has no such
+ * route. Only a tagged refusal is worth a warning.
  */
 const fetchHeldActivityIds = async (
   deviceTokenId: string
@@ -170,20 +187,34 @@ const fetchHeldActivityIds = async (
     )
     return activityIds
   } catch (err) {
-    if (!isNotFound(err)) {
+    if (!isUntaggedFailure(err)) {
       console.warn('Failed to fetch the LA cards the server holds', err)
     }
     return []
   }
 }
 
+// A card the device lists is on screen unless the user or the system removed
+// it. A state this build does not know counts as on screen, so its row stays.
+const isOnScreen = ({ state }: ActiveActivity): boolean => state !== 'dismissed'
+
+// Only a running card takes updates. The token of an ended or dismissed card
+// would reactivate a row the next card needs ended.
+const isRunning = ({ state }: ActiveActivity): boolean =>
+  state === 'active' || state === 'stale'
+
 /**
- * Reconcile Live Activity state with the backend on app foreground.
+ * Reconcile Live Activity state with the backend. Runs when a session is
+ * restored or opened, which includes a launch iOS makes in the background,
+ * and each time the app becomes active.
  *
  *   1. The server holds a card the device no longer shows → tell the server
- *      it ended. iOS gives no callback when the user swipes a card away, and
- *      APNs keeps taking updates for it, so until then the server updates a
- *      card nobody sees and starts no other (#534).
+ *      it ended. iOS does not wake the app when the user swipes a card away,
+ *      and APNs keeps taking updates for it, so until then the server updates
+ *      a card nobody sees and starts no other (#534). The swiped card is
+ *      absent from `Activity.activities` or listed there as `dismissed`.
+ *      Skipped on a launch in the background, where the device read can miss
+ *      a card that is on screen.
  *
  *   2. iOS has a running activity AND user has due care tasks → re-register
  *      the update token (server might have lost it via DB reset, or this
@@ -204,13 +235,24 @@ export async function reconcileLiveActivityTokens(
 ): Promise<void> {
   if (Platform.OS !== 'ios') return
   try {
-    const held = await fetchHeldActivityIds(deviceTokenId)
-    const active = await listActiveActivities()
-    const shown = Arr.map(active, (a) => a.activityId)
+    // 'inactive' passes: a launch the user started can still be inactive
+    // here, and the app-state listener fires only on a later change.
+    const held =
+      AppState.currentState === 'background'
+        ? []
+        : await fetchHeldActivityIds(deviceTokenId)
+    const listed = await listActiveActivities()
+    const onScreen = pipe(
+      Arr.filter(listed, isOnScreen),
+      Arr.map((a) => a.activityId)
+    )
     for (const activityId of held) {
-      if (!Arr.contains(shown, activityId)) await postActivityEnded(activityId)
+      if (!Arr.contains(onScreen, activityId)) {
+        await postActivityEnded(activityId)
+      }
     }
-    if (active.length === 0) return
+    const running = Arr.filter(listed, isRunning)
+    if (running.length === 0) return
 
     // Ask the server whether there are any care tasks that still need doing.
     // If zero, iOS's activity is stale and should be dismissed locally — the
@@ -228,7 +270,7 @@ export async function reconcileLiveActivityTokens(
       // accidentally dismiss a valid activity.
     }
 
-    for (const a of active) {
+    for (const a of running) {
       if (!hasRemainingTasks) {
         // End the activity on-device via ActivityKit. Bypasses APNs budget.
         await endLocalActivity(a.activityId)

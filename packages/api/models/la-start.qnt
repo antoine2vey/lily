@@ -23,8 +23,14 @@
 //   carried in its attributes. A build that sends none confirms the latest
 //   start with any post, which la_confirm_any_post models: gap 2 of #367 is
 //   closed only for builds that send the id.
-// - The app reads the cards on screen without error: a read that misses a
-//   card on screen would end its row in reconcileLiveActivityTokens.
+// - The app reads a card the user swiped away as dismissed or absent, and
+//   every card on screen as present. A read that misses a card on screen
+//   would end its row in reconcileLiveActivityTokens. ActivityKit reads are
+//   reported incomplete on a launch in the background, so the app skips the
+//   end step there. Neither behavior is checked on a device here.
+// - reconcileLiveActivityTokens reads the device and ends the row in one
+//   step, so this model does not check that the app asks the server before it
+//   reads the device. live-activity-reconcile.test.ts in the app does.
 // - The device keeps its device token row. Logging out deletes that row and
 //   both stamps with it.
 module la_start {
@@ -372,8 +378,8 @@ module la_start {
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
 
-  // No server function, and no callback to the app: the user swipes a card
-  // away.
+  // No server function: the user swipes a card away. iOS does not wake the
+  // app for it.
   action swipeAway(card: Card): bool = all {
     cards.contains(card),
     cards' = cards.exclude(Set(card)),
