@@ -121,9 +121,11 @@ const isActivityStartMismatch = Schema.is(
   Schema.TaggedStruct('ActivityStartMismatchError', {})
 )
 
-// The server's row belongs to the card of the start the device confirmed, so
-// a refused card would stay on screen with no update and no End. No
-// endActivity call: the row is not this card's.
+// The device confirmed another start, so a refused card would stay on screen
+// with no update and no End. The app ends it and reports it ended: the row
+// usually holds the card of the confirmed start, and endActivity then
+// answers ActivityNotFoundError, but a row written before the refusal still
+// holds this card.
 const postActivityToken = async (
   deviceTokenId: string,
   activityId: string,
@@ -144,6 +146,7 @@ const postActivityToken = async (
     } catch (endErr) {
       console.warn('Failed to end an LA card of another start', endErr)
     }
+    await postActivityEnded(activityId)
   }
 }
 

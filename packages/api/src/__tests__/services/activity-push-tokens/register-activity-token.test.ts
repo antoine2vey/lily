@@ -2,6 +2,7 @@ import { createTestDeviceToken } from '@lily/api/__tests__/fixtures/device-token
 import { createMockActivityPushTokenRepository } from '@lily/api/__tests__/mocks/activity-push-token.repository'
 import { createMockDeviceTokenRepository } from '@lily/api/__tests__/mocks/device-token.repository'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
+import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
 import { registerActivityToken } from '@lily/api/services/activity-push-tokens/endpoints/register-activity-token'
 import {
@@ -39,7 +40,8 @@ describe('registerActivityToken', () => {
     const layer = Layer.mergeAll(
       createMockActivityPushTokenRepository({ tokens: [startToken] }),
       ownDevice,
-      createMockCurrentUser({ id: 'user-1' })
+      createMockCurrentUser({ id: 'user-1' }),
+      MockSqlClientLive
     )
 
     await Effect.runPromise(
@@ -81,7 +83,8 @@ describe('registerActivityToken', () => {
     const layer = Layer.mergeAll(
       createMockActivityPushTokenRepository({ tokens: [otherDeviceStart] }),
       ownDevice,
-      createMockCurrentUser({ id: 'user-1' })
+      createMockCurrentUser({ id: 'user-1' }),
+      MockSqlClientLive
     )
 
     await Effect.runPromise(
@@ -107,7 +110,8 @@ describe('registerActivityToken', () => {
       createMockDeviceTokenRepository([
         createTestDeviceToken({ id: 'device-of-user-2', userId: 'user-2' }),
       ]),
-      createMockCurrentUser({ id: 'user-1' })
+      createMockCurrentUser({ id: 'user-1' }),
+      MockSqlClientLive
     )
 
     const exit = await Effect.runPromiseExit(
@@ -163,7 +167,8 @@ describe('registerActivityToken', () => {
         ],
       }),
       ownDevice,
-      createMockCurrentUser({ id: 'user-1' })
+      createMockCurrentUser({ id: 'user-1' }),
+      MockSqlClientLive
     )
     const exit = await Effect.runPromiseExit(
       registerActivityToken({
@@ -178,19 +183,30 @@ describe('registerActivityToken', () => {
         r.findActiveActivitiesByUserId('user-1')
       ).pipe(Effect.provide(layer))
     )
-    return { exit, running: Array.map(running, (card) => card.activityId) }
+    return {
+      exit,
+      running: Array.map(running, ({ activityId, token }) => ({
+        activityId,
+        token,
+      })),
+    }
   }
 
   it('answers ActivityStartMismatchError to a card of another start than the one the device confirmed, and keeps the confirmed card', async () => {
     const { exit, running } = await postAfterStartConfirmed('other-card')
 
     expect(failureOf(exit)).toBeInstanceOf(ActivityStartMismatchError)
-    expect(running).toEqual(['confirmed-card'])
+    expect(running).toEqual([
+      { activityId: 'confirmed-card', token: 'update-token' },
+    ])
   })
 
   it('takes a new token of the card of the confirmed start', async () => {
-    const { exit } = await postAfterStartConfirmed('confirmed-card')
+    const { exit, running } = await postAfterStartConfirmed('confirmed-card')
 
     expect(Exit.isSuccess(exit)).toBe(true)
+    expect(running).toEqual([
+      { activityId: 'confirmed-card', token: 'confirmed-card-token' },
+    ])
   })
 })

@@ -342,7 +342,7 @@ describe('reconcileLiveActivityTokens', () => {
     expect(tokensPosted(sent)).toEqual([])
   })
 
-  it('ends on the device a card whose token the server refuses for another start, and does not report it ended', async () => {
+  it('ends on the device a card whose token the server refuses for another start, and reports it ended', async () => {
     deviceShows(card('card-a'), card('card-b'))
     const { sent } = server({
       held: holding('card-b'),
@@ -355,10 +355,10 @@ describe('reconcileLiveActivityTokens', () => {
 
     await reconcileLiveActivityTokens(DEVICE)
 
-    await waitFor(() => expect(endActivity).toHaveBeenCalledWith('card-a'))
+    await waitFor(() => expect(reportedEnded(sent)).toEqual(['card-a']))
+    expect(endActivity).toHaveBeenCalledWith('card-a')
     expect(endActivity).toHaveBeenCalledTimes(1)
     expect(tokensPosted(sent)).toEqual(['card-a', 'card-b'])
-    expect(reportedEnded(sent)).toEqual([])
   })
 
   it('keeps a card on the device and warns when its token post fails another way', async () => {

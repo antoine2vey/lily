@@ -1,3 +1,4 @@
+import { transactQuietly } from '@lily/api/kernel/transact'
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
 import type { DeviceTokenRepository } from '@lily/api/repositories/device-token.repository'
 import { requireOwnDeviceToken } from '@lily/api/services/activity-push-tokens/helpers/require-own-device-token'
@@ -10,6 +11,7 @@ import {
   type RegisterActivityTokenRequest,
 } from '@lily/shared'
 import { DateTime, Effect, Option, pipe } from 'effect'
+import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export const registerActivityToken = (
@@ -17,7 +19,10 @@ export const registerActivityToken = (
 ): Effect.Effect<
   ActivityPushToken,
   ActivityStartMismatchError | DeviceTokenNotFoundError | SqlError,
-  ActivityPushTokenRepository | DeviceTokenRepository | CurrentUser
+  | ActivityPushTokenRepository
+  | DeviceTokenRepository
+  | CurrentUser
+  | SqlClient.SqlClient
 > =>
   Effect.gen(function* () {
     const repo = yield* ActivityPushTokenRepository
@@ -32,27 +37,29 @@ export const registerActivityToken = (
 
     // Receiving an update token proves the start-token for this device
     // actually delivered. Stamp it so the eviction sweep spares it. The stamp
-    // comes first because the upsert reads it: stamped after, the card of
-    // another start that posts between the two would take the row (#536).
-    yield* repo.markStartTokenConfirmed(userId, deviceTokenId, request.startId)
-
-    const created = yield* repo
-      .createActivity({
-        userId,
-        deviceTokenId,
-        activityId: request.activityId,
-        token: request.updateToken,
-        endsAt,
-        startId: request.startId,
-      })
-      .pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(new ActivityStartMismatchError()),
-            onSome: Effect.succeed,
-          })
-        )
+    // comes first because the upsert reads it, and both share a transaction:
+    // the stamp locks the start row, so posts of one device write the update
+    // row one after another, each upsert seeing the last commit (#536).
+    const created = yield* transactQuietly(
+      Effect.andThen(
+        repo.markStartTokenConfirmed(userId, deviceTokenId, request.startId),
+        repo.createActivity({
+          userId,
+          deviceTokenId,
+          activityId: request.activityId,
+          token: request.updateToken,
+          endsAt,
+          startId: request.startId,
+        })
       )
+    ).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(new ActivityStartMismatchError()),
+          onSome: Effect.succeed,
+        })
+      )
+    )
 
     // The device still shows a card whose update token APNs called dead.
     yield* pipe(

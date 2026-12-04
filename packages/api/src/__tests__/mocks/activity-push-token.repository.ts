@@ -139,7 +139,18 @@ export const createMockActivityPushTokenRepository = (
           startConfirmedAt: null,
           updatedAt: new Date(),
         }
-        store.push(row)
+        Option.match(
+          Array.findFirstIndex(
+            store,
+            (t) => t.deviceTokenId === d.deviceTokenId && t.kind === 'update'
+          ),
+          {
+            onNone: () => store.push(row),
+            onSome: (i) => {
+              store[i] = row
+            },
+          }
+        )
         return Option.some(row)
       }),
     markEnded: (activityId) =>
