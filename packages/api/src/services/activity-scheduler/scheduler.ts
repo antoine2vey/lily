@@ -5,9 +5,11 @@ import { LA_CARD_LIFE } from '@lily/api/services/push/types'
 import { Array, DateTime, Duration, Effect } from 'effect'
 
 // Expiring the row sends the next batch down the start path, for a card that
-// left the screen while APNs still takes its update token. The row lives as
-// long as its card can: a row that expires sooner lets the next batch start a
-// second card beside the first (#454).
+// left the screen while APNs still takes its update token. The app ends such
+// a row sooner, the next time it comes to the foreground (#534), so this is
+// the bound for a device whose app stays closed. The row lives as long as its
+// card can: a row that expires sooner lets the next batch start a second card
+// beside the first (#454).
 const SOFT_TTL = LA_CARD_LIFE
 
 // Apple rotates push-to-start tokens on undocumented heuristics; we observed

@@ -44,3 +44,16 @@ export const RegisterActivityTokenRequest = Schema.Struct({
 })
 export type RegisterActivityTokenRequest =
   typeof RegisterActivityTokenRequest.Type
+
+// Client → server when the app comes to the foreground: which cards does the
+// server hold as running on this device? `activityIds` are ActivityKit ids,
+// the `activityId` of RegisterActivityTokenRequest.
+export const DeviceActivityListRequest = Schema.Struct({
+  deviceTokenId: Schema.String,
+})
+export type DeviceActivityListRequest = typeof DeviceActivityListRequest.Type
+
+export const DeviceActivityListResponse = Schema.Struct({
+  activityIds: Schema.Array(Schema.String),
+})
+export type DeviceActivityListResponse = typeof DeviceActivityListResponse.Type

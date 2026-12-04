@@ -131,10 +131,16 @@ const postActivityToken = async (
   }
 }
 
+const isNotFound = (err: unknown): boolean =>
+  typeof err === 'object' &&
+  err !== null &&
+  'status' in err &&
+  err.status === 404
+
 /**
- * Notify the server that an activity has ended (we called `endActivity()`
- * locally because there's nothing left to do). Idempotent — ok if the
- * server already has the row marked ended.
+ * Tell the server a card is gone: the app ended it, or the device no longer
+ * shows it. Idempotent. The server answers 404 once the row has ended or
+ * holds another card.
  */
 const postActivityEnded = async (activityId: string): Promise<void> => {
   try {
@@ -142,35 +148,54 @@ const postActivityEnded = async (activityId: string): Promise<void> => {
       params: { activityId },
     })
   } catch (err) {
-    // The DELETE might return 404 if the server already cleaned up — not
-    // worth logging as a warning in that case.
-    if (
-      err &&
-      typeof err === 'object' &&
-      'status' in err &&
-      err.status !== 404
-    ) {
+    if (!isNotFound(err)) {
       console.warn('Failed to tell server activity ended', err)
     }
   }
 }
 
 /**
+ * The cards the server holds as running on this device. Empty when the
+ * question fails, so a failure ends nothing. An API older than this build
+ * answers 404.
+ */
+const fetchHeldActivityIds = async (
+  deviceTokenId: string
+): Promise<ReadonlyArray<string>> => {
+  try {
+    const { activityIds } = await apiEffectRunner(
+      'activityPushTokens',
+      'listDeviceActivities',
+      { query: { deviceTokenId } }
+    )
+    return activityIds
+  } catch (err) {
+    if (!isNotFound(err)) {
+      console.warn('Failed to fetch the LA cards the server holds', err)
+    }
+    return []
+  }
+}
+
+/**
  * Reconcile Live Activity state with the backend on app foreground.
  *
- * Handles three cases by combining what iOS has on-device with what the
- * server thinks is due:
+ *   1. The server holds a card the device no longer shows → tell the server
+ *      it ended. iOS gives no callback when the user swipes a card away, and
+ *      APNs keeps taking updates for it, so until then the server updates a
+ *      card nobody sees and starts no other (#534).
  *
- *   1. iOS has a running activity AND user has due care tasks → re-register
+ *   2. iOS has a running activity AND user has due care tasks → re-register
  *      the update token (server might have lost it via DB reset, or this
  *      is the cold-start path where the token never got posted yet).
  *
- *   2. iOS has a running activity BUT user has no due tasks → end the
+ *   3. iOS has a running activity BUT user has no due tasks → end the
  *      activity locally via ActivityKit (bypasses APNs dismissal budget,
  *      guaranteed to work). Tell the server to mark the row ended too.
  *
- *   3. iOS has no activity → nothing to do on the app side. The server's
- *      5-minute reconciliation sweep handles any stale active rows there.
+ * The server is asked before the device is read. A card that starts in
+ * between is then either absent from the answer or present in the read, so
+ * step 1 never ends a card on screen. The other order would.
  *
  * Safe to call repeatedly.
  */
@@ -179,7 +204,12 @@ export async function reconcileLiveActivityTokens(
 ): Promise<void> {
   if (Platform.OS !== 'ios') return
   try {
+    const held = await fetchHeldActivityIds(deviceTokenId)
     const active = await listActiveActivities()
+    const shown = Arr.map(active, (a) => a.activityId)
+    for (const activityId of held) {
+      if (!Arr.contains(shown, activityId)) await postActivityEnded(activityId)
+    }
     if (active.length === 0) return
 
     // Ask the server whether there are any care tasks that still need doing.

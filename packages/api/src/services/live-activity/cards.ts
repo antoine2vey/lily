@@ -220,8 +220,11 @@ const updateCards = (
     { concurrency: 'unbounded' }
   )
 
-// APNs rejects the update token a row still holds exactly when its card left
-// the device, so any other failed update still counts as a card on screen.
+// A token APNs rejects while its row still holds it belongs to a card that
+// left the device, so any other failed update counts as a card on screen. So
+// does an update APNs takes, though it can take one for a card the user
+// swiped away (#534): that row stays until the app reports the card gone or
+// the soft TTL expires it.
 const stillShowsCard = (update: CardPush) =>
   update.outcome.kind !== 'token-invalidated'
 

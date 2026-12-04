@@ -7,9 +7,9 @@ interface EndActivityError {
   readonly error: string
 }
 
-// Local dismissal: the app is telling us it ended the activity itself (e.g.
-// user explicitly dismissed it from the lock screen). Ownership is checked so
-// a user can't mark another user's activity as ended.
+// The app is telling us the activity is gone: it ended it itself, or the
+// user swiped it off the lock screen and the device no longer shows it.
+// Ownership is checked so a user can't mark another user's activity as ended.
 export const endActivity = (
   activityId: string
 ): Effect.Effect<
