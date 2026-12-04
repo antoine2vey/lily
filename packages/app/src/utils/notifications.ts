@@ -209,9 +209,9 @@ const isRunning = ({ state }: ActiveActivity): boolean =>
  * and each time the app becomes active.
  *
  *   1. The server holds a card the device no longer shows → tell the server
- *      it ended. iOS does not wake the app when the user swipes a card away,
- *      and APNs keeps taking updates for it, so until then the server updates
- *      a card nobody sees and starts no other (#534). The swiped card is
+ *      it ended. Nothing else tells the server when the user swipes a card
+ *      away, and APNs keeps taking updates for it, so until then the server
+ *      updates a card nobody sees and starts no other (#534). The swiped card is
  *      absent from `Activity.activities` or listed there as `dismissed`.
  *      Skipped on a launch in the background, where the device read can miss
  *      a card that is on screen.

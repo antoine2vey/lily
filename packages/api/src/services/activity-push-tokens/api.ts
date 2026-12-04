@@ -43,7 +43,7 @@ export const ActivityPushTokensApi = HttpApiGroup.make('activityPushTokens')
   .add(
     // GET /activity-push-tokens/active — the cards the server holds as
     // running on one device of the caller. The app ends those the device no
-    // longer shows, because iOS reports no card the user swiped away.
+    // longer shows, because nothing else tells the server about a swipe.
     HttpApiEndpoint.get('listDeviceActivities', '/active', {
       query: DeviceActivityListRequest,
       success: DeviceActivityListResponse,

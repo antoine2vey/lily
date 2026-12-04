@@ -378,8 +378,8 @@ module la_start {
     nextCard' = nextCard, writes' = writes, workers' = workers,
   }
 
-  // No server function: the user swipes a card away. iOS does not wake the
-  // app for it.
+  // No server function: the user swipes a card away, and nothing tells the
+  // server.
   action swipeAway(card: Card): bool = all {
     cards.contains(card),
     cards' = cards.exclude(Set(card)),
