@@ -9,10 +9,11 @@
 //   its UPDATE lands, so two writes a millisecond apart could invert.
 // - Two batches race. A redelivered message runs after the attempt it
 //   replaces, so a retry is a later run of one of the two.
-// - APNs rejects an update token exactly when its card left the device or
-//   holds a newer token. iOS rotates the token of a card on screen, and the
-//   app posts the new one at once: rotateToken is both. rotateStartToken is
-//   the same for the push-to-start token.
+// - APNs takes the update token a card on screen holds. It may take or reject
+//   any other: the token of a card that left the device, which it took on
+//   2026-12-04 (#534), or one the card replaced. iOS rotates the token of a
+//   card on screen, and the app posts the new one at once: rotateToken is
+//   both. rotateStartToken is the same for the push-to-start token.
 // - A PushConfigError behaves like a PushSendError, so Failed stands for both.
 // - An End push APNs accepts reaches the device. The End names no
 //   apns-expiration, so APNs stores it for an offline phone. APNs stores one
@@ -183,13 +184,14 @@ module la_start {
   }
 
   // live-activity/cards.ts stillShowsCard: a failed update counts as a card
-  // still shown.
+  // still shown, and so does one APNs takes, whether or not the card is still
+  // on the device: `taken` is its answer for a token no card on screen holds.
   // An invalidated token ends the row that still holds it, and the batch goes
   // on to the start path unless the device posted since: the same card under
   // a newer token, or another card.
-  action stillShowsCard(w: str, failed: bool): bool = {
+  action stillShowsCard(w: str, failed: bool, taken: bool): bool = {
     val me = workers.get(w)
-    val invalidated = not(failed) and not(
+    val invalidated = not(failed) and not(taken) and not(
       cards.exists(c => c.id == me.sawActivity and c.token == me.sawToken)
     )
     val sameActivity = updateRow.activity == me.sawActivity
@@ -401,7 +403,8 @@ module la_start {
     any {
       findActivities(w),
       nondet failed = Set(true, false).oneOf()
-      stillShowsCard(w, failed),
+      nondet taken = Set(true, false).oneOf()
+      stillShowsCard(w, failed, taken),
       claimStartTokens(w),
       nondet outcome = Set(Delivered, Failed, PushTokenInvalidated).oneOf()
       sendStarts(w, outcome),
@@ -442,13 +445,16 @@ module la_start {
       all { workers.get(w).pc != Claimed, unchanged },
     })
 
-  action deliver(w: str): bool =
+  // `taken` is the answer of APNs for a token no card on screen holds.
+  action batch(w: str, taken: bool): bool =
     findActivities(w)
       .then(any {
-        stillShowsCard(w, false),
+        stillShowsCard(w, false, taken),
         all { workers.get(w).pc != UpdatePath, unchanged },
       })
       .then(startIfDue(w))
+
+  action deliver(w: str): bool = batch(w, false)
 
   action sweep = any {
     expireStaleActivities,
@@ -559,7 +565,7 @@ module la_start {
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
       .then(findActivities("reminder"))
       .then(nondet card = cards.oneOf() rotateToken(card))
-      .then(stillShowsCard("reminder", false))
+      .then(stillShowsCard("reminder", false, false))
       .then(startIfDue("reminder"))
 
   // #525: the card the reminder read left the device. The digest finds its
@@ -573,7 +579,7 @@ module la_start {
       .then(findActivities("reminder"))
       .then(deliver("digest"))
       .then(nondet card = cards.oneOf() registerActivityToken(card, false))
-      .then(stillShowsCard("reminder", false))
+      .then(stillShowsCard("reminder", false, false))
       .then(startIfDue("reminder"))
 
   // #525: the app registers a new start token between the digest's claim and
@@ -599,6 +605,17 @@ module la_start {
   // #530: the same after the app registered a start token mid-batch.
   run rejectedRotatedStart =
     rotatedStartToken.then(advanceTime(15)).then(deliver("reminder"))
+
+  // #534: the user swipes a confirmed card away, and APNs takes the updates
+  // of both batches that follow.
+  run swipedCard =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(nondet card = cards.oneOf() swipeAway(card))
+      .then(batch("reminder", true))
+      .expect(cards.size() == 0)
+      .then(batch("digest", true))
 }
 
 module la_current {
@@ -621,6 +638,7 @@ module la_current {
     )
   run secondActivityTest = secondActivity.expect(oneCardOnScreen)
   run lostEndTest = lostEnd.expect(cards.size() == 1)
+  run swipedCardTest = swipedCard.expect(cards.size() == 1)
 }
 
 module la_no_guard {

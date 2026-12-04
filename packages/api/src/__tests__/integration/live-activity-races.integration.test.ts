@@ -1337,5 +1337,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(count(accepted, 'LiveActivityStart', 'start-0')).toBe(1)
       expect(count(next, 'LiveActivityStart', 'start-0-next')).toBe(0)
     })
+
+    // Replays the run of the same name in packages/api/models/la-start.qnt.
+    // The swipe itself reaches no server, and APNs takes every update.
+    it('swipedCard: starts a card after the one the user swiped away', async () => {
+      await seedTokens([])
+      await confirm(startedOn(await deliverBatch(), 'start-0'), 'update-0')
+
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the batch that still holds the card the user swiped away'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
+
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the batch after the user swiped the card away'
+      ).toMatchObject([{ _tag: 'LiveActivityStart', to: 'start-0' }])
+    })
   }
 )
