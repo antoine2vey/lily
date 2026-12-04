@@ -23,6 +23,7 @@ export const LADDER = [
   'Conversation',
   'Photo',
   'Notification',
+  'DeviceToken',
 ] as const
 
 export type LockKind = (typeof LADDER)[number]

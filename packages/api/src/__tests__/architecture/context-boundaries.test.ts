@@ -170,6 +170,7 @@ const LOCK_TAKERS = {
   Canopy: [CANOPY_STORE_LOCKS],
   Conversation: ['repositories/diagnosis.repository.ts'],
   Delegation: [ABSENCE_STORE],
+  DeviceToken: ['repositories/device-token.repository.ts'],
   Invitation: [CANOPY_STORE_LOCKS],
   Notification: [
     REMINDER_STORE_ROWS,

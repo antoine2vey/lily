@@ -117,6 +117,15 @@ const postStartToken = async (
   }
 }
 
+const isActivityStartMismatch = Schema.is(
+  Schema.TaggedStruct('ActivityStartMismatchError', {})
+)
+
+// The device confirmed another start, so a refused card would stay on screen
+// with no update and no End. The app ends it and reports it ended: the row
+// usually holds the card of the confirmed start, and endActivity then
+// answers ActivityNotFoundError, but a row written before the refusal still
+// holds this card.
 const postActivityToken = async (
   deviceTokenId: string,
   activityId: string,
@@ -128,7 +137,16 @@ const postActivityToken = async (
       payload: { activityId, startId, updateToken, deviceTokenId },
     })
   } catch (err) {
-    console.warn('Failed to register LA activity token', err)
+    if (!isActivityStartMismatch(err)) {
+      console.warn('Failed to register LA activity token', err)
+      return
+    }
+    try {
+      await endLocalActivity(activityId)
+    } catch (endErr) {
+      console.warn('Failed to end an LA card of another start', endErr)
+    }
+    await postActivityEnded(activityId)
   }
 }
 

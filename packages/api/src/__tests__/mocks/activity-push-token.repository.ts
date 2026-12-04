@@ -107,6 +107,21 @@ export const createMockActivityPushTokenRepository = (
       }),
     createActivity: (d) =>
       Effect.sync(() => {
+        const onDevice = (kind: ActivityPushToken['kind']) =>
+          Array.filter(
+            store,
+            (t) => t.deviceTokenId === d.deviceTokenId && t.kind === kind
+          )
+        const otherStartConfirmed =
+          Array.isReadonlyArrayNonEmpty(onDevice('update')) &&
+          Array.some(
+            onDevice('start'),
+            (start) =>
+              start.startConfirmedAt !== null &&
+              start.startActivityId !== null &&
+              start.startActivityId !== d.startId
+          )
+        if (otherStartConfirmed) return Option.none()
         const row: ActivityPushToken = {
           id: crypto.randomUUID(),
           userId: d.userId,
@@ -124,8 +139,19 @@ export const createMockActivityPushTokenRepository = (
           startConfirmedAt: null,
           updatedAt: new Date(),
         }
-        store.push(row)
-        return row
+        Option.match(
+          Array.findFirstIndex(
+            store,
+            (t) => t.deviceTokenId === d.deviceTokenId && t.kind === 'update'
+          ),
+          {
+            onNone: () => store.push(row),
+            onSome: (i) => {
+              store[i] = row
+            },
+          }
+        )
+        return Option.some(row)
       }),
     markEnded: (activityId) =>
       endActive((row) => row.activityId === activityId, {}),
@@ -159,10 +185,7 @@ export const createMockActivityPushTokenRepository = (
             row.userId === userId &&
             row.deviceTokenId === deviceTokenId
           ) {
-            const confirmsStart = Option.match(startId, {
-              onNone: () => true,
-              onSome: (id) => id === row.startActivityId,
-            })
+            const confirmsStart = startId === row.startActivityId
             store[i] = {
               ...row,
               lastConfirmedAt: now,

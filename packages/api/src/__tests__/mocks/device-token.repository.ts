@@ -29,6 +29,8 @@ export const createMockDeviceTokenRepository = (
         )
       ),
 
+    holdDevice: (id) => Effect.succeed(Array.some(store, (t) => t.id === id)),
+
     findByUserId: (userId: string) =>
       Effect.succeed(Array.filter(store, (t) => t.userId === userId)),
 

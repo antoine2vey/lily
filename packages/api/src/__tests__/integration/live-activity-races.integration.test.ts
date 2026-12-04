@@ -38,7 +38,8 @@ import {
 } from '@lily/api/services/push/types'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
-import { Rating, ZoneName } from '@lily/shared'
+import { ActivityStartMismatchError, Rating, ZoneName } from '@lily/shared'
+import { failureOf } from '@lily/shared/testing'
 import { and, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import {
@@ -568,7 +569,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     })
 
     const postThenEnd = async (
-      startId: string | undefined
+      startId: string
     ): Promise<ReadonlyArray<LiveActivityPushMessage>> => {
       vi.useFakeTimers({ toFake: ['Date'] })
       await seedTokens([])
@@ -586,13 +587,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       vi.setSystemTime(Date.now() + 120 * MINUTE)
       return deliverBatch()
     }
-
-    it('starts the reminder 2h after a card that a build sending no start id posted and ended', async () => {
-      expect(
-        count(await postThenEnd(undefined), 'LiveActivityStart', 'start-0'),
-        'push-to-start sends after the card ended'
-      ).toBe(1)
-    })
 
     it('holds the reminder when the only post named another start', async () => {
       expect(
@@ -971,6 +965,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             deviceTokenId: devices[0],
             activityId,
             updateToken: 'update-0',
+            startId: activityId,
           })
         ).pipe(
           Effect.provide(
@@ -1140,6 +1135,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             deviceTokenId: devices[0],
             activityId,
             updateToken: 'update-0-rotated',
+            startId: activityId,
           })
         )
       )
@@ -1418,6 +1414,54 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         pushesToDevice0(await deliverBatch()),
         'pushes of the batch after the reconcile'
       ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0-next' }])
+    })
+
+    // Replays the run of the same name in packages/api/models/la-start.qnt.
+    it('postsAcrossTwoStarts: refuses the post of the first card once the device confirmed the card of the second start', async () => {
+      await seedTokens([])
+      const first = startedOn(await deliverBatch(), 'start-0')
+      await confirm(first, 'update-0')
+      expect(await endCards([])).toMatchObject([
+        { _tag: 'LiveActivityEnd', to: 'update-0' },
+      ])
+      const second = startedOn(await deliverBatch(), 'start-0')
+
+      await confirm(first, 'update-0')
+      expect(
+        await updateRow(),
+        'card row after the first card posted while the second start was unconfirmed'
+      ).toMatchObject({ activityId: first, status: 'active' })
+
+      await confirm(second, 'update-0-second')
+      const late = await Effect.runPromiseExit(
+        registerActivityToken({
+          deviceTokenId: devices[0],
+          activityId: first,
+          updateToken: 'update-0',
+          startId: first,
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              RepositoriesLive,
+              createMockCurrentUser({ id: userId })
+            )
+          )
+        )
+      )
+
+      expect(failureOf(late)).toBeInstanceOf(ActivityStartMismatchError)
+      expect(
+        await updateRow(),
+        'card row after the first card posted once the second start was confirmed'
+      ).toMatchObject({
+        activityId: second,
+        token: 'update-0-second',
+        status: 'active',
+      })
+      expect(
+        pushesToDevice0(await deliverBatch()),
+        'pushes of the next batch to the card of the second start'
+      ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0-second' }])
     })
   }
 )

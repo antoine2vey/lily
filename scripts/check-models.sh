@@ -41,6 +41,7 @@ packages/api/models/la-start.qnt la_cooldown10h noDuplicateCard breaks # before 
 packages/api/models/la-start.qnt la_confirm_mid_batch noDuplicateCard holds
 packages/api/models/la-start.qnt la_confirm_any_post noDuplicateCard breaks # before 367, gap 2
 packages/api/models/la-start.qnt la_lost_post - scenarios
+packages/api/models/la-start.qnt la_row_to_last_post - scenarios # before 536, the card of the first start posts last and takes the update row from the card of the confirmed start
 packages/api/models/la-start.qnt la_lost_post_any_post - scenarios # before 367, gap 2
 packages/api/models/la-start.qnt la_end_first oneCardOnScreen breaks # before 367, gap 3
 packages/api/models/la-start.qnt la_end_delivered noDuplicateCard,oneCardOnScreen holds

@@ -6,7 +6,12 @@ import {
   mockCareTask,
   mockCareTasksResponse,
 } from '@/__tests__/fixtures/care-tasks'
-import { ok, type SentRequest, stubApi } from '@/__tests__/utils/fake-api'
+import {
+  ok,
+  type Reply,
+  type SentRequest,
+  stubApi,
+} from '@/__tests__/utils/fake-api'
 import { reconcileLiveActivityTokens } from '@/utils/notifications'
 import {
   type ActiveActivity,
@@ -82,9 +87,16 @@ interface Server {
   readonly due: boolean
   readonly end?: () => { status: number; body?: unknown }
   readonly leaveTokenPostsUnanswered?: true
+  readonly refuseTokenOf?: (activityId: string) => Reply | undefined
 }
 
-const server = ({ held, due, end, leaveTokenPostsUnanswered }: Server) =>
+const server = ({
+  held,
+  due,
+  end,
+  leaveTokenPostsUnanswered,
+  refuseTokenOf,
+}: Server) =>
   stubApi((request) => {
     const { method, path, body } = request
     if (method === 'GET' && path === '/activity-push-tokens/active') {
@@ -98,9 +110,13 @@ const server = ({ held, due, end, leaveTokenPostsUnanswered }: Server) =>
       )
     }
     if (method === 'POST' && path === '/activity-push-tokens') {
-      return leaveTokenPostsUnanswered
-        ? undefined
-        : { status: 201, body: posted(body) }
+      if (leaveTokenPostsUnanswered) return undefined
+      return (
+        refuseTokenOf?.((body as { activityId: string }).activityId) ?? {
+          status: 201,
+          body: posted(body),
+        }
+      )
     }
     if (method === 'PUT' && path.endsWith('/end')) {
       return end === undefined ? ok({ message: 'ended' }) : end()
@@ -324,5 +340,39 @@ describe('reconcileLiveActivityTokens', () => {
     expect(endActivity).toHaveBeenCalledWith('card-a')
     expect(reportedEnded(sent)).toEqual(['card-a'])
     expect(tokensPosted(sent)).toEqual([])
+  })
+
+  it('ends on the device a card whose token the server refuses for another start, and reports it ended', async () => {
+    deviceShows(card('card-a'), card('card-b'))
+    const { sent } = server({
+      held: holding('card-b'),
+      due: true,
+      refuseTokenOf: (activityId) =>
+        activityId === 'card-a'
+          ? { status: 409, body: { _tag: 'ActivityStartMismatchError' } }
+          : undefined,
+    })
+
+    await reconcileLiveActivityTokens(DEVICE)
+
+    await waitFor(() => expect(reportedEnded(sent)).toEqual(['card-a']))
+    expect(endActivity).toHaveBeenCalledWith('card-a')
+    expect(endActivity).toHaveBeenCalledTimes(1)
+    expect(tokensPosted(sent)).toEqual(['card-a', 'card-b'])
+  })
+
+  it('keeps a card on the device and warns when its token post fails another way', async () => {
+    deviceShows(card('card-a'))
+    const warn = warnings()
+    server({
+      held: holding('card-a'),
+      due: true,
+      refuseTokenOf: () => ({ status: 500, body: { error: 'boom' } }),
+    })
+
+    await reconcileLiveActivityTokens(DEVICE)
+
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+    expect(endActivity).not.toHaveBeenCalled()
   })
 })

@@ -11,6 +11,7 @@ import {
   canopyDirectInvites,
   careDelegations,
   chatConversations,
+  deviceTokens,
   notifications,
   plantPhotos,
   plants,
@@ -42,6 +43,7 @@ const ROWS = {
   Conversation: { table: chatConversations, id: chatConversations.id },
   Photo: { table: plantPhotos, id: plantPhotos.id },
   Notification: { table: notifications, id: notifications.id },
+  DeviceToken: { table: deviceTokens, id: deviceTokens.id },
 } satisfies Partial<Record<LockKind, { table: PgTable; id: PgColumn }>>
 
 export type RowKind = keyof typeof ROWS

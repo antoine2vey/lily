@@ -1368,7 +1368,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           )
         )
       const claimStart = Effect.suspend(() => claimStartAs(userId))
-      const postCardOf = (startId: Option.Option<string>) =>
+      const postCardOf = (startId: string) =>
         Effect.flatMap(ActivityPushTokenRepository, (repo) =>
           repo.markStartTokenConfirmed(userId, deviceTokenId, startId)
         )
@@ -1396,7 +1396,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(await run(claimStart)).toEqual([deviceTokenId])
         expect(await run(claimStart)).toEqual([])
 
-        await run(postCardOf(Option.some('start-a')))
+        await run(postCardOf('start-a'))
 
         expect(await run(claimStartAs(userId, 'start-b'))).toEqual([
           deviceTokenId,
@@ -1409,20 +1409,9 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(await run(claimStartAs(userId, 'start-b'))).toEqual([
           deviceTokenId,
         ])
-        await run(postCardOf(Option.some('start-a')))
+        await run(postCardOf('start-a'))
 
         expect(await run(claimStart)).toEqual([])
-      })
-
-      it('frees the device when a build that sends no start id posts a card', async () => {
-        await insertStartToken()
-
-        expect(await run(claimStart)).toEqual([deviceTokenId])
-        await run(postCardOf(Option.none()))
-
-        expect(await run(claimStartAs(userId, 'start-b'))).toEqual([
-          deviceTokenId,
-        ])
       })
 
       const releaseStart = (activityId: string) =>
