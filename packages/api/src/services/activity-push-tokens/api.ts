@@ -1,5 +1,6 @@
 import { Authentication } from '@lily/api/services/auth/middleware.types'
 import {
+  ActivityNotFoundError,
   ActivityPushToken,
   DeviceActivityListRequest,
   DeviceActivityListResponse,
@@ -42,8 +43,7 @@ export const ActivityPushTokensApi = HttpApiGroup.make('activityPushTokens')
   )
   .add(
     // GET /activity-push-tokens/active — the cards the server holds as
-    // running on one device of the caller. The app ends those the device no
-    // longer shows, because nothing else tells the server about a swipe.
+    // running on one device of the caller.
     HttpApiEndpoint.get('listDeviceActivities', '/active', {
       query: DeviceActivityListRequest,
       success: DeviceActivityListResponse,
@@ -55,14 +55,11 @@ export const ActivityPushTokensApi = HttpApiGroup.make('activityPushTokens')
   )
   .add(
     // PUT /activity-push-tokens/:activityId/end — mark activity as ended.
-    // Called when the app dismisses it locally or finds that the device no
-    // longer shows it; server-side dismiss is done via sendLiveActivity +
-    // repo.markEnded from the event handler.
     HttpApiEndpoint.put('endActivity', '/:activityId/end', {
       params: { activityId: activityIdParam },
       success: Schema.Struct({ message: Schema.String }),
       error: [
-        Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(404)),
+        ActivityNotFoundError,
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
       ],
     })

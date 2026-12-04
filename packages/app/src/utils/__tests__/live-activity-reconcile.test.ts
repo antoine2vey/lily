@@ -78,19 +78,13 @@ const posted = (body: unknown) => ({
 })
 
 interface Server {
-  // What the server answers when asked which cards it holds for the device.
   readonly held: (request: SentRequest) => { status: number; body?: unknown }
   readonly due: boolean
-  // What the server answers when told a card ended. It ends the card unless
-  // this says otherwise.
   readonly end?: () => { status: number; body?: unknown }
-  // 'none' leaves a posted token unanswered. The app posts tokens without
-  // waiting, and stubApi fails the test or the file on an unanswered request
-  // whenever it lands.
-  readonly tokens?: 'none'
+  readonly leaveTokenPostsUnanswered?: true
 }
 
-const server = ({ held, due, end, tokens }: Server) =>
+const server = ({ held, due, end, leaveTokenPostsUnanswered }: Server) =>
   stubApi((request) => {
     const { method, path, body } = request
     if (method === 'GET' && path === '/activity-push-tokens/active') {
@@ -104,7 +98,9 @@ const server = ({ held, due, end, tokens }: Server) =>
       )
     }
     if (method === 'POST' && path === '/activity-push-tokens') {
-      return tokens === 'none' ? undefined : { status: 201, body: posted(body) }
+      return leaveTokenPostsUnanswered
+        ? undefined
+        : { status: 201, body: posted(body) }
     }
     if (method === 'PUT' && path.endsWith('/end')) {
       return end === undefined ? ok({ message: 'ended' }) : end()
@@ -186,8 +182,6 @@ describe('reconcileLiveActivityTokens', () => {
     expect(endActivity).not.toHaveBeenCalled()
   })
 
-  // An API older than this build has no such route, and its router answers
-  // an unknown route 404 with no body.
   it('ends nothing and stays quiet when an older API does not know the question', async () => {
     deviceShows()
     const warn = warnings()
@@ -222,7 +216,7 @@ describe('reconcileLiveActivityTokens', () => {
     const { sent } = server({
       held: holding('card-a'),
       due: true,
-      end: () => ({ status: 404, body: { error: 'activity not found' } }),
+      end: () => ({ status: 404, body: { _tag: 'ActivityNotFoundError' } }),
     })
 
     await reconcileLiveActivityTokens(DEVICE)
@@ -250,7 +244,7 @@ describe('reconcileLiveActivityTokens', () => {
     const { sent } = server({
       held: holding('card-a'),
       due: true,
-      tokens: 'none',
+      leaveTokenPostsUnanswered: true,
     })
 
     await reconcileLiveActivityTokens(DEVICE)
@@ -277,7 +271,7 @@ describe('reconcileLiveActivityTokens', () => {
       const { sent } = server({
         held: holding('card-a'),
         due: true,
-        tokens: 'none',
+        leaveTokenPostsUnanswered: true,
       })
 
       await reconcileLiveActivityTokens(DEVICE)

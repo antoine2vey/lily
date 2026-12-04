@@ -1,5 +1,6 @@
 import { Api } from '@lily/api/api'
 import {
+  type ActivityNotFoundError,
   type AlreadyCaredTodayError,
   type AlreadyInCanopyError,
   API_PREFIX,
@@ -112,6 +113,7 @@ export const setOnAuthFailure = (callback: (() => void) | null): void => {
  * All possible API errors as discriminated union
  */
 export type ApiFailure =
+  | ActivityNotFoundError
   | UnauthorizedError
   | SessionNotFoundError
   | LimitExceededError
@@ -151,6 +153,7 @@ export type ApiFailure =
  * Known error tags for type narrowing
  */
 const KNOWN_ERROR_TAGS = [
+  'ActivityNotFoundError',
   'UnauthorizedError',
   'SessionNotFoundError',
   'LimitExceededError',

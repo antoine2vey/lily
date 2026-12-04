@@ -16,8 +16,7 @@ import ExpoModulesCore
 // struct in sync with the shared schema in `@lily/shared/server`.
 
 // A card the user swiped away can stay in `Activity.activities` as
-// `.dismissed`, so JS needs the state to tell it from a card on screen. JS
-// keeps the row of a card in a state this build does not know.
+// `.dismissed`, so JS needs the state to tell it from a card on screen.
 @available(iOS 16.2, *)
 private func activityStateName(_ state: ActivityState) -> String {
   switch state {

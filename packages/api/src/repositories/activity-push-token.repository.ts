@@ -75,6 +75,10 @@ export interface IActivityPushTokenRepository {
   readonly findActiveActivitiesByUserId: (
     userId: string
   ) => Effect.Effect<ActivityPushToken[], SqlError>
+  readonly findActiveActivitiesOnDevice: (
+    userId: string,
+    deviceTokenId: OwnedDeviceTokenId
+  ) => Effect.Effect<ActivityPushToken[], SqlError>
   readonly findAllActiveUpdateTokens: Effect.Effect<
     ActivityPushToken[],
     SqlError
@@ -170,6 +174,23 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
           .where(
             and(
               eq(activityPushTokens.userId, userId),
+              eq(activityPushTokens.kind, 'update'),
+              eq(activityPushTokens.status, 'active')
+            )
+          )
+        return Array.map(rows, mapRow)
+      }),
+
+      findActiveActivitiesOnDevice: Effect.fn(
+        'ActivityPushTokenRepository.findActiveActivitiesOnDevice'
+      )(function* (userId: string, deviceTokenId: OwnedDeviceTokenId) {
+        const rows = yield* db
+          .select()
+          .from(activityPushTokens)
+          .where(
+            and(
+              eq(activityPushTokens.userId, userId),
+              eq(activityPushTokens.deviceTokenId, deviceTokenId),
               eq(activityPushTokens.kind, 'update'),
               eq(activityPushTokens.status, 'active')
             )

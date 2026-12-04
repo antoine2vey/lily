@@ -7,11 +7,9 @@ import type {
   DeviceActivityListResponse,
   DeviceTokenNotFoundError,
 } from '@lily/shared'
-import { Array, Effect, Option, pipe } from 'effect'
+import { Array, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
-// The app ends every card listed here that its device no longer shows, so a
-// card on another device of the user must never be listed.
 export const listDeviceActivities = (
   request: DeviceActivityListRequest
 ): Effect.Effect<
@@ -24,14 +22,13 @@ export const listDeviceActivities = (
     const { id: userId } = yield* CurrentUser
     const deviceTokenId = yield* requireOwnDeviceToken(request.deviceTokenId)
 
-    const cards = yield* repo.findActiveActivitiesByUserId(userId)
+    const cards = yield* repo.findActiveActivitiesOnDevice(
+      userId,
+      deviceTokenId
+    )
     return {
-      activityIds: pipe(
-        cards,
-        Array.filter((card) => card.deviceTokenId === deviceTokenId),
-        Array.flatMap((card) =>
-          Option.toArray(Option.fromNullishOr(card.activityId))
-        )
+      activityIds: Array.flatMap(cards, (card) =>
+        Option.toArray(Option.fromNullishOr(card.activityId))
       ),
     }
   }).pipe(Effect.withSpan('ActivityPushTokensService.listDeviceActivities'))

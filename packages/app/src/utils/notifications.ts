@@ -21,7 +21,7 @@ import * as Notifications from 'expo-notifications'
 import type { Href, ImperativeRouter } from 'expo-router'
 import { AppState, Platform } from 'react-native'
 import {
-  type ActiveActivity,
+  type ActivityState,
   endActivity as endLocalActivity,
   isPushToStartSupported,
   listActiveActivities,
@@ -132,32 +132,14 @@ const postActivityToken = async (
   }
 }
 
-// What apiEffectRunner throws for an answer with no tagged error: a request
-// that did not get through, a route the API does not have, or an untagged
-// error body, which it carries as JSON in `message`. It keeps no HTTP status.
 const isUntaggedFailure = Schema.is(
   Schema.TaggedStruct('UnknownError', { message: Schema.String })
 )
 
-const decodeErrorBody = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.String }))
+const isActivityNotFound = Schema.is(
+  Schema.TaggedStruct('ActivityNotFoundError', {})
 )
 
-// The 404 of `endActivity` in the api (end-activity.ts): no row of the caller
-// has that activity id. The 401 of that endpoint has the same shape.
-const isActivityNotFound = (err: unknown): boolean =>
-  isUntaggedFailure(err) &&
-  Option.exists(
-    decodeErrorBody(err.message),
-    ({ error }) => error === 'activity not found'
-  )
-
-/**
- * Tell the server a card is gone: the app ended it, or the device no longer
- * shows it. Idempotent: the server answers 200 for a row that already ended,
- * and 404 when no row of the caller has that id, as when the device has
- * posted another card since.
- */
 const postActivityEnded = async (activityId: string): Promise<void> => {
   try {
     await apiEffectRunner('activityPushTokens', 'endActivity', {
@@ -170,12 +152,6 @@ const postActivityEnded = async (activityId: string): Promise<void> => {
   }
 }
 
-/**
- * The cards the server holds as running on this device. Empty when the
- * question fails, so a failure ends nothing. An untagged failure is an API
- * that cannot answer, such as one older than this build, which has no such
- * route. Only a tagged refusal is worth a warning.
- */
 const fetchHeldActivityIds = async (
   deviceTokenId: string
 ): Promise<ReadonlyArray<string>> => {
@@ -194,39 +170,29 @@ const fetchHeldActivityIds = async (
   }
 }
 
-// A card the device lists is on screen unless the user or the system removed
-// it. A state this build does not know counts as on screen, so its row stays.
-const isOnScreen = ({ state }: ActiveActivity): boolean => state !== 'dismissed'
+type CardPresence = 'running' | 'onScreenWithoutUpdates' | 'gone'
 
-// Only a running card takes updates. The token of an ended or dismissed card
-// would reactivate a row the next card needs ended.
-const isRunning = ({ state }: ActiveActivity): boolean =>
-  state === 'active' || state === 'stale'
+const presenceOf = Match.type<ActivityState>().pipe(
+  Match.whenOr('active', 'stale', (): CardPresence => 'running'),
+  Match.when('ended', (): CardPresence => 'onScreenWithoutUpdates'),
+  Match.when('unknown', (): CardPresence => 'onScreenWithoutUpdates'),
+  Match.when('dismissed', (): CardPresence => 'gone'),
+  Match.exhaustive
+)
+
+const backgroundLaunchMayReadIncompleteCardList = (): boolean =>
+  AppState.currentState === 'background'
 
 /**
- * Reconcile Live Activity state with the backend. Runs when a session is
- * restored or opened, which includes a launch iOS makes in the background,
- * and each time the app becomes active.
+ * Reconcile Live Activity state with the backend.
  *
- *   1. The server holds a card the device no longer shows → tell the server
- *      it ended. Nothing else tells the server when the user swipes a card
- *      away, and APNs keeps taking updates for it, so until then the server
- *      updates a card nobody sees and starts no other (#534). The swiped card is
- *      absent from `Activity.activities` or listed there as `dismissed`.
- *      Skipped on a launch in the background, where the device read can miss
- *      a card that is on screen.
- *
- *   2. iOS has a running activity AND user has due care tasks → re-register
+ *   1. iOS has a running activity AND user has due care tasks → re-register
  *      the update token (server might have lost it via DB reset, or this
  *      is the cold-start path where the token never got posted yet).
  *
- *   3. iOS has a running activity BUT user has no due tasks → end the
+ *   2. iOS has a running activity BUT user has no due tasks → end the
  *      activity locally via ActivityKit (bypasses APNs dismissal budget,
  *      guaranteed to work). Tell the server to mark the row ended too.
- *
- * The server is asked before the device is read. A card that starts in
- * between is then either absent from the answer or present in the read, so
- * step 1 never ends a card on screen. The other order would.
  *
  * Safe to call repeatedly.
  */
@@ -235,15 +201,12 @@ export async function reconcileLiveActivityTokens(
 ): Promise<void> {
   if (Platform.OS !== 'ios') return
   try {
-    // 'inactive' passes: a launch the user started can still be inactive
-    // here, and the app-state listener fires only on a later change.
-    const held =
-      AppState.currentState === 'background'
-        ? []
-        : await fetchHeldActivityIds(deviceTokenId)
+    const held = backgroundLaunchMayReadIncompleteCardList()
+      ? []
+      : await fetchHeldActivityIds(deviceTokenId)
     const listed = await listActiveActivities()
     const onScreen = pipe(
-      Arr.filter(listed, isOnScreen),
+      Arr.filter(listed, (a) => presenceOf(a.state) !== 'gone'),
       Arr.map((a) => a.activityId)
     )
     for (const activityId of held) {
@@ -251,7 +214,7 @@ export async function reconcileLiveActivityTokens(
         await postActivityEnded(activityId)
       }
     }
-    const running = Arr.filter(listed, isRunning)
+    const running = Arr.filter(listed, (a) => presenceOf(a.state) === 'running')
     if (running.length === 0) return
 
     // Ask the server whether there are any care tasks that still need doing.

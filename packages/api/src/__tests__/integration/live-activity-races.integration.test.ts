@@ -1339,10 +1339,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(count(next, 'LiveActivityStart', 'start-0-next')).toBe(0)
     })
 
-    // What reconcileLiveActivityTokens of the app does for device 0: it asks
-    // what the server holds, reads the cards on screen once `meanwhile` is
-    // over, and reports ended each held card that is not among them.
-    const reconcile = async (
+    const replayAppReconcileOnDevice0 = async (
       meanwhile: () => Promise<ReadonlyArray<string>>
     ) => {
       const { activityIds } = await asDevice(
@@ -1367,8 +1364,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return reported
     }
 
-    // The two tests below replay the runs of the same names in
-    // packages/api/models/la-start.qnt. The swipe itself reaches no server.
     it('swipedCard: starts a card once the app reported the one the user swiped away', async () => {
       await seedTokens([])
       const swiped = startedOn(await deliverBatch(), 'start-0')
@@ -1380,7 +1375,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toMatchObject([{ _tag: 'LiveActivityUpdate', to: 'update-0' }])
 
       expect(
-        await reconcile(() => Promise.resolve([])),
+        await replayAppReconcileOnDevice0(() => Promise.resolve([])),
         'cards the app reported once the device showed none'
       ).toEqual([{ activityId: swiped, ended: true }])
       expect(
@@ -1400,7 +1395,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       if (!reminder) throw new Error('no care push enqueued')
       const reminderSent: LiveActivityPushMessage[] = []
 
-      const reported = await reconcile(async () => {
+      const reported = await replayAppReconcileOnDevice0(async () => {
         await runWorker(
           [reminder],
           rejectingUpdateToken(reminderSent, 'update-0')
