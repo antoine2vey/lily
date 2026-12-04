@@ -20,9 +20,8 @@
 //   push per bundle id, so a later push can displace it: END_FIRST stands for
 //   that case in la_lost_post and la_confirm_mid_batch.
 // - The app posts a card's update token with the activity id the start push
-//   carried in its attributes. A build that sends none confirms the latest
-//   start with any post, which la_confirm_any_post models: gap 2 of #367 is
-//   closed only for builds that send the id.
+//   carried in its attributes. la_confirm_any_post models the shape before
+//   #367, where any post confirmed the latest start.
 // - The app reads a card the user swiped away as dismissed or absent, and
 //   every card on screen as present. A read that misses a card on screen
 //   would end its row in the reconcile. ActivityKit reads are
@@ -80,6 +79,9 @@ module la_start {
   // the cooldown with no card: the shape before #530, see
   // la_keep_rejected_claim.
   const RELEASE_REJECTED: bool
+  // false gives the update row to whichever card posts last: the shape
+  // before #536, see la_row_to_last_post.
+  const ROW_TO_CONFIRMED_START: bool
   const REPORT_SWIPED: bool
   const ASK_SERVER_BEFORE_SCREEN_READ: bool
 
@@ -324,32 +326,46 @@ module la_start {
   // unlocked keychain and posts a card's update token. The device has one
   // update row, and a new activity replaces the one in it. A locked phone
   // never gets here. markStartTokenConfirmed confirms the latest start only
-  // when the post carries its activity id.
-  action post(card: Card, alone: bool, token: int): bool = all {
-    cards.contains(card),
-    CONFIRM_MID_BATCH or not(midBatch),
-    cards' = cards.map(c =>
+  // when the post carries its activity id. createActivity refuses the card of
+  // another start once the device confirmed its latest one, and the app ends
+  // the refused card on the device.
+  action post(card: Card, alone: bool, token: int): bool = {
+    val refused = and {
+      ROW_TO_CONFIRMED_START,
+      CONFIRM_BY == "startId",
+      updateRow.status != NoRow,
+      startRow.startConfirmed,
+      card.id != startRow.startActivity,
+    }
+    val posted = cards.map(c =>
       if (c == card) { ...c, confirmed: true, token: token }
       else if (alone) c
       else { ...c, confirmed: true }
-    ),
-    updateRow' = {
-      status: Active,
-      activity: card.id,
-      token: token,
-      startedAt:
-        if (updateRow.status == NoRow) now
-        else if (STARTED_AT_PER_ACTIVITY and updateRow.activity != card.id) now
-        else updateRow.startedAt,
-    },
-    startRow' = {
-      ...startRow,
-      lastConfirmedAt: stamp,
-      startConfirmed: startRow.startConfirmed or card.id == startRow.startActivity,
-    },
-    writes' = writes + 1,
-    firstReconcileReading' = firstReconcileReading,
-    now' = now, nextCard' = nextCard, workers' = workers,
+    )
+    all {
+      cards.contains(card),
+      CONFIRM_MID_BATCH or not(midBatch),
+      cards' = if (refused) posted.filter(c => c.id != card.id) else posted,
+      updateRow' =
+        if (refused) updateRow
+        else {
+          status: Active,
+          activity: card.id,
+          token: token,
+          startedAt:
+            if (updateRow.status == NoRow) now
+            else if (STARTED_AT_PER_ACTIVITY and updateRow.activity != card.id) now
+            else updateRow.startedAt,
+        },
+      startRow' = {
+        ...startRow,
+        lastConfirmedAt: stamp,
+        startConfirmed: startRow.startConfirmed or card.id == startRow.startActivity,
+      },
+      writes' = writes + 1,
+      firstReconcileReading' = firstReconcileReading,
+      now' = now, nextCard' = nextCard, workers' = workers,
+    }
   }
 
   action registerActivityToken(card: Card, alone: bool): bool =
@@ -495,6 +511,12 @@ module la_start {
 
   val oneCardOnScreen = cards.size() <= 1
 
+  // #536: once the device confirmed its latest start, an active update row
+  // holds the card of that start.
+  val rowHoldsConfirmedStart =
+    (updateRow.status == Active and startRow.startConfirmed)
+      implies updateRow.activity == startRow.startActivity
+
   action unchanged = all {
     firstReconcileReading' = firstReconcileReading,
     now' = now, startRow' = startRow, updateRow' = updateRow, cards' = cards,
@@ -578,6 +600,29 @@ module la_start {
       )
       .then(endCards(false))
       .then(deliver("reminder"))
+
+  // #536: an End that APNs took never reaches card 0, and the reminder starts
+  // card 1 beside it. Card 0 posts again before card 1 posts, and once more
+  // after.
+  run postsAcrossTwoStarts =
+    init
+      .then(deliver("digest"))
+      .then(nondet card = cards.oneOf() registerActivityToken(card, false))
+      .then(endCards(false))
+      .then(deliver("reminder"))
+      .then(
+        nondet first = cards.filter(c => c.id == 0).oneOf()
+        registerActivityToken(first, true)
+      )
+      .expect(updateRow.status == Active and updateRow.activity == 0)
+      .then(
+        nondet second = cards.filter(c => c.id == 1).oneOf()
+        registerActivityToken(second, true)
+      )
+      .then(
+        nondet first = cards.filter(c => c.id == 0).oneOf()
+        registerActivityToken(first, true)
+      )
 
   // #367 gap 1: the reminder after a digest the device never confirmed lands
   // past the soft TTL, while the digest's card can still be on screen.
@@ -699,7 +744,7 @@ module la_current {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -729,7 +774,7 @@ module la_no_guard {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -742,7 +787,7 @@ module la_cooldown15 {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -755,7 +800,7 @@ module la_check_then_send {
     ATOMIC = false, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -768,7 +813,7 @@ module la_hard_cap_12h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -785,7 +830,7 @@ module la_soft_ttl_10h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -799,7 +844,7 @@ module la_cooldown10h {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -813,7 +858,7 @@ module la_confirm_mid_batch {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -826,7 +871,7 @@ module la_confirm_any_post {
     ATOMIC = true, CARD_TTL = 780, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -839,11 +884,30 @@ module la_lost_post {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
   run lostPostTest = lostPost.expect(noDuplicateCard)
+  run postsAcrossTwoStartsTest = postsAcrossTwoStarts.expect(
+    cards == Set({ id: 1, sentAt: 0, confirmed: true, token: 0 })
+      and updateRow.status == Active and updateRow.activity == 1
+  )
+}
+
+module la_row_to_last_post {
+  import la_start(
+    GUARD = "unresolved", COOLDOWN = 780, CONFIRM_BY = "startId",
+    ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
+    LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
+    STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = false,
+    REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
+  ).*
+
+  run postsAcrossTwoStartsTest = postsAcrossTwoStarts.expect(
+    cards.size() == 2 and not(rowHoldsConfirmedStart)
+  )
 }
 
 module la_lost_post_any_post {
@@ -852,7 +916,7 @@ module la_lost_post_any_post {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = true, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -865,7 +929,7 @@ module la_end_first {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = true,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 600, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -878,7 +942,7 @@ module la_end_delivered {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -891,7 +955,7 @@ module la_stale_started_at {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = false, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -904,7 +968,7 @@ module la_rotated_token {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -927,7 +991,7 @@ module la_keep_rejected_claim {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = false,
+    RELEASE_REJECTED = false, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -941,7 +1005,7 @@ module la_end_by_card_token {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "cardToken",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -956,7 +1020,7 @@ module la_end_by_activity {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = true,
     LOST_POSTS = false, END_PUSH_LOST = false, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "activity",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -969,7 +1033,7 @@ module la_swipe_unreported {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = false, ASK_SERVER_BEFORE_SCREEN_READ = true
   ).*
 
@@ -982,7 +1046,7 @@ module la_screen_read_before_ask {
     ATOMIC = true, CARD_TTL = 600, CONFIRM_MID_BATCH = false,
     LOST_POSTS = false, END_PUSH_LOST = true, END_FIRST = false,
     STARTED_AT_PER_ACTIVITY = true, SOFT_TTL = 780, END_REJECTED = "token",
-    RELEASE_REJECTED = true,
+    RELEASE_REJECTED = true, ROW_TO_CONFIRMED_START = true,
     REPORT_SWIPED = true, ASK_SERVER_BEFORE_SCREEN_READ = false
   ).*
 

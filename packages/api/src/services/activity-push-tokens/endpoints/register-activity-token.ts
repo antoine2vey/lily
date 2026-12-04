@@ -3,10 +3,11 @@ import type { DeviceTokenRepository } from '@lily/api/repositories/device-token.
 import { requireOwnDeviceToken } from '@lily/api/services/activity-push-tokens/helpers/require-own-device-token'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { LA_CARD_LIFE } from '@lily/api/services/push/types'
-import type {
-  ActivityPushToken,
-  DeviceTokenNotFoundError,
-  RegisterActivityTokenRequest,
+import {
+  type ActivityPushToken,
+  ActivityStartMismatchError,
+  type DeviceTokenNotFoundError,
+  type RegisterActivityTokenRequest,
 } from '@lily/shared'
 import { DateTime, Effect, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -15,7 +16,7 @@ export const registerActivityToken = (
   request: RegisterActivityTokenRequest
 ): Effect.Effect<
   ActivityPushToken,
-  DeviceTokenNotFoundError | SqlError,
+  ActivityStartMismatchError | DeviceTokenNotFoundError | SqlError,
   ActivityPushTokenRepository | DeviceTokenRepository | CurrentUser
 > =>
   Effect.gen(function* () {
@@ -29,21 +30,29 @@ export const registerActivityToken = (
       DateTime.addDuration(DateTime.nowUnsafe(), LA_CARD_LIFE)
     )
 
-    const created = yield* repo.createActivity({
-      userId,
-      deviceTokenId,
-      activityId: request.activityId,
-      token: request.updateToken,
-      endsAt,
-    })
-
     // Receiving an update token proves the start-token for this device
-    // actually delivered. Stamp it so the eviction sweep spares it.
-    yield* repo.markStartTokenConfirmed(
-      userId,
-      deviceTokenId,
-      Option.fromNullishOr(request.startId)
-    )
+    // actually delivered. Stamp it so the eviction sweep spares it. The stamp
+    // comes first because the upsert reads it: stamped after, the card of
+    // another start that posts between the two would take the row (#536).
+    yield* repo.markStartTokenConfirmed(userId, deviceTokenId, request.startId)
+
+    const created = yield* repo
+      .createActivity({
+        userId,
+        deviceTokenId,
+        activityId: request.activityId,
+        token: request.updateToken,
+        endsAt,
+        startId: request.startId,
+      })
+      .pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(new ActivityStartMismatchError()),
+            onSome: Effect.succeed,
+          })
+        )
+      )
 
     // The device still shows a card whose update token APNs called dead.
     yield* pipe(

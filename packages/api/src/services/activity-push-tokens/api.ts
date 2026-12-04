@@ -2,6 +2,7 @@ import { Authentication } from '@lily/api/services/auth/middleware.types'
 import {
   ActivityNotFoundError,
   ActivityPushToken,
+  ActivityStartMismatchError,
   DeviceActivityListRequest,
   DeviceActivityListResponse,
   DeviceTokenNotFoundError,
@@ -35,6 +36,7 @@ export const ActivityPushTokensApi = HttpApiGroup.make('activityPushTokens')
       payload: RegisterActivityTokenRequest,
       success: ActivityPushToken.pipe(HttpApiSchema.status(201)),
       error: [
+        ActivityStartMismatchError,
         DeviceTokenNotFoundError,
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(400)),
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),

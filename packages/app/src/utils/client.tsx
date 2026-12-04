@@ -1,6 +1,7 @@
 import { Api } from '@lily/api/api'
 import {
   type ActivityNotFoundError,
+  type ActivityStartMismatchError,
   type AlreadyCaredTodayError,
   type AlreadyInCanopyError,
   API_PREFIX,
@@ -114,6 +115,7 @@ export const setOnAuthFailure = (callback: (() => void) | null): void => {
  */
 export type ApiFailure =
   | ActivityNotFoundError
+  | ActivityStartMismatchError
   | UnauthorizedError
   | SessionNotFoundError
   | LimitExceededError
@@ -154,6 +156,7 @@ export type ApiFailure =
  */
 const KNOWN_ERROR_TAGS = [
   'ActivityNotFoundError',
+  'ActivityStartMismatchError',
   'UnauthorizedError',
   'SessionNotFoundError',
   'LimitExceededError',

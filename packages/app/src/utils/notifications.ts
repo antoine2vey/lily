@@ -117,6 +117,13 @@ const postStartToken = async (
   }
 }
 
+const isActivityStartMismatch = Schema.is(
+  Schema.TaggedStruct('ActivityStartMismatchError', {})
+)
+
+// The server's row belongs to the card of the start the device confirmed, so
+// a refused card would stay on screen with no update and no End. No
+// endActivity call: the row is not this card's.
 const postActivityToken = async (
   deviceTokenId: string,
   activityId: string,
@@ -128,7 +135,15 @@ const postActivityToken = async (
       payload: { activityId, startId, updateToken, deviceTokenId },
     })
   } catch (err) {
-    console.warn('Failed to register LA activity token', err)
+    if (!isActivityStartMismatch(err)) {
+      console.warn('Failed to register LA activity token', err)
+      return
+    }
+    try {
+      await endLocalActivity(activityId)
+    } catch (endErr) {
+      console.warn('Failed to end an LA card of another start', endErr)
+    }
   }
 }
 

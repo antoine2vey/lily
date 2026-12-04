@@ -11,9 +11,11 @@ import {
   isNull,
   lt,
   ne,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { Array, Context, Effect, Layer, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
@@ -29,6 +31,8 @@ export interface CreateActivityTokenData {
   activityId: string
   token: string
   endsAt: Date
+  /** The push-to-start that put the card on the device. */
+  startId: string
 }
 
 const mapRow = (
@@ -89,9 +93,13 @@ export interface IActivityPushTokenRepository {
   readonly upsertStartToken: (
     data: UpsertStartTokenData
   ) => Effect.Effect<ActivityPushToken, SqlError>
+  /**
+   * None when the device confirmed the card of another start: the row stays
+   * with that card.
+   */
   readonly createActivity: (
     data: CreateActivityTokenData
-  ) => Effect.Effect<ActivityPushToken, SqlError>
+  ) => Effect.Effect<Option.Option<ActivityPushToken>, SqlError>
   /** Null when no live row has that activity: it ended or expired already. */
   readonly markEnded: (
     activityId: string
@@ -110,7 +118,7 @@ export interface IActivityPushTokenRepository {
   readonly markStartTokenConfirmed: (
     userId: string,
     deviceTokenId: string,
-    startId: Option.Option<string>
+    startId: string
   ) => Effect.Effect<number, SqlError>
   readonly endOrphanStartTokens: (
     userId: string,
@@ -263,8 +271,12 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
       // starting a new activity replaces the previous one. The soft TTL reads
       // started_at as the age of the activity, so a new activity takes a new
       // one, and the same activity posting a rotated token keeps its own.
+      // The app posts every card iOS lists as running, and the posts race, so
+      // once the device confirmed the card of its last start, the row belongs
+      // to that card and a card of any other start cannot take it (#536).
       createActivity: Effect.fn('ActivityPushTokenRepository.createActivity')(
         function* (data: CreateActivityTokenData) {
+          const startRow = alias(activityPushTokens, 'start_row')
           const rows = yield* db
             .insert(activityPushTokens)
             .values({
@@ -292,9 +304,25 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
                 lastFailedAt: null,
                 updatedAt: nowAsDate(),
               },
+              setWhere: notExists(
+                db
+                  .select({ id: startRow.id })
+                  .from(startRow)
+                  .where(
+                    and(
+                      eq(
+                        startRow.deviceTokenId,
+                        activityPushTokens.deviceTokenId
+                      ),
+                      eq(startRow.kind, 'start'),
+                      isNotNull(startRow.startConfirmedAt),
+                      ne(startRow.startActivityId, data.startId)
+                    )
+                  )
+              ),
             })
             .returning()
-          return yield* requireRow(rows, 'createActivity')
+          return Option.map(Array.head(rows), mapRow)
         }
       ),
 
@@ -341,27 +369,17 @@ export const ActivityPushTokenRepositoryLive = Layer.effect(
       // Ground truth: an `update` row arriving for a (userId, deviceTokenId)
       // pair proves the start-token for that pair successfully delivered to
       // the device. Stamp the start-row so the eviction sweep won't kill it.
-      // A post that names a start confirms the last start only when it names
-      // that one: the app re-posts every card on screen when it launches, old
-      // ones too. A build that names none confirms the last start, as before
-      // #367, so it keeps gap 2 of #367 until it updates.
+      // A post confirms the last start only when it names that one: the app
+      // re-posts every card on screen when it launches.
       markStartTokenConfirmed: Effect.fn(
         'ActivityPushTokenRepository.markStartTokenConfirmed'
-      )(function* (
-        userId: string,
-        deviceTokenId: string,
-        startId: Option.Option<string>
-      ) {
+      )(function* (userId: string, deviceTokenId: string, startId: string) {
         const now = nowAsDate()
         const rows = yield* db
           .update(activityPushTokens)
           .set({
             lastConfirmedAt: now,
-            startConfirmedAt: Option.match(startId, {
-              onNone: () => now,
-              onSome: (id) =>
-                sql`CASE WHEN ${activityPushTokens.startActivityId} = ${id} THEN ${now.toISOString()}::timestamptz ELSE ${activityPushTokens.startConfirmedAt} END`,
-            }),
+            startConfirmedAt: sql`CASE WHEN ${activityPushTokens.startActivityId} = ${startId} THEN ${now.toISOString()}::timestamptz ELSE ${activityPushTokens.startConfirmedAt} END`,
             updatedAt: now,
           })
           .where(
