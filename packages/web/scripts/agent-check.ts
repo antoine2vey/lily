@@ -276,6 +276,7 @@ interface Target {
 }
 interface LinkContext {
   readonly anchor: string
+  readonly item?: ReadonlyArray<Target>
   readonly 'service-doc'?: ReadonlyArray<Target>
   readonly 'service-meta'?: ReadonlyArray<Target>
 }
@@ -294,6 +295,19 @@ for (const target of Array.flatMap(catalog.linkset ?? [], (context) => [
     `${CATALOG}: hreflang of ${target.href} must be an array (RFC 9264 §4.2.4.1)`
   )
 }
+const bookmarks = Array.head(catalog.linkset ?? [])
+expect(
+  Option.exists(
+    bookmarks,
+    (context) =>
+      context.anchor === `${ORIGIN}${CATALOG}` &&
+      Array.contains(
+        Array.map(context.item ?? [], (t) => t.href),
+        MCP_URL
+      )
+  ),
+  `${CATALOG}: the first linkset entry must be anchored at ${ORIGIN}${CATALOG} with an "item" link to ${MCP_URL} (RFC 9727 Appendix A.2; some agents read only the first entry), found ${JSON.stringify(Option.getOrUndefined(bookmarks))}`
+)
 const mcpEntry = Array.findFirst(
   catalog.linkset ?? [],
   (context) => context.anchor === MCP_URL

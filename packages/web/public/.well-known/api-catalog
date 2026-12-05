@@ -1,6 +1,10 @@
 {
   "linkset": [
     {
+      "anchor": "https://withlily.app/.well-known/api-catalog",
+      "item": [{ "href": "https://mcp.withlily.app/mcp" }]
+    },
+    {
       "anchor": "https://mcp.withlily.app/mcp",
       "service-doc": [
         {
