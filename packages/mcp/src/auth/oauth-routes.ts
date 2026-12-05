@@ -39,6 +39,17 @@ const jsonResponse = (body: unknown, status = 200) =>
 const errorResponse = (error: string, description: string, status = 400) =>
   HttpServerResponse.json({ error, error_description: description }, { status })
 
+const protectedResourceMetadata = Effect.gen(function* () {
+  const serverUrl = yield* McpServerUrl
+  return yield* HttpServerResponse.json({
+    resource: `${serverUrl}/mcp`,
+    authorization_servers: [serverUrl],
+    scopes_supported: SCOPES_SUPPORTED,
+    bearer_methods_supported: ['header'],
+    resource_name: 'Lily Plant Care',
+  })
+})
+
 const parseFormBody = (request: HttpServerRequest.HttpServerRequest) =>
   Effect.gen(function* () {
     const body = yield* request.text
@@ -86,19 +97,17 @@ export const OAuthRoutes = Layer.mergeAll(
     })
   ),
 
+  // RFC 9728 §3.1 derives the metadata URL of the resource `<server>/mcp` by inserting the well-known
+  // path before `/mcp`. The bare path stays, because the 401 challenge and existing clients name it.
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource',
-    Effect.gen(function* () {
-      const serverUrl = yield* McpServerUrl
-      return yield* HttpServerResponse.json({
-        resource: `${serverUrl}/mcp`,
-        authorization_servers: [serverUrl],
-        scopes_supported: SCOPES_SUPPORTED,
-        bearer_methods_supported: ['header'],
-        resource_name: 'Lily Plant Care',
-      })
-    })
+    protectedResourceMetadata
+  ),
+  HttpRouter.add(
+    'GET',
+    '/.well-known/oauth-protected-resource/mcp',
+    protectedResourceMetadata
   ),
 
   HttpRouter.add(
