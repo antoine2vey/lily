@@ -1,5 +1,6 @@
 import { Array, Option, pipe, Record, String as Str } from 'effect'
 import { en } from '../src/i18n/en'
+import { fr } from '../src/i18n/fr'
 import { checkOpenApi } from './openapi-check'
 
 // usage: bun scripts/agent-check.ts [base=http://127.0.0.1:8088]
@@ -180,6 +181,44 @@ expect(
     (missingHtml.headers.get('content-type') ?? '').startsWith('text/html'),
   `a missing page as HTML: ${missingHtml.status} ${missingHtml.headers.get('content-type')}, expected 404 text/html`
 )
+
+for (const alias of ['/developers', '/docs', '/api']) {
+  for (const [language, locale] of [
+    [undefined, 'en'],
+    [FRENCH, 'fr'],
+  ] as const) {
+    const response = await get(
+      alias,
+      language ? { 'Accept-Language': language } : {}
+    )
+    const expected = `/${locale}/mcp`
+    expect(
+      response.status === 302 &&
+        response.headers.get('location') === expected &&
+        Array.contains(varies(response), 'accept-language'),
+      `${alias} (${locale}): ${response.status} to ${response.headers.get('location')}, Vary "${response.headers.get('vary')}", expected 302 to ${expected} varying by Accept-Language`
+    )
+  }
+}
+
+for (const [locale, footer] of [
+  ['en', en.Footer],
+  ['fr', fr.Footer],
+] as const) {
+  for (const path of [`/${locale}`, `/${locale}/blog`]) {
+    const html = await (await get(path, { Accept: 'text/html' })).text()
+    const links = html.slice(html.indexOf('<footer'))
+    for (const [href, label] of [
+      [`/${locale}/mcp`, footer.developers],
+      ['https://github.com/antoine2vey/lily', footer.github],
+    ] as const) {
+      expect(
+        links.includes(`href="${href}">${label}</a>`),
+        `${path}: the footer has no "${label}" link to ${href}`
+      )
+    }
+  }
+}
 
 const page = await (await get('/en', { Accept: 'text/html' })).text()
 const head = page.slice(0, page.indexOf('</head>'))

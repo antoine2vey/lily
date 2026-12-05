@@ -1,5 +1,6 @@
 import { Link, useLocation } from '@tanstack/react-router'
 import { locales, useI18n } from '@/i18n'
+import { author } from '@/lib/authors'
 import { askAgain } from '@/lib/consent'
 import { swapLocale } from './Header'
 
@@ -51,8 +52,9 @@ export function Footer() {
               {m.Footer.support}
             </Link>
             <Link to="/$locale/mcp" params={{ locale }}>
-              {m.Footer.mcp}
+              {m.Footer.developers}
             </Link>
+            <a href={author.source}>{m.Footer.github}</a>
             <Link to="/$locale/privacy" params={{ locale }}>
               {m.Footer.privacy}
             </Link>
