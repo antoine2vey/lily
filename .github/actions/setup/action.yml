@@ -28,7 +28,9 @@ runs:
     # entries out of the repo's 10 GB Actions cache budget.
     - name: Install dependencies
       shell: bash
-      run: bun install --frozen-lockfile ${{ inputs.install-filter }}
+      env:
+        INSTALL_FILTER: ${{ inputs.install-filter }}
+      run: bun install --frozen-lockfile $INSTALL_FILTER
 
     - name: Configure Turbo remote cache
       if: inputs.turbo-cache == 'true'
