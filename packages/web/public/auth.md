@@ -103,7 +103,7 @@ Content-Type: application/json
 
 - `redirect_uris` is the only required field. Each entry must be an absolute URI. `javascript:`, `data:` and `vbscript:` URIs are refused. A loopback `http` address or a custom scheme such as `myagent://callback` is accepted.
 - The redirect URI you send later must equal one of these exactly.
-- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After: 3600`. Register once and reuse the `client_id`.
+- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After`, the seconds left in the hour. Register once and reuse the `client_id`.
 
 ## Step 4. Send the user to sign in
 
@@ -221,6 +221,7 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 |---|---|---|
 | `invalid_request` (400) | `/oauth/register` | The body is not JSON, or not valid. Send `Content-Type: application/json` and an object whose `redirect_uris` is a nonempty array of absolute, non-script URIs. |
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
+| `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown. Register again (Step 3). |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
@@ -236,7 +237,27 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `api_refresh_failed` | `tools/call` result | Lily could not renew the user's session. Start again at Step 4. |
 | `insufficient_scope` | `tools/call` result | The token lacks the scope the tool needs. Start again at Step 4 with that scope. |
 
-Do not retry a 4xx with the same request. Retry a 5xx with exponential backoff.
+Do not retry a 4xx with the same request, except a 429 after `Retry-After`. Retry a 5xx with exponential backoff.
+
+## Rate limits
+
+Two quotas apply to each client IP address, in fixed windows:
+
+| Policy | Quota | Routes |
+|---|---|---|
+| `discovery` | 120 requests per 60 seconds, shared by the routes | `GET` or `HEAD` of `/openapi.json`, `/mcp/server-card`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp.json` |
+| `oauth-register` | 10 requests per 3600 seconds | `POST /oauth/register` |
+
+Their responses, except a 304 or a 5xx, carry the `RateLimit-Policy` and `RateLimit` fields of the IETF draft [RateLimit header fields for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) (draft 12, not yet an RFC). `q` is the quota, `a` is what is left of it, and `w` is in seconds:
+
+```http
+RateLimit-Policy: "discovery";q=120;w=60
+RateLimit: "discovery";a=117;w=42
+```
+
+The server counts at most 10,000 addresses for `discovery` in one window. A new address past that is not counted, and its responses carry no `RateLimit` fields.
+
+Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`.
 
 ## Revocation
 

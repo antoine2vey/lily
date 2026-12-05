@@ -33,7 +33,8 @@ const CARD_CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET',
   'access-control-allow-headers': 'Content-Type, If-None-Match',
-  'access-control-expose-headers': 'ETag',
+  'access-control-expose-headers':
+    'ETag, RateLimit, RateLimit-Policy, Retry-After',
 }
 
 const expectCardCors = (response: Response) => {

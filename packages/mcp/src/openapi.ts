@@ -1,18 +1,21 @@
 import {
   authorizationServerMetadata,
   ClientRegistrationBody,
-  MAX_REGISTRATIONS_PER_WINDOW,
   mcpManifest,
   protectedResourceMetadata,
-  REGISTRATION_WINDOW_SECONDS,
 } from '@lily/mcp/auth/oauth-routes'
 import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import { PROBLEM_CONTENT_TYPE, PROBLEMS } from '@lily/mcp/problem'
+import {
+  RATE_LIMIT_POLICIES,
+  RATE_LIMITED_ROUTES,
+  type RateLimitPolicy,
+} from '@lily/mcp/rate-limit'
 import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
-import { Array, Effect, pipe, Record, Schema } from 'effect'
+import { Array, Effect, pipe, Record, Schema, String } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import registryEntry from '../server.json' with { type: 'json' }
 
@@ -75,6 +78,94 @@ const bearerChallenge = (serverUrl: string) => ({
   },
 })
 
+const RATE_LIMIT_DRAFT =
+  'https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/'
+
+const rateLimitHeaders = (policy: RateLimitPolicy) => ({
+  'RateLimit-Policy': {
+    description: `The quota policy, a structured field list (${RATE_LIMIT_DRAFT}, §2): \`q\` requests per \`w\` seconds for each client address.`,
+    schema: { type: 'string' },
+    example: `"${policy.name}";q=${policy.quota};w=${policy.windowSeconds}`,
+  },
+  RateLimit: {
+    description: `What is left of the quota (${RATE_LIMIT_DRAFT}, §3): \`a\` requests in the next \`w\` seconds.`,
+    schema: { type: 'string' },
+    example: `"${policy.name}";a=${policy.quota - 1};w=${policy.windowSeconds}`,
+  },
+})
+
+const retryAfter = {
+  'Retry-After': {
+    description: 'Seconds until the window ends and the quota is restored.',
+    schema: { type: 'integer', minimum: 0 },
+  },
+}
+
+interface ResponseDoc {
+  readonly headers?: object
+  readonly [field: string]: unknown
+}
+
+interface OperationDoc {
+  readonly description: string
+  readonly responses: Record<string, ResponseDoc>
+  readonly [field: string]: unknown
+}
+
+const tooManyRequests: ResponseDoc = problem(
+  'Too many requests from this address in the window.'
+)
+
+const withRateLimit = (
+  operation: OperationDoc,
+  policy: RateLimitPolicy,
+  method: string
+): OperationDoc => ({
+  ...operation,
+  description: `${operation.description}
+
+Rate limit: ${policy.quota} requests per ${policy.windowSeconds} seconds for each client address, as the policy \`${policy.name}\`.${method === 'get' ? ' A HEAD request to this path is served and counted like a GET.' : ''} A 2xx or 4xx response carries \`RateLimit\` and \`RateLimit-Policy\`, and a 429 carries \`Retry-After\`.`,
+  responses: Record.map(
+    {
+      ...operation.responses,
+      '429': operation.responses['429'] ?? tooManyRequests,
+    },
+    (response, status) =>
+      String.startsWith('2')(status) || String.startsWith('4')(status)
+        ? {
+            ...response,
+            headers: {
+              ...response.headers,
+              ...rateLimitHeaders(policy),
+              ...(status === '429' ? retryAfter : {}),
+            },
+          }
+        : response
+  ),
+})
+
+const documentRateLimits = (
+  paths: Record<string, Record<string, OperationDoc>>
+) =>
+  Array.reduce(RATE_LIMITED_ROUTES, paths, (documented, route) => {
+    const method = String.toLowerCase(route.method)
+    const item = documented[route.path] ?? {}
+    const operation = item[method]
+    return operation === undefined
+      ? documented
+      : {
+          ...documented,
+          [route.path]: {
+            ...item,
+            [method]: withRateLimit(
+              operation,
+              RATE_LIMIT_POLICIES[route.policy],
+              method
+            ),
+          },
+        }
+  })
+
 const metadataOperation = (
   operationId: string,
   summary: string,
@@ -118,7 +209,7 @@ Errors from \`/oauth/*\` are OAuth 2.0 errors (RFC 6749 §5.2): \`{"error", "err
       { name: 'oauth', description: 'OAuth 2.1 authorization server' },
       { name: 'discovery', description: 'Metadata and health' },
     ],
-    paths: {
+    paths: documentRateLimits({
       '/mcp': {
         post: {
           operationId: 'sendMcpMessage',
@@ -230,7 +321,8 @@ ${toolScopeTable}`,
           operationId: 'registerClient',
           tags: ['oauth'],
           summary: 'Register an OAuth client (RFC 7591)',
-          description: `Open dynamic client registration. Clients are public: no client secret is issued, and the token endpoint takes \`client_id\` alone. One address may register ${MAX_REGISTRATIONS_PER_WINDOW} clients per ${REGISTRATION_WINDOW_SECONDS} seconds.`,
+          description:
+            'Open dynamic client registration. Clients are public: no client secret is issued, and the token endpoint takes `client_id` alone.',
           requestBody: {
             required: true,
             content: json(
@@ -247,21 +339,10 @@ ${toolScopeTable}`,
               'The body is not JSON, or not a valid registration request.',
               ['invalid_request']
             ),
-            '429': {
-              ...oauthError(
-                'Too many registrations from this address in the window.',
-                ['invalid_request']
-              ),
-              headers: {
-                'Retry-After': {
-                  description: 'Seconds to wait before registering again.',
-                  schema: {
-                    type: 'integer',
-                    const: REGISTRATION_WINDOW_SECONDS,
-                  },
-                },
-              },
-            },
+            '429': oauthError(
+              'Too many registrations from this address in the window.',
+              ['invalid_request']
+            ),
             '500': serverError,
           },
         },
@@ -536,7 +617,7 @@ ${toolScopeTable}`,
           },
         },
       },
-    },
+    }),
     components: {
       securitySchemes: {
         oauth2: {

@@ -4,10 +4,18 @@ import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { OpenApiRoute } from '@lily/mcp/openapi'
+import { RATE_LIMITED_ROUTES } from '@lily/mcp/rate-limit'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { Validator } from '@seriousme/openapi-schema-validator'
 import Ajv2020 from 'ajv/dist/2020'
-import { Array, ConfigProvider, Effect, Layer, Record } from 'effect'
+import {
+  Array,
+  ConfigProvider,
+  Effect,
+  Layer,
+  Record,
+  String as Str,
+} from 'effect'
 import { McpServer } from 'effect/ai'
 import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -218,6 +226,18 @@ describe('the response schemas of /openapi.json', () => {
         expect(Record.keys(typed.properties ?? {}), label).not.toEqual([])
         expect(typed.required, label).toBeDefined()
       }
+    }
+  })
+
+  it('document the RateLimit fields and a 429 on every rate-limited route', async () => {
+    const { paths } = await getJson('/openapi.json')
+
+    for (const route of RATE_LIMITED_ROUTES) {
+      const { responses } = paths[route.path][Str.toLowerCase(route.method)]
+      expect(Record.keys(responses), route.path).toContain('429')
+      expect(Record.keys(responses['429'].headers), route.path).toEqual(
+        expect.arrayContaining(['RateLimit', 'RateLimit-Policy', 'Retry-After'])
+      )
     }
   })
 
