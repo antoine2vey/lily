@@ -6,7 +6,7 @@ import {
   protectedResourceMetadata,
   REGISTRATION_WINDOW_SECONDS,
 } from '@lily/mcp/auth/oauth-routes'
-import { SCOPE_DESCRIPTIONS } from '@lily/mcp/auth/scopes'
+import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import { PROBLEM_CONTENT_TYPE, PROBLEMS } from '@lily/mcp/problem'
 import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
@@ -23,8 +23,15 @@ const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
 
 const json = (schema: object) => ({ 'application/json': { schema } })
 
-const jsonExample = (example: object) => ({
-  'application/json': { schema: { type: 'object' }, example },
+const jsonExample = (schema: object, example: object) => ({
+  'application/json': { schema, example },
+})
+
+const uri = { type: 'string', format: 'uri' } as const
+
+const strings = (items: object = { type: 'string' }) => ({
+  type: 'array',
+  items,
 })
 
 const form = (schema: object) => ({
@@ -34,7 +41,9 @@ const form = (schema: object) => ({
 const oauthError = (description: string, codes: readonly string[]) => ({
   description,
   content: json({
+    type: 'object',
     allOf: [ref('OAuthError')],
+    required: ['error', 'error_description'],
     properties: { error: { enum: codes } },
   }),
 })
@@ -69,14 +78,20 @@ const bearerChallenge = (serverUrl: string) => ({
 const metadataOperation = (
   operationId: string,
   summary: string,
+  description: string,
+  schema: string,
   example: object
 ) => ({
   get: {
     operationId,
     tags: ['discovery'],
     summary,
+    description,
     responses: {
-      '200': { description: summary, content: jsonExample(example) },
+      '200': {
+        description: summary,
+        content: jsonExample(ref(schema), example),
+      },
     },
   },
 })
@@ -388,6 +403,8 @@ ${toolScopeTable}`,
           operationId: 'revokeToken',
           tags: ['oauth'],
           summary: 'Revoke an access token or a refresh token (RFC 7009)',
+          description:
+            'Revoking one token does not revoke the other, so revoke the refresh token and the access token.',
           requestBody: {
             required: true,
             content: form({
@@ -419,21 +436,29 @@ ${toolScopeTable}`,
       '/.well-known/oauth-protected-resource/mcp': metadataOperation(
         'getProtectedResourceMetadata',
         'OAuth 2.0 protected resource metadata (RFC 9728) of the MCP endpoint, with the supported scopes',
+        'The URL that RFC 9728 §3.1 derives from the resource `/mcp`. Start here to find the authorization server and the scopes.',
+        'ProtectedResourceMetadata',
         protectedResourceMetadata(serverUrl)
       ),
       '/.well-known/oauth-protected-resource': metadataOperation(
         'getProtectedResourceMetadataByChallenge',
         'The same protected resource metadata, at the URL the 401 challenge names',
+        'The same document as `/.well-known/oauth-protected-resource/mcp`, at the URL that the `WWW-Authenticate` challenge of `/mcp` names.',
+        'ProtectedResourceMetadata',
         protectedResourceMetadata(serverUrl)
       ),
       '/.well-known/oauth-authorization-server': metadataOperation(
         'getAuthorizationServerMetadata',
         'OAuth 2.0 authorization server metadata (RFC 8414)',
+        'The endpoints, grant types, PKCE methods and scopes of the authorization server.',
+        'AuthorizationServerMetadata',
         oauth
       ),
       '/.well-known/mcp.json': metadataOperation(
         'getMcpManifest',
         'MCP endpoint and authentication manifest',
+        'Names the MCP endpoint and the two OAuth metadata documents.',
+        'McpManifest',
         mcpManifest(serverUrl)
       ),
       '/mcp/server-card': {
@@ -441,12 +466,14 @@ ${toolScopeTable}`,
           operationId: 'getServerCard',
           tags: ['discovery'],
           summary: 'MCP server card (modelcontextprotocol/ext-server-card)',
+          description:
+            'The registry entry of the server with its endpoint. It needs no bearer token, answers any origin, and supports `If-None-Match`.',
           responses: {
             '200': {
               description: 'The server card',
               content: {
                 'application/mcp-server-card+json': {
-                  schema: { type: 'object' },
+                  schema: ref('ServerCard'),
                   example: serverCard(`${serverUrl}/mcp`),
                 },
               },
@@ -460,12 +487,16 @@ ${toolScopeTable}`,
           operationId: 'getApiCatalog',
           tags: ['discovery'],
           summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          description:
+            'Answers 308 with no body. The catalog at the `Location` URL is an RFC 9264 linkset (`application/linkset+json`).',
           responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
         },
         head: {
           operationId: 'headApiCatalog',
           tags: ['discovery'],
           summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          description:
+            'The same redirect as GET, with the `Link` header that names the catalog.',
           responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
         },
       },
@@ -474,10 +505,12 @@ ${toolScopeTable}`,
           operationId: 'getOpenApiDocument',
           tags: ['discovery'],
           summary: 'This document',
+          description:
+            'This OpenAPI 3.1 description of the server. https://withlily.app/openapi.json redirects here.',
           responses: {
             '200': {
               description: 'The OpenAPI 3.1 document.',
-              content: json({ type: 'object' }),
+              content: json(ref('OpenApiDocument')),
             },
           },
         },
@@ -487,6 +520,7 @@ ${toolScopeTable}`,
           operationId: 'getHealth',
           tags: ['discovery'],
           summary: 'Liveness check',
+          description: 'Answers 200 while the server runs.',
           responses: {
             '200': {
               description: 'The server is up.',
@@ -531,6 +565,134 @@ ${toolScopeTable}`,
         },
       },
       schemas: {
+        ProtectedResourceMetadata: {
+          type: 'object',
+          description: 'OAuth 2.0 protected resource metadata (RFC 9728 §2).',
+          required: Record.keys(protectedResourceMetadata(serverUrl)),
+          properties: {
+            resource: uri,
+            authorization_servers: strings(uri),
+            scopes_supported: strings({ enum: SCOPES_SUPPORTED }),
+            bearer_methods_supported: strings({ const: 'header' }),
+            resource_name: { type: 'string' },
+          },
+        },
+        AuthorizationServerMetadata: {
+          type: 'object',
+          description: 'OAuth 2.0 authorization server metadata (RFC 8414 §2).',
+          required: Record.keys(oauth),
+          properties: {
+            issuer: uri,
+            authorization_endpoint: uri,
+            token_endpoint: uri,
+            registration_endpoint: uri,
+            revocation_endpoint: uri,
+            scopes_supported: strings({ enum: SCOPES_SUPPORTED }),
+            response_types_supported: strings({ const: 'code' }),
+            grant_types_supported: strings({
+              enum: ['authorization_code', 'refresh_token'],
+            }),
+            token_endpoint_auth_methods_supported: strings({ const: 'none' }),
+            code_challenge_methods_supported: strings({ const: 'S256' }),
+          },
+        },
+        McpManifest: {
+          type: 'object',
+          description: 'Where the MCP endpoint is and how a client signs in.',
+          required: Record.keys(mcpManifest(serverUrl)),
+          properties: {
+            name: { type: 'string' },
+            version: { type: 'string' },
+            protocol_version: { type: 'string' },
+            mcp_endpoint: uri,
+            authentication: {
+              type: 'object',
+              required: ['type', 'authorization_server', 'protected_resource'],
+              properties: {
+                type: { const: 'oauth2' },
+                authorization_server: uri,
+                protected_resource: uri,
+              },
+            },
+            capabilities: {
+              type: 'object',
+              required: ['tools', 'resources'],
+              properties: {
+                tools: { type: 'boolean' },
+                resources: { type: 'boolean' },
+              },
+            },
+          },
+        },
+        ServerCard: {
+          type: 'object',
+          description:
+            'The MCP server card: the fields of the ext-server-card schema that this server fills.',
+          required: Record.keys(serverCard(`${serverUrl}/mcp`)),
+          properties: {
+            $schema: uri,
+            name: { type: 'string' },
+            title: { type: 'string' },
+            description: { type: 'string', maxLength: 100 },
+            version: { type: 'string' },
+            websiteUrl: uri,
+            repository: {
+              type: 'object',
+              required: ['url', 'source'],
+              properties: {
+                url: uri,
+                source: { type: 'string' },
+                subfolder: { type: 'string' },
+              },
+            },
+            remotes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['type', 'url'],
+                properties: {
+                  type: { const: 'streamable-http' },
+                  url: uri,
+                },
+              },
+            },
+            icons: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['src'],
+                properties: {
+                  src: uri,
+                  mimeType: { type: 'string' },
+                  sizes: strings(),
+                },
+              },
+            },
+          },
+        },
+        OpenApiDocument: {
+          type: 'object',
+          description: 'An OpenAPI 3.1 document.',
+          required: ['openapi', 'info', 'paths'],
+          properties: {
+            openapi: { type: 'string', pattern: '^3\\.1\\.' },
+            info: {
+              type: 'object',
+              required: ['title', 'version'],
+              properties: {
+                title: { type: 'string' },
+                version: { type: 'string' },
+                summary: { type: 'string' },
+                description: { type: 'string' },
+              },
+            },
+            externalDocs: { type: 'object' },
+            servers: { type: 'array', items: { type: 'object' } },
+            tags: { type: 'array', items: { type: 'object' } },
+            paths: { type: 'object' },
+            components: { type: 'object' },
+          },
+        },
         Problem: {
           type: 'object',
           description:
