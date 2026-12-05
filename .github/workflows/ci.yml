@@ -77,7 +77,8 @@ jobs:
 
   checks:
     name: Lint · Typecheck · Test · Build
-    runs-on: ubuntu-latest
+    # Four real cores, against two hyperthreaded ones on the x64 runner.
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
