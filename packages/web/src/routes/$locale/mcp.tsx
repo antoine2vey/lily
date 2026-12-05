@@ -29,9 +29,10 @@ function Mcp() {
           {t.tools.heading}
         </h2>
         <p className="mb-4">{t.tools.intro}</p>
-        <div className="overflow-x-auto rounded-2xl ring-1 ring-line">
+        {/* Below sm each row stacks: the tool and its scope on one line, what it does under them. */}
+        <div className="overflow-hidden rounded-2xl ring-1 ring-line">
           <table className="w-full text-left text-sm">
-            <thead className="bg-surface text-ink">
+            <thead className="hidden bg-surface text-ink sm:table-header-group">
               <tr>
                 <th className="px-4 py-3 font-semibold">
                   {t.tools.columns.tool}
@@ -46,14 +47,16 @@ function Mcp() {
             </thead>
             <tbody className="divide-y divide-line">
               {Array.map(t.tools.rows, (row) => (
-                <tr key={row.tool}>
-                  <td className="px-4 py-3 align-top">
+                <tr key={row.tool} className="block py-3 sm:table-row sm:py-0">
+                  <td className="inline-block px-4 align-top sm:table-cell sm:py-3">
                     <code className={CODE}>{row.tool}</code>
                   </td>
-                  <td className="px-4 py-3 align-top whitespace-nowrap">
+                  <td className="inline-block pr-4 align-top whitespace-nowrap sm:table-cell sm:px-4 sm:py-3">
                     <code className={CODE}>{row.scope}</code>
                   </td>
-                  <td className="px-4 py-3 align-top">{row.does}</td>
+                  <td className="block px-4 pt-2 align-top sm:table-cell sm:py-3">
+                    {row.does}
+                  </td>
                 </tr>
               ))}
             </tbody>
