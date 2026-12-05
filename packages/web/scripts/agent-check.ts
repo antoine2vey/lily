@@ -2,9 +2,6 @@ import { Array, Option, pipe, Record, String as Str } from 'effect'
 import { en } from '../src/i18n/en'
 
 // usage: bun scripts/agent-check.ts [base=http://127.0.0.1:8088]
-// Checks what an AI agent meets on the prerendered build served by `preview`: the redirect at /, the root aliases, the
-// markdown version of each page, the 404 for each representation, the site JSON-LD, llms.txt, the sitemap, and the
-// content types of the assets. It fails with one line per broken promise.
 
 const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
 
@@ -276,6 +273,7 @@ interface Target {
 }
 interface LinkContext {
   readonly anchor: string
+  readonly item?: ReadonlyArray<Target>
   readonly 'service-doc'?: ReadonlyArray<Target>
   readonly 'service-meta'?: ReadonlyArray<Target>
 }
@@ -294,6 +292,19 @@ for (const target of Array.flatMap(catalog.linkset ?? [], (context) => [
     `${CATALOG}: hreflang of ${target.href} must be an array (RFC 9264 §4.2.4.1)`
   )
 }
+const bookmarks = Array.head(catalog.linkset ?? [])
+expect(
+  Option.exists(
+    bookmarks,
+    (context) =>
+      context.anchor === `${ORIGIN}${CATALOG}` &&
+      Array.contains(
+        Array.map(context.item ?? [], (t) => t.href),
+        MCP_URL
+      )
+  ),
+  `${CATALOG}: the first linkset entry must be anchored at ${ORIGIN}${CATALOG} with an "item" link to ${MCP_URL} (RFC 9727 Appendix A.2; some agents read only the first entry), found ${JSON.stringify(Option.getOrUndefined(bookmarks))}`
+)
 const mcpEntry = Array.findFirst(
   catalog.linkset ?? [],
   (context) => context.anchor === MCP_URL
@@ -361,6 +372,63 @@ for (const locale of ['en', 'fr']) {
   expect(
     Array.contains(locs, `${ORIGIN}/${locale}/mcp`),
     `/sitemap.xml does not list ${ORIGIN}/${locale}/mcp`
+  )
+}
+
+const AUTH_MD = '/auth.md'
+const MCP_ORIGIN = 'https://mcp.withlily.app'
+const authMd = await get(AUTH_MD)
+const authBody = await authMd.text()
+expect(
+  authMd.status === 200 &&
+    authMd.headers.get('content-type') === MARKDOWN &&
+    authBody.startsWith('# ') &&
+    authBody.length >= 200,
+  `${AUTH_MD}: ${authMd.status} ${authMd.headers.get('content-type')}, ${authBody.length} chars, expected 200 ${MARKDOWN} starting with "# " and at least 200 chars`
+)
+expect(
+  llms.includes(`${ORIGIN}${AUTH_MD}`),
+  `/llms.txt does not name ${ORIGIN}${AUTH_MD}`
+)
+const PROBED_WITH_POST = ['/oauth/token', '/oauth/revoke']
+const COMPARED_TO_METADATA: Record<string, string> = {
+  [MCP_ORIGIN]: 'issuer',
+  [`${MCP_ORIGIN}/oauth/register`]: 'registration_endpoint',
+}
+const authServer: Record<string, unknown> = await (
+  await fetch(AUTH_SERVER_METADATA)
+)
+  .json()
+  .catch(() => ({}))
+const named = Array.dedupe(
+  Array.map(
+    Array.fromIterable(
+      authBody.matchAll(/https:\/\/(?:mcp\.)?withlily\.app[^\s"'`<>)]*/g)
+    ),
+    (m) => m[0].replace(/[.,]+$/, '')
+  )
+)
+for (const url of named) {
+  const field = COMPARED_TO_METADATA[url]
+  if (field !== undefined) {
+    expect(
+      authServer[field] === url,
+      `${AUTH_MD} names ${url}, but ${AUTH_SERVER_METADATA} gives ${field} ${authServer[field]}`
+    )
+    continue
+  }
+  const { origin, pathname, search } = new URL(url)
+  const method =
+    origin === MCP_ORIGIN && Array.contains(PROBED_WITH_POST, pathname)
+      ? 'POST'
+      : 'GET'
+  const response =
+    origin === ORIGIN
+      ? await get(`${pathname}${search}`)
+      : await fetch(url, { method, redirect: 'manual' })
+  expect(
+    response.status !== 404,
+    `${AUTH_MD} names ${url}, which answers 404 to ${method}`
   )
 }
 

@@ -1,0 +1,237 @@
+# auth.md
+
+You are an agent. This page tells you how to get an access token for Lily's MCP server, so you can read and change a user's plants on their behalf. Lily has no public REST API. The MCP server at `https://mcp.withlily.app/mcp` is its only programmatic interface, and it accepts only OAuth 2.1 access tokens that a signed-in user granted.
+
+The flow is: discover, register a client, send the user to sign in, exchange the code for tokens, call the MCP server, refresh, revoke. Follow the steps in order.
+
+## Step 1. Discover
+
+Send an MCP request without a token. The server answers 401 and names its protected resource metadata:
+
+```http
+POST https://mcp.withlily.app/mcp
+```
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer resource_metadata="https://mcp.withlily.app/.well-known/oauth-protected-resource"
+```
+
+### 1a. Fetch the protected resource metadata (RFC 9728)
+
+Fetch the URL from the header. The same document is also at `https://mcp.withlily.app/.well-known/oauth-protected-resource/mcp`, the path RFC 9728 derives from the resource.
+
+```http
+GET https://mcp.withlily.app/.well-known/oauth-protected-resource
+```
+
+```json
+{
+  "resource": "https://mcp.withlily.app/mcp",
+  "authorization_servers": ["https://mcp.withlily.app"],
+  "scopes_supported": ["plants:read", "plants:write", "knowledge:read"],
+  "bearer_methods_supported": ["header"],
+  "resource_name": "Lily Plant Care"
+}
+```
+
+- `resource`: the MCP endpoint your token is for.
+- `authorization_servers`: the issuer that grants tokens. Fetch its metadata next.
+- `scopes_supported`: what a token can be granted. See Step 6.
+- `bearer_methods_supported`: send the token in the `Authorization` header only.
+
+### 1b. Fetch the authorization server metadata (RFC 8414)
+
+```http
+GET https://mcp.withlily.app/.well-known/oauth-authorization-server
+```
+
+```json
+{
+  "issuer": "https://mcp.withlily.app",
+  "authorization_endpoint": "https://mcp.withlily.app/oauth/authorize",
+  "token_endpoint": "https://mcp.withlily.app/oauth/token",
+  "registration_endpoint": "https://mcp.withlily.app/oauth/register",
+  "revocation_endpoint": "https://mcp.withlily.app/oauth/revoke",
+  "scopes_supported": ["plants:read", "plants:write", "knowledge:read"],
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code", "refresh_token"],
+  "token_endpoint_auth_methods_supported": ["none"],
+  "code_challenge_methods_supported": ["S256"]
+}
+```
+
+Your client is public: there is no client secret. PKCE with `S256` is required.
+
+## Step 2. Pick a method
+
+Lily supports one method: the OAuth 2.1 authorization code flow with PKCE (S256), delegated by a user.
+
+A human must sign in once, in a browser, with the email of their Lily account. Lily does not support agent-only registration: there is no anonymous registration, no identity assertion (ID-JAG) exchange, no email-only service registration and no claim code. If no user can open a browser, stop here.
+
+## Step 3. Register a client
+
+Register once with dynamic client registration (RFC 7591), then keep the `client_id`.
+
+```http
+POST https://mcp.withlily.app/oauth/register
+Content-Type: application/json
+
+{
+  "redirect_uris": ["http://127.0.0.1:8976/callback"],
+  "client_name": "Example Agent",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "redirect_uris": ["http://127.0.0.1:8976/callback"],
+  "client_name": "Example Agent",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "client_id": "0b8f5d6e-3c1a-4f7e-9d2b-6a5c4e3f2a1b",
+  "client_id_issued_at": 1796428800
+}
+```
+
+- `redirect_uris` is the only required field. Each entry must be an absolute URI. `javascript:`, `data:` and `vbscript:` URIs are refused. A loopback `http` address or a custom scheme such as `myagent://callback` is accepted.
+- The redirect URI you send later must equal one of these exactly.
+- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After: 3600`. Register once and reuse the `client_id`.
+
+## Step 4. Send the user to sign in
+
+1. Generate a random `code_verifier` of 43 to 128 characters (RFC 7636).
+2. Compute `code_challenge` = BASE64URL(SHA-256(`code_verifier`)), without padding.
+3. Generate a random `state`.
+4. Open this URL in the user's browser:
+
+```
+https://mcp.withlily.app/oauth/authorize?response_type=code
+  &client_id=<client_id>
+  &redirect_uri=http%3A%2F%2F127.0.0.1%3A8976%2Fcallback
+  &code_challenge=<code_challenge>
+  &code_challenge_method=S256
+  &scope=plants%3Aread%20plants%3Awrite%20knowledge%3Aread
+  &state=<state>
+  &resource=https%3A%2F%2Fmcp.withlily.app%2Fmcp
+```
+
+- `scope` is a space-separated subset of `scopes_supported`. Leave it out to request all three. An unknown scope fails the whole request.
+- `code_challenge_method` defaults to `S256`. Any other value is refused.
+- `resource` is optional. Send the MCP endpoint.
+
+The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI) and asks for the email of their Lily account. It does not show your `client_name`. Tell the user what the page will ask for.
+
+Lily emails the user a magic link. The user must open it in the same browser, within 10 minutes. Lily then redirects to your redirect URI:
+
+```
+http://127.0.0.1:8976/callback?code=<authorization_code>&state=<state>
+```
+
+Check that `state` equals the value you sent. If the link expires or opens in another browser, the user sees an error page and you start Step 4 again.
+
+## Step 5. Exchange the code for tokens
+
+The authorization code is single use and expires 10 minutes after the user signs in.
+
+```http
+POST https://mcp.withlily.app/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&code=<authorization_code>&client_id=<client_id>&code_verifier=<code_verifier>
+```
+
+```json
+{
+  "access_token": "<opaque token>",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "plants:read plants:write knowledge:read",
+  "refresh_token": "<opaque token>"
+}
+```
+
+The access token lasts one hour. The refresh token lasts 365 days and works once.
+
+### Refresh
+
+Before the access token expires, or after a call fails with `invalid_token`, refresh:
+
+```http
+POST https://mcp.withlily.app/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token=<refresh_token>&client_id=<client_id>
+```
+
+The response has the same shape, with a new `access_token` and a new `refresh_token`. The old refresh token stops working at once, so store the new one before you do anything else. The scopes stay those the user granted.
+
+## Step 6. Use the access token
+
+Send the token as a bearer on every MCP request (Streamable HTTP transport). The server accepts MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`.
+
+```http
+POST https://mcp.withlily.app/mcp
+Authorization: Bearer <access_token>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "example-agent", "version": "1.0.0"}}}
+```
+
+Send the `Mcp-Session-Id` from the response on every later request. If the server answers 404 to a session id, initialize again.
+
+What each scope allows:
+
+| Scope | Tools |
+|---|---|
+| `plants:read` | `list_plants`, `get_plant_details`, `get_care_tasks`, `get_overdue_plants` |
+| `plants:write` | `care_plant`, `create_plant` |
+| `knowledge:read` | `ask_plant_question` |
+
+The server checks the token and its scopes when a tool runs. A failed check does not come back as an HTTP error: the `tools/call` result has `"isError": true`, and its text names the OAuth error code.
+
+## Errors
+
+Errors from `/oauth/register`, `/oauth/authorize` and `/oauth/token` are JSON: `{"error": "<code>", "error_description": "<text>"}`. One exception: a `/oauth/register` body that is not JSON at all gets a 400 with an empty body. Send `Content-Type: application/json` and a JSON object.
+
+| Code | Where | What to do |
+|---|---|---|
+| `invalid_request` (400) | `/oauth/register` | The body is not valid. `redirect_uris` must be a nonempty array of absolute, non-script URIs. |
+| `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
+| `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
+| `invalid_client` | `/oauth/authorize` | The `client_id` is unknown. Register again (Step 3). |
+| `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
+| `invalid_request` | `/oauth/token` | A required form field is missing. |
+| `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
+| `unsupported_grant_type` | `/oauth/token` | Use `authorization_code` or `refresh_token`. |
+| `invalid_request` | `/oauth/revoke` | The `token` field is missing. |
+| `server_error` (500) | any | Retry later with backoff. |
+| 401, no body | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `invalid_token` | `tools/call` result | The access token is unknown or expired, or the user's session ended. Refresh once. If that fails with `invalid_grant`, start again at Step 4. |
+| `api_refresh_failed` | `tools/call` result | Lily could not renew the user's session. Start again at Step 4. |
+| `insufficient_scope` | `tools/call` result | The token lacks the scope the tool needs. Start again at Step 4 with that scope. |
+
+Do not retry a 4xx with the same request. Retry a 5xx with exponential backoff.
+
+## Revocation
+
+Revoke a token when the user disconnects (RFC 7009):
+
+```http
+POST https://mcp.withlily.app/oauth/revoke
+Content-Type: application/x-www-form-urlencoded
+
+token=<refresh_token>&token_type_hint=refresh_token
+```
+
+The server answers 200 with an empty body, also for a token it does not know. `token_type_hint` is `access_token` or `refresh_token`. Without it, the server revokes the token as either kind. Revoking one token does not revoke the other, so revoke the refresh token and the access token.
+
+More about the server and its tools: https://withlily.app/en/mcp
