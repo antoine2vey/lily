@@ -7,7 +7,6 @@ import {
 import type { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import type { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { provideAuth } from '@lily/mcp/auth/resolve-user'
-import type { Scope } from '@lily/mcp/auth/scopes'
 import {
   askPlantQuestionEffect,
   carePlantEffect,
@@ -26,6 +25,7 @@ import {
   GetPlantDetails,
   ListPlants,
 } from '@lily/mcp/tools/definitions'
+import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
 import {
   Cause,
@@ -127,8 +127,16 @@ export const ToolsLayer = Layer.effectDiscard(
     const deps = yield* Effect.context<ToolDeps>()
 
     const register = <P, E>(
-      tool: Tool.Any & { readonly parametersSchema: Schema.Decoder<P> },
-      scope: Scope,
+      tool: Tool.Tool<
+        ToolName,
+        {
+          readonly parameters: Schema.Decoder<P>
+          readonly success: Schema.Top
+          readonly failure: Schema.Top
+          readonly failureMode: Tool.FailureMode
+        },
+        unknown
+      >,
       run: (params: P) => Effect.Effect<ToolOutput, E, ApiClient | CurrentJwt>
     ) => {
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
@@ -150,7 +158,7 @@ export const ToolsLayer = Layer.effectDiscard(
                       )
                     )
                   ),
-                  provideAuth(scope)
+                  provideAuth(TOOL_SCOPES[tool.name])
                 )
               ),
               Effect.provide(deps),
@@ -168,15 +176,13 @@ export const ToolsLayer = Layer.effectDiscard(
       )
     }
 
-    yield* register(ListPlants, 'plants:read', listPlantsEffect)
-    yield* register(GetPlantDetails, 'plants:read', getPlantDetailsEffect)
-    yield* register(GetCareTasks, 'plants:read', () => getCareTasksEffect())
-    yield* register(GetOverduePlants, 'plants:read', () =>
-      getOverduePlantsEffect()
-    )
-    yield* register(CarePlant, 'plants:write', carePlantEffect)
-    yield* register(CreatePlant, 'plants:write', createPlantEffect)
-    yield* register(AskPlantQuestion, 'knowledge:read', (params) =>
+    yield* register(ListPlants, listPlantsEffect)
+    yield* register(GetPlantDetails, getPlantDetailsEffect)
+    yield* register(GetCareTasks, () => getCareTasksEffect())
+    yield* register(GetOverduePlants, () => getOverduePlantsEffect())
+    yield* register(CarePlant, carePlantEffect)
+    yield* register(CreatePlant, createPlantEffect)
+    yield* register(AskPlantQuestion, (params) =>
       Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
     )
   })

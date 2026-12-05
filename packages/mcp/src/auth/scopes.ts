@@ -1,12 +1,16 @@
-import { Array, Option, pipe, String } from 'effect'
+import { Array, Option, pipe, Record, String } from 'effect'
 
-export const SCOPES_SUPPORTED = [
-  'plants:read',
-  'plants:write',
-  'knowledge:read',
-] as const
+export const SCOPE_DESCRIPTIONS = {
+  'plants:read':
+    'Read your plants, their care schedules and what is due or overdue',
+  'plants:write': 'Log a care action and add a plant',
+  'knowledge:read': "Search Lily's plant care knowledge base",
+} as const
 
-export type Scope = (typeof SCOPES_SUPPORTED)[number]
+export type Scope = keyof typeof SCOPE_DESCRIPTIONS
+
+export const SCOPES_SUPPORTED: readonly Scope[] =
+  Record.keys(SCOPE_DESCRIPTIONS)
 
 const isScope = (scope: string): scope is Scope =>
   Array.contains(SCOPES_SUPPORTED, scope)
