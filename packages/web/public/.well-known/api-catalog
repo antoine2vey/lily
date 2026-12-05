@@ -1,0 +1,39 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://mcp.withlily.app/mcp",
+      "service-doc": [
+        {
+          "href": "https://withlily.app/en/mcp",
+          "type": "text/html",
+          "hreflang": ["en"],
+          "title": "Lily MCP server"
+        },
+        {
+          "href": "https://withlily.app/fr/mcp",
+          "type": "text/html",
+          "hreflang": ["fr"],
+          "title": "Serveur MCP de Lily"
+        }
+      ],
+      "service-meta": [
+        {
+          "href": "https://mcp.withlily.app/.well-known/oauth-protected-resource/mcp",
+          "type": "application/json",
+          "title": "OAuth 2.0 protected resource metadata (RFC 9728), with the supported scopes"
+        },
+        {
+          "href": "https://mcp.withlily.app/.well-known/oauth-authorization-server",
+          "type": "application/json",
+          "title": "OAuth 2.0 authorization server metadata (RFC 8414)"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://mcp.withlily.app/health",
+          "type": "application/json"
+        }
+      ]
+    }
+  ]
+}

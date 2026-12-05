@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Array } from 'effect'
+import { Array, Record } from 'effect'
 import { DocPage, Section } from '@/components/site/Doc'
 import { useI18n } from '@/i18n'
 import { author } from '@/lib/authors'
 import { docHead } from '@/lib/page-seo'
-import { MCP_SERVER_URL } from '@/lib/site'
+import { MCP_METADATA, MCP_SERVER_URL } from '@/lib/site'
 
 export const Route = createFileRoute('/$locale/mcp')({
   head: ({ params }) => docHead(params.locale, 'Mcp', '/mcp'),
@@ -23,7 +23,21 @@ function Mcp() {
           <code>{MCP_SERVER_URL}</code>
         </pre>
       </Section>
-      <Section section={t.auth} />
+      <Section section={t.auth}>
+        <p>{t.metadata.intro}</p>
+        <ul className="list-disc space-y-2 pl-6 marker:text-primary">
+          {Array.map(Record.toEntries(t.metadata.links), ([key, label]) => (
+            <li key={key}>
+              <a
+                href={MCP_METADATA[key]}
+                className="font-medium text-primary-dark underline-offset-2 hover:underline dark:text-primary"
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Section>
       <section>
         <h2 className="mb-4 text-2xl font-bold tracking-tight text-ink">
           {t.tools.heading}

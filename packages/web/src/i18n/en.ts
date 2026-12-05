@@ -1217,6 +1217,15 @@ export const en = {
         'A client that asks for no scope gets all three.',
       ],
     },
+    metadata: {
+      intro:
+        'A client or an agent reads the same scopes from these machine-readable documents:',
+      links: {
+        resource: 'OAuth protected resource metadata (RFC 9728)',
+        authServer: 'OAuth authorization server metadata (RFC 8414)',
+        catalog: 'API catalog of withlily.app (RFC 9727)',
+      },
+    },
     tools: {
       heading: 'Tools',
       intro:

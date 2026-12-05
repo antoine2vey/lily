@@ -79,6 +79,7 @@ export const Route = createFileRoute('/$locale')({
       jsonLd(organization(locale)),
       jsonLd(webSite),
     ],
+    links: [{ rel: 'api-catalog', href: '/.well-known/api-catalog' }],
   }),
   component: LocaleLayout,
 })
