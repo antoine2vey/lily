@@ -6,6 +6,10 @@ inputs:
     description: Bun version to install
     required: false
     default: '1.4.3'
+  install-filter:
+    description: Workspaces to install, as `bun install --filter` flags. Empty installs them all
+    required: false
+    default: ''
   turbo-cache:
     description: Whether to wire up the Turbo remote-cache shim
     required: false
@@ -24,7 +28,7 @@ runs:
     # entries out of the repo's 10 GB Actions cache budget.
     - name: Install dependencies
       shell: bash
-      run: bun install --frozen-lockfile
+      run: bun install --frozen-lockfile ${{ inputs.install-filter }}
 
     - name: Configure Turbo remote cache
       if: inputs.turbo-cache == 'true'
