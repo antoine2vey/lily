@@ -17,6 +17,9 @@ const softwareApplication = {
   url: ORIGIN,
   downloadUrl: APP_STORE_URL,
   screenshot: `${ORIGIN}/screenshots/home-screen.webp`,
+  keywords:
+    'plant care app, smart watering reminders, AI diagnosis, care guides',
+  publisher: { '@id': `${ORIGIN}/#organization` },
   offers: {
     '@type': 'AggregateOffer',
     lowPrice: '0',
@@ -34,6 +37,22 @@ const organization = (locale: Locale) => ({
   url: ORIGIN,
   logo: `${ORIGIN}/apple-touch-icon.png`,
   founder: authorRef(locale),
+  email: 'support@withlily.app',
+  contactPoint: [
+    {
+      '@type': 'ContactPoint',
+      contactType: 'customer support',
+      email: 'support@withlily.app',
+      availableLanguage: ['en', 'fr'],
+    },
+    {
+      '@type': 'ContactPoint',
+      contactType: 'privacy',
+      email: 'privacy@withlily.app',
+      availableLanguage: ['en', 'fr'],
+    },
+  ],
+  address: { '@type': 'PostalAddress', addressCountry: 'FR' },
   sameAs: [APP_STORE_URL, author.source],
 })
 
