@@ -197,7 +197,9 @@ export const openApiDocument = (serverUrl: string) => {
       summary: registryEntry.description,
       description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}
 
-Errors from \`/oauth/*\` are OAuth 2.0 errors (RFC 6749 §5.2): \`{"error", "error_description"}\`. Every other error that an agent receives, a path that does not exist included, is an RFC 9457 problem (\`application/problem+json\`, schema \`Problem\`). Its \`code\` names the problem for a program and \`hint\` says what to do next. A JSON-RPC error from \`/mcp\` keeps the JSON-RPC shape. The browser sign-in pages (\`/consent\`, \`/confirm\`, \`/verify\`) answer in their own format.`,
+Errors from \`/oauth/*\` are OAuth 2.0 errors (RFC 6749 §5.2): \`{"error", "error_description"}\`. Every other error that an agent receives, a path that does not exist included, is an RFC 9457 problem (\`application/problem+json\`, schema \`Problem\`). Its \`code\` names the problem for a program and \`hint\` says what to do next. A JSON-RPC error from \`/mcp\` keeps the JSON-RPC shape. The browser sign-in pages (\`/consent\`, \`/confirm\`, \`/verify\`) answer in their own format.
+
+Versions and deprecation: the MCP protocol version is agreed at \`initialize\` and sent back in the \`MCP-Protocol-Version\` header. A tool, scope or endpoint is removed only after at least 30 days of notice. During that time, the responses it affects carry \`Deprecation\` (RFC 9745), \`Sunset\` (RFC 8594) and \`Link\` with \`rel="deprecation"\` to ${registryEntry.websiteUrl}. Nothing is deprecated today.`,
     },
     externalDocs: {
       description: 'Lily MCP server guide',

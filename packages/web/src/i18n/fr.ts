@@ -1308,6 +1308,14 @@ export const fr = {
       ],
     },
     sourceLink: 'Lire le code source sur GitHub',
+    versioning: {
+      heading: 'Versions et retraits',
+      blocks: [
+        'Le client et le serveur conviennent de la version du protocole MCP à l’initialisation, et le client la renvoie dans l’en-tête MCP-Protocol-Version. Le serveur accepte 2025-06-18, 2025-03-26 et 2024-11-05.',
+        'Lily ne retire un outil, un scope ou un endpoint qu’après un préavis d’au moins 30 jours. Pendant ce délai, les réponses concernées portent un en-tête Deprecation (RFC 9745), un en-tête Sunset avec la date du retrait (RFC 8594) et un en-tête Link avec rel="deprecation" qui renvoie vers cette page.',
+        'Rien n’est déprécié aujourd’hui.',
+      ],
+    },
   },
   Join: {
     metaTitle: 'Rejoindre une Canopy sur Lily',

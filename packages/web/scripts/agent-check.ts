@@ -370,6 +370,24 @@ expect(
   `/llms.txt does not name ${ORIGIN}${CATALOG} and ${RESOURCE_METADATA}`
 )
 
+const DEPRECATION_HEADERS = ['Deprecation', 'Sunset', 'rel="deprecation"']
+for (const [path, accept, notice] of [
+  ['/en/mcp', 'text/markdown', '30 days'],
+  ['/fr/mcp', 'text/markdown', '30 jours'],
+  ['/llms.txt', '*/*', '30 days'],
+  ['/auth.md', '*/*', '30 days'],
+] as const) {
+  const text = await (await get(path, { Accept: accept })).text()
+  const missing = Array.filter(
+    [notice, ...DEPRECATION_HEADERS],
+    (term) => !text.includes(term)
+  )
+  expect(
+    missing.length === 0,
+    `${path} does not state the deprecation policy: it lacks ${Array.join(missing, ', ')}`
+  )
+}
+
 for (const locale of ['en', 'fr']) {
   expect(
     Array.contains(locs, `${ORIGIN}/${locale}/mcp`),

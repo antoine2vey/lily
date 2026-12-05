@@ -77,6 +77,10 @@ describe('the OpenAPI document on the running server', () => {
         headers: needsBearer ? { authorization: 'Bearer routing-probe' } : {},
       })
       expect([404, 405], `${method} ${path}`).not.toContain(response.status)
+      expect(
+        [response.headers.get('deprecation'), response.headers.get('sunset')],
+        `${method} ${path} announces a deprecation, which the policy pages must list`
+      ).toEqual([null, null])
     }
   })
 

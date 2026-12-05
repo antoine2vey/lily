@@ -259,6 +259,18 @@ The server counts at most 10,000 addresses for `discovery` in one window. A new 
 
 Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`.
 
+## Versions and deprecation
+
+The MCP protocol version is agreed at `initialize`, and you send it back in the `MCP-Protocol-Version` header on every later request (Step 6).
+
+Lily removes a tool, a scope or an endpoint only after at least 30 days of notice. During that time, the responses it affects carry:
+
+- `Deprecation` (RFC 9745): the date it was deprecated, such as `Deprecation: @1798761600`.
+- `Sunset` (RFC 8594): the date it goes away, such as `Sunset: Sat, 06 Feb 2027 00:00:00 GMT`.
+- `Link` with `rel="deprecation"` (RFC 9745) to the policy: `Link: <https://withlily.app/en/mcp>; rel="deprecation"; type="text/html"`.
+
+Nothing is deprecated today, so no response carries these headers.
+
 ## Revocation
 
 Revoke a token when the user disconnects (RFC 7009):
