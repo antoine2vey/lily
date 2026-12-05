@@ -9,7 +9,6 @@ import {
   ListPlants,
 } from '@lily/mcp/tools/definitions'
 
-/** The scope a connection needs to call each tool. */
 export const TOOL_SCOPES = {
   [ListPlants.name]: 'plants:read',
   [GetPlantDetails.name]: 'plants:read',

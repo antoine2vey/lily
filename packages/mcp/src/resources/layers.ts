@@ -11,7 +11,6 @@ import { McpSchema, McpServer } from 'effect/ai'
 
 const plantIdParam = McpSchema.param('plantId', PlantId)
 
-/** The scope a connection needs to read the plant and care schedule resources. */
 export const RESOURCE_SCOPE: Scope = 'plants:read'
 
 /**

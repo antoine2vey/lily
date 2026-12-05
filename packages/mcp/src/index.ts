@@ -6,6 +6,7 @@ import { verifyHandler } from '@lily/mcp/auth/verify'
 import { McpAllowedOrigins, McpPort } from '@lily/mcp/config'
 import { McpLive } from '@lily/mcp/layers'
 import { MCP_PATH, MiddlewareLayer } from '@lily/mcp/middleware'
+import { OpenApiRoute } from '@lily/mcp/openapi'
 import {
   CareScheduleResourceLayer,
   PlantResourceLayer,
@@ -18,6 +19,7 @@ import { HttpRouter, HttpServerResponse } from 'effect/http'
 
 const AppRoutes = Layer.mergeAll(
   OAuthRoutes,
+  OpenApiRoute,
   HttpRouter.add('GET', '/consent', consentHandler),
   HttpRouter.add('POST', '/confirm', confirmHandler),
   HttpRouter.add('GET', '/verify', verifyHandler),
