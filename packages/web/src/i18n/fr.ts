@@ -1234,6 +1234,15 @@ export const fr = {
         'Un client qui ne demande aucune portée reçoit les trois.',
       ],
     },
+    metadata: {
+      intro:
+        'Un client ou un agent lit ces mêmes portées dans ces documents lisibles par machine :',
+      links: {
+        resource: 'Métadonnées de ressource protégée OAuth (RFC 9728)',
+        authServer: 'Métadonnées du serveur d’autorisation OAuth (RFC 8414)',
+        catalog: 'Catalogue d’API de withlily.app (RFC 9727)',
+      },
+    },
     tools: {
       heading: 'Outils',
       intro:

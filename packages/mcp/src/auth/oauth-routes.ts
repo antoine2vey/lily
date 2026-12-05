@@ -33,11 +33,24 @@ const ClientRegistrationBody = Schema.Struct({
 const MAX_REGISTRATIONS_PER_WINDOW = 10
 const REGISTRATION_WINDOW_SECONDS = 3600
 
+const API_CATALOG_URL = 'https://withlily.app/.well-known/api-catalog'
+
 const jsonResponse = (body: unknown, status = 200) =>
   HttpServerResponse.json(body, { status })
 
 const errorResponse = (error: string, description: string, status = 400) =>
   HttpServerResponse.json({ error, error_description: description }, { status })
+
+const protectedResourceMetadata = Effect.gen(function* () {
+  const serverUrl = yield* McpServerUrl
+  return yield* HttpServerResponse.json({
+    resource: `${serverUrl}/mcp`,
+    authorization_servers: [serverUrl],
+    scopes_supported: SCOPES_SUPPORTED,
+    bearer_methods_supported: ['header'],
+    resource_name: 'Lily Plant Care',
+  })
+})
 
 const parseFormBody = (request: HttpServerRequest.HttpServerRequest) =>
   Effect.gen(function* () {
@@ -89,15 +102,23 @@ export const OAuthRoutes = Layer.mergeAll(
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource',
-    Effect.gen(function* () {
-      const serverUrl = yield* McpServerUrl
-      return yield* HttpServerResponse.json({
-        resource: `${serverUrl}/mcp`,
-        authorization_servers: [serverUrl],
-        scopes_supported: SCOPES_SUPPORTED,
-        bearer_methods_supported: ['header'],
-        resource_name: 'Lily Plant Care',
-      })
+    protectedResourceMetadata
+  ),
+  // RFC 9728 §3.1 derives the metadata URL of the resource `<server>/mcp` by inserting the well-known
+  // path before `/mcp`.
+  HttpRouter.add(
+    'GET',
+    '/.well-known/oauth-protected-resource/mcp',
+    protectedResourceMetadata
+  ),
+
+  // RFC 9727 §5.1: each API domain publishes the well-known URI and redirects it to the canonical catalog.
+  HttpRouter.add(
+    '*',
+    '/.well-known/api-catalog',
+    HttpServerResponse.redirect(API_CATALOG_URL, {
+      status: 308,
+      headers: { Link: `<${API_CATALOG_URL}>; rel="api-catalog"` },
     })
   ),
 

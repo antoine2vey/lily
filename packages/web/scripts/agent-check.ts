@@ -250,6 +250,113 @@ const llms = await (await get('/llms.txt')).text()
 expect(llms.includes('When to use'), '/llms.txt has no "When to use" section')
 expect(llms.includes(MCP_URL), `/llms.txt does not name ${MCP_URL}`)
 
+const CATALOG = '/.well-known/api-catalog'
+const CATALOG_TYPE =
+  'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"'
+const CATALOG_LINK = `<${CATALOG}>; rel="api-catalog"`
+const RESOURCE_METADATA =
+  'https://mcp.withlily.app/.well-known/oauth-protected-resource/mcp'
+const AUTH_SERVER_METADATA =
+  'https://mcp.withlily.app/.well-known/oauth-authorization-server'
+
+const catalogHead = await fetch(`${base}${CATALOG}`, { method: 'HEAD' })
+expect(
+  catalogHead.status === 200 &&
+    catalogHead.headers.get('link') === CATALOG_LINK,
+  `HEAD ${CATALOG}: ${catalogHead.status} Link ${catalogHead.headers.get('link')}, expected 200 with ${CATALOG_LINK} (RFC 9727 §2)`
+)
+const catalogResponse = await get(CATALOG)
+expect(
+  catalogResponse.headers.get('content-type') === CATALOG_TYPE,
+  `${CATALOG}: Content-Type ${catalogResponse.headers.get('content-type')}, expected ${CATALOG_TYPE}`
+)
+interface Target {
+  readonly href: string
+  readonly hreflang?: unknown
+}
+interface LinkContext {
+  readonly anchor: string
+  readonly 'service-doc'?: ReadonlyArray<Target>
+  readonly 'service-meta'?: ReadonlyArray<Target>
+}
+const catalog: { readonly linkset?: ReadonlyArray<LinkContext> } =
+  await catalogResponse.json().catch(() => ({}))
+expect(
+  Array.join(Object.keys(catalog), ',') === 'linkset',
+  `${CATALOG} must hold the sole member "linkset" (RFC 9264 §4.2.1), found ${Array.join(Object.keys(catalog), ', ')}`
+)
+for (const target of Array.flatMap(catalog.linkset ?? [], (context) => [
+  ...(context['service-doc'] ?? []),
+  ...(context['service-meta'] ?? []),
+])) {
+  expect(
+    target.hreflang === undefined || globalThis.Array.isArray(target.hreflang),
+    `${CATALOG}: hreflang of ${target.href} must be an array (RFC 9264 §4.2.4.1)`
+  )
+}
+const mcpEntry = Array.findFirst(
+  catalog.linkset ?? [],
+  (context) => context.anchor === MCP_URL
+)
+expect(
+  Option.isSome(mcpEntry),
+  `${CATALOG} has no linkset entry anchored at ${MCP_URL}`
+)
+const targets = (relation: 'service-doc' | 'service-meta') =>
+  pipe(
+    mcpEntry,
+    Option.map((context) => Array.map(context[relation] ?? [], (t) => t.href)),
+    Option.getOrElse((): ReadonlyArray<string> => [])
+  )
+for (const metadata of [RESOURCE_METADATA, AUTH_SERVER_METADATA]) {
+  expect(
+    Array.contains(targets('service-meta'), metadata),
+    `${CATALOG} does not link the MCP server to ${metadata}, where its scopes are declared`
+  )
+}
+for (const locale of ['en', 'fr']) {
+  const doc = `${ORIGIN}/${locale}/mcp`
+  expect(
+    Array.contains(targets('service-doc'), doc),
+    `${CATALOG} does not link the MCP server to ${doc}`
+  )
+}
+for (const doc of targets('service-doc')) {
+  const response = await get(Str.replace(ORIGIN, '')(doc))
+  expect(
+    response.status === 200,
+    `${CATALOG} links to ${doc}, which answers ${response.status}`
+  )
+}
+
+for (const path of ['/', '/en']) {
+  const response = await get(path, { Accept: 'text/html' })
+  expect(
+    response.headers.get('link') === CATALOG_LINK,
+    `${path}: Link ${response.headers.get('link')}, expected ${CATALOG_LINK}`
+  )
+}
+expect(
+  head.includes(`<link rel="api-catalog" href="${CATALOG}"/>`),
+  `/en has no <link rel="api-catalog" href="${CATALOG}">`
+)
+for (const path of ['/llms.txt', '/.well-known/apple-app-site-association']) {
+  const response = await get(path)
+  expect(
+    response.headers.get('link') === null,
+    `${path}: Link ${response.headers.get('link')}, expected none; only pages and the catalog name it`
+  )
+}
+const mcpPage = await (await get('/en/mcp', { Accept: 'text/html' })).text()
+expect(
+  mcpPage.includes(`href="${RESOURCE_METADATA}"`),
+  `/en/mcp does not link to ${RESOURCE_METADATA}`
+)
+expect(
+  llms.includes(`${ORIGIN}${CATALOG}`) && llms.includes(RESOURCE_METADATA),
+  `/llms.txt does not name ${ORIGIN}${CATALOG} and ${RESOURCE_METADATA}`
+)
+
 for (const locale of ['en', 'fr']) {
   expect(
     Array.contains(locs, `${ORIGIN}/${locale}/mcp`),
