@@ -33,6 +33,8 @@ const ClientRegistrationBody = Schema.Struct({
 const MAX_REGISTRATIONS_PER_WINDOW = 10
 const REGISTRATION_WINDOW_SECONDS = 3600
 
+const API_CATALOG_URL = 'https://withlily.app/.well-known/api-catalog'
+
 const jsonResponse = (body: unknown, status = 200) =>
   HttpServerResponse.json(body, { status })
 
@@ -114,12 +116,10 @@ export const OAuthRoutes = Layer.mergeAll(
   HttpRouter.add(
     '*',
     '/.well-known/api-catalog',
-    HttpServerResponse.redirect(
-      'https://withlily.app/.well-known/api-catalog',
-      {
-        status: 308,
-      }
-    )
+    HttpServerResponse.redirect(API_CATALOG_URL, {
+      status: 308,
+      headers: { Link: `<${API_CATALOG_URL}>; rel="api-catalog"` },
+    })
   ),
 
   HttpRouter.add(

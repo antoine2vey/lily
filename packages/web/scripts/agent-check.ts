@@ -329,11 +329,13 @@ for (const doc of targets('service-doc')) {
   )
 }
 
-const enResponse = await get('/en', { Accept: 'text/html' })
-expect(
-  enResponse.headers.get('link') === CATALOG_LINK,
-  `/en: Link ${enResponse.headers.get('link')}, expected ${CATALOG_LINK}`
-)
+for (const path of ['/', '/en']) {
+  const response = await get(path, { Accept: 'text/html' })
+  expect(
+    response.headers.get('link') === CATALOG_LINK,
+    `${path}: Link ${response.headers.get('link')}, expected ${CATALOG_LINK}`
+  )
+}
 expect(
   head.includes(`<link rel="api-catalog" href="${CATALOG}"/>`),
   `/en has no <link rel="api-catalog" href="${CATALOG}">`

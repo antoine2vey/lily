@@ -69,6 +69,9 @@ describe('api catalog', () => {
       expect(response.headers.get('location')).toBe(
         'https://withlily.app/.well-known/api-catalog'
       )
+      expect(response.headers.get('link')).toBe(
+        '<https://withlily.app/.well-known/api-catalog>; rel="api-catalog"'
+      )
     }
   )
 })
