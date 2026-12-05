@@ -23,6 +23,7 @@ import { asc, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import {
   Array as Arr,
+  Clock,
   ConfigProvider,
   Deferred,
   Duration,
@@ -100,7 +101,29 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
       )
     ).pipe(Layer.provide(SubscriptionRepositoryLive))
-    const AppLayer = Layer.mergeAll(UsageTrackerLive, ChatTurns.layer).pipe(
+    // On shutdown ChatTurns gives its turns SHUTDOWN_DRAIN_DEADLINE, 20 s,
+    // before it interrupts them. Its clock here sleeps a hundredth of what it
+    // is asked, so the deadline still cuts the turn off and no case waits it out.
+    const HastyChatTurnsLive = ChatTurns.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          Clock.Clock,
+          Clock.clockWith((live) =>
+            Effect.succeed({
+              currentTimeMillisUnsafe: () => live.currentTimeMillisUnsafe(),
+              currentTimeMillis: live.currentTimeMillis,
+              currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+              currentTimeNanos: live.currentTimeNanos,
+              monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+              monotonicTimeNanos: live.monotonicTimeNanos,
+              sleep: (duration: Duration.Duration) =>
+                live.sleep(Duration.times(duration, 0.01)),
+            })
+          )
+        )
+      )
+    )
+    const AppLayer = Layer.mergeAll(UsageTrackerLive, HastyChatTurnsLive).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
           FlakyReleaseLive,
