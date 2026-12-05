@@ -9,7 +9,6 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
 import { Route as LocaleRouteRouteImport } from './routes/$locale/route'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
@@ -25,11 +24,6 @@ import { Route as LocaleBlogIndexRouteImport } from './routes/$locale/blog/index
 import { Route as LocaleBlogSlugRouteImport } from './routes/$locale/blog/$slug'
 import { Route as LocaleBlogPagePageRouteImport } from './routes/$locale/blog/page/$page'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const LocaleRouteRoute = LocaleRouteRouteImport.update({
   id: '/$locale',
   path: '/$locale',
@@ -103,7 +97,6 @@ const LocaleBlogPagePageRoute = LocaleBlogPagePageRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
   '/$locale': typeof LocaleRouteRouteWithChildren
   '/join': typeof JoinRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -120,7 +113,6 @@ export interface FileRoutesByFullPath {
   '/$locale/blog/page/$page': typeof LocaleBlogPagePageRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
   '/join': typeof JoinRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -137,7 +129,6 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
   '/$locale': typeof LocaleRouteRouteWithChildren
   '/join': typeof JoinRoute
   '/robots.txt': typeof RobotsDottxtRoute
@@ -156,7 +147,6 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/'
     | '/$locale'
     | '/join'
     | '/robots.txt'
@@ -173,7 +163,6 @@ export interface FileRouteTypes {
     | '/$locale/blog/page/$page'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
     | '/join'
     | '/robots.txt'
     | '/sitemap.xml'
@@ -189,7 +178,6 @@ export interface FileRouteTypes {
     | '/$locale/blog/page/$page'
   id:
     | '__root__'
-    | '/'
     | '/$locale'
     | '/join'
     | '/robots.txt'
@@ -207,7 +195,6 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
   LocaleRouteRoute: typeof LocaleRouteRouteWithChildren
   JoinRoute: typeof JoinRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
@@ -216,13 +203,6 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/$locale': {
       id: '/$locale'
       path: '/$locale'
@@ -355,7 +335,6 @@ const LocaleRouteRouteWithChildren = LocaleRouteRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
   LocaleRouteRoute: LocaleRouteRouteWithChildren,
   JoinRoute: JoinRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,

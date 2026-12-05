@@ -8,7 +8,6 @@ import { siteUrls } from './src/lib/sitemap'
 import { loadPostIndex, postsPlugin } from './vite/posts'
 
 const pages = [
-  '/',
   '/join',
   '/sitemap.xml',
   '/robots.txt',
@@ -33,6 +32,8 @@ export default defineConfig({
         enabled: true,
         autoSubfolderIndex: false,
         crawlLinks: false,
+        // Discovery always adds /, which nginx redirects and no route renders. `pages` lists every page.
+        autoStaticPathsDiscovery: false,
         failOnError: true,
         concurrency: 16,
       },

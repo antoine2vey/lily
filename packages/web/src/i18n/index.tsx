@@ -68,8 +68,8 @@ export const useI18n = (): I18n => use(I18nContext)
 
 // How a page picks the language of its copy. `Locale` is a page under /en or /fr. `Prerendered` is a page outside a
 // locale that is one file for every language, such as /join: it prerenders its copy once per locale and its head runs
-// LANG_SCRIPT. `Hydrated` is any other page outside a locale, such as the redirect page /: it renders its copy once
-// hydrated, in the browser language.
+// LANG_SCRIPT. `Hydrated` is any other page outside a locale, such as a not-found page: it renders its copy once hydrated,
+// in the browser language.
 export type PageLanguage =
   | { readonly _tag: 'Locale'; readonly locale: Locale }
   | { readonly _tag: 'Prerendered' }
