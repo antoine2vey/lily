@@ -5,7 +5,7 @@ import { en, type Messages } from '../src/i18n/en'
 import { fr } from '../src/i18n/fr'
 import { launchChrome } from './chrome'
 
-// usage: bun scripts/join-check.ts [base=http://127.0.0.1:8088]
+// usage: [SHARD=k/n] bun scripts/join-check.ts [base=http://127.0.0.1:8088]
 // Drives headless Chrome over CDP against the prerendered build (`preview`), in English and in French. It fails
 // when the invite view that replaces the skeleton shifts the layout, moves the top edge of the card or widens the
 // page, when the skeleton is not about as tall as the plain invite preview, and when the consent banner covers the
@@ -194,6 +194,23 @@ const FONTS = [
   { name: 'web font', webFont: true },
 ] as const
 
+// SHARD=k/n runs every nth pass from the kth, so CI spreads the four passes over runners.
+const SHARD = Option.getOrElse(
+  Option.fromNullishOr(process.env.SHARD),
+  () => '1/1'
+)
+const shard = /^([1-9]\d*)\/([1-9]\d*)$/.exec(SHARD)
+const PASSES = Array.filter(
+  Array.flatMap(FONTS, (font) =>
+    Array.map(LOCALES, (locale) => ({ font, ...locale }))
+  ),
+  (_, i) => shard !== null && i % Number(shard[2]) === Number(shard[1]) - 1
+)
+if (!Array.isReadonlyArrayNonEmpty(PASSES))
+  throw new Error(
+    `SHARD=${SHARD} selects none of the ${FONTS.length * LOCALES.length} passes. Use k/n with 1 <= k <= n.`
+  )
+
 const CONSENTS = ['no stored choice', 'stored choice'] as const
 
 interface Box {
@@ -327,10 +344,18 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE })
 
   const { userAgent } = await send<{ userAgent: string }>('Browser.getVersion')
+  // The first load under mobile emulation draws the fallback font even when the web font is cached, so it happens
+  // here and not in a web font pass that a shard starts with.
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: VIEWPORTS[0].width,
+    height: VIEWPORTS[0].height,
+    deviceScaleFactor: 1,
+    mobile: VIEWPORTS[0].mobile,
+  })
   await send('Page.navigate', { url: `${base}/join/abc` })
   await until('load', `document.readyState === 'complete'`)
 
-  for (const font of FONTS) {
+  for (const { font, language, t } of PASSES) {
     // A cached font file arrives inside the block period of font-display: optional, so the page draws it. A blocked
     // one never arrives.
     await send('Network.setCacheDisabled', { cacheDisabled: !font.webFont })
@@ -344,191 +369,183 @@ try {
         `[...document.fonts].some((face) => face.status === 'loaded')`
       )
     }
-    for (const { language, t } of LOCALES) {
-      // The join page has no locale in its path, so it follows the browser language.
-      await send('Emulation.setUserAgentOverride', {
-        userAgent,
-        acceptLanguage: language,
+    // The join page has no locale in its path, so it follows the browser language.
+    await send('Emulation.setUserAgentOverride', {
+      userAgent,
+      acceptLanguage: language,
+    })
+    for (const viewport of VIEWPORTS) {
+      await send('Emulation.setDeviceMetricsOverride', {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: 1,
+        mobile: viewport.mobile,
       })
-      for (const viewport of VIEWPORTS) {
-        await send('Emulation.setDeviceMetricsOverride', {
-          width: viewport.width,
-          height: viewport.height,
-          deviceScaleFactor: 1,
-          mobile: viewport.mobile,
-        })
-        // How many lines each sweep text takes unclamped on this phone, and the counts a run has measured.
-        const wraps = new Map<string, string>()
-        const measured = new Set<string>()
-        let skipped = 0
-        for (const consent of CONSENTS)
-          for (const c of CASES) {
-            if (c.sweep !== undefined) {
-              if (!('sweep' in viewport && consent === 'no stored choice'))
-                continue
-              const lines = wraps.get(c.name)
-              if (lines !== undefined && measured.has(lines)) {
-                skipped++
-                continue
-              }
-            }
-            const name = `${language}, ${c.name}, ${viewport.name}, ${consent}, ${font.name}`
-            answer = c.answer
-            await evaluate(
-              consent === 'stored choice'
-                ? `localStorage.setItem('analytics-consent', 'denied:' + Date.now())`
-                : `localStorage.clear()`
-            )
-            await send('Page.navigate', { url: `${base}/join/abc` })
-            try {
-              await until(
-                'the invite view',
-                `document.querySelector('main h1') !== null`
-              )
-              // The consent banner and its settings link mount after hydration, and a shift is reported with the next frame.
-              await until(
-                'hydration',
-                `document.querySelector('.m-consent-settings') !== null`
-              )
-              await evaluate(TWO_FRAMES)
-              await sleep(300)
-              const seen = await evaluate<{
-                language: string
-                heading: string
-                shifts: Array<number>
-                skeleton: Box
-                card: Box
-                button: Box | null
-                banner: Box | null
-                pageWidth: number
-                clamped: ReadonlyArray<string>
-              }>(
-                `({language:navigator.language,heading:document.querySelector('main h1').textContent,shifts:window.joinShifts,skeleton:window.joinSkeleton,card:${BOX}('main > div'),button:${BOX}('main a[href^="lily:"]'),banner:${BOX}('.m-consent'),pageWidth:document.documentElement.scrollWidth,clamped:['main p','main h1'].filter(q=>{const e=document.querySelector(q);return e.scrollHeight-e.clientHeight>parseFloat(getComputedStyle(e).lineHeight)/2})})`
-              )
-              const { root } = await send<{ root: { nodeId: number } }>(
-                'DOM.getDocument',
-                { depth: 0 }
-              )
-              const { nodeId } = await send<{ nodeId: number }>(
-                'DOM.querySelector',
-                { nodeId: root.nodeId, selector: 'main h1' }
-              )
-              const { fonts } = await send<{
-                fonts: ReadonlyArray<{ familyName: string }>
-              }>('CSS.getPlatformFontsForNode', { nodeId })
-              const family = fonts.map((f) => f.familyName).join(', ')
-              const webFont = family.includes('Space Grotesk')
-              const cls = Array.reduce(seen.shifts, 0, (sum, v) => sum + v)
-              const banner =
-                seen.banner !== null && seen.banner.height > 0
-                  ? seen.banner
-                  : null
-              const isPreview =
-                c.answer !== 'connection refused' && c.answer.status === 200
-              const problems = Array.filter(
-                [
-                  seen.language === language
-                    ? null
-                    : problem(
-                        'language',
-                        `browser language "${seen.language}" (want "${language}")`
-                      ),
-                  webFont === font.webFont
-                    ? null
-                    : problem(
-                        'font',
-                        `the heading is drawn in "${family}" (want the ${font.name})`
-                      ),
-                  seen.heading === c.heading(t)
-                    ? null
-                    : problem(
-                        'heading',
-                        `heading "${seen.heading}" (want "${c.heading(t)}")`
-                      ),
-                  cls === 0
-                    ? null
-                    : problem(
-                        'shift',
-                        `layout shift ${cls.toFixed(4)} (want 0)`
-                      ),
-                  seen.card.top === seen.skeleton.top
-                    ? null
-                    : problem(
-                        'cardTop',
-                        `the card top moved from ${seen.skeleton.top}px to ${seen.card.top}px`
-                      ),
-                  seen.pageWidth <= viewport.width
-                    ? null
-                    : problem(
-                        'width',
-                        `the page is ${seen.pageWidth}px wide in a ${viewport.width}px viewport`
-                      ),
-                  c.skeletonTwin !== true ||
-                  Math.abs(seen.card.height - seen.skeleton.height) <=
-                    SKELETON_SLACK
-                    ? null
-                    : problem(
-                        'skeleton',
-                        `the skeleton card is ${seen.skeleton.height}px tall and the invite preview ${seen.card.height}px (want within ${SKELETON_SLACK}px)`
-                      ),
-                  !isPreview || seen.button !== null
-                    ? null
-                    : problem(
-                        'button',
-                        'the invite preview has no open button'
-                      ),
-                  // The fallback font overflows its line box by a pixel or two, so only half a line or more counts.
-                  viewport.mobile || seen.clamped.length === 0
-                    ? null
-                    : problem(
-                        'desktopClamp',
-                        `the desktop cuts off ${seen.clamped.join(' and ')}`
-                      ),
-                  seen.button === null ||
-                  banner === null ||
-                  seen.button.bottom <= banner.top
-                    ? null
-                    : problem(
-                        'banner',
-                        `the consent banner starts at ${banner.top}px and covers the open button, which ends at ${seen.button.bottom}px`
-                      ),
-                ],
-                Predicate.isNotNull
-              )
-              if (problems.length > 0) failed = true
-              for (const p of problems) found.add(p.kind)
-              console.log(
-                `${problems.length === 0 ? 'ok  ' : 'FAIL'} ${name}\n     card top ${seen.card.top}px, height ${seen.skeleton.height}px as skeleton, ${seen.card.height}px after${seen.button !== null && banner !== null ? `, open button ends at ${seen.button.bottom}px, banner starts at ${banner.top}px` : ''}${problems.map((p) => `\n     ${p.detail}`).join('')}`
-              )
-              if (c.sweep !== undefined) {
-                const { element } = c.sweep
-                if (!wraps.has(c.name)) {
-                  const group = Array.filter(
-                    CASES,
-                    (other) => other.sweep?.element === element
-                  )
-                  const lines = await evaluate<ReadonlyArray<number>>(
-                    `(()=>{const e=document.querySelector(${JSON.stringify(element)});e.style.cssText='display:block;overflow:visible;-webkit-line-clamp:unset';const line=parseFloat(getComputedStyle(e).lineHeight);return ${JSON.stringify(group.map((other) => other.sweep?.text(t)))}.map(text=>{e.textContent=text;return Math.round(e.getBoundingClientRect().height/line)})})()`
-                  )
-                  Array.forEach(group, (other, i) => {
-                    wraps.set(other.name, `${element} on ${lines[i]} lines`)
-                  })
-                }
-                const own = wraps.get(c.name)
-                if (own !== undefined) measured.add(own)
-              }
-            } catch (error) {
-              failed = true
-              console.log(
-                `FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`
-              )
+      // How many lines each sweep text takes unclamped on this phone, and the counts a run has measured.
+      const wraps = new Map<string, string>()
+      const measured = new Set<string>()
+      let skipped = 0
+      for (const consent of CONSENTS)
+        for (const c of CASES) {
+          if (c.sweep !== undefined) {
+            if (!('sweep' in viewport && consent === 'no stored choice'))
+              continue
+            const lines = wraps.get(c.name)
+            if (lines !== undefined && measured.has(lines)) {
+              skipped++
+              continue
             }
           }
-        if (skipped > 0)
-          console.log(
-            `     skipped ${skipped} sweep texts that wrap like one measured above (${language}, ${viewport.name}, ${font.name})`
+          const name = `${language}, ${c.name}, ${viewport.name}, ${consent}, ${font.name}`
+          answer = c.answer
+          await evaluate(
+            consent === 'stored choice'
+              ? `localStorage.setItem('analytics-consent', 'denied:' + Date.now())`
+              : `localStorage.clear()`
           )
-      }
+          await send('Page.navigate', { url: `${base}/join/abc` })
+          try {
+            await until(
+              'the invite view',
+              `document.querySelector('main h1') !== null`
+            )
+            // The consent banner and its settings link mount after hydration, and a shift is reported with the next frame.
+            await until(
+              'hydration',
+              `document.querySelector('.m-consent-settings') !== null`
+            )
+            await evaluate(TWO_FRAMES)
+            await sleep(300)
+            const seen = await evaluate<{
+              language: string
+              heading: string
+              shifts: Array<number>
+              skeleton: Box
+              card: Box
+              button: Box | null
+              banner: Box | null
+              pageWidth: number
+              clamped: ReadonlyArray<string>
+            }>(
+              `({language:navigator.language,heading:document.querySelector('main h1').textContent,shifts:window.joinShifts,skeleton:window.joinSkeleton,card:${BOX}('main > div'),button:${BOX}('main a[href^="lily:"]'),banner:${BOX}('.m-consent'),pageWidth:document.documentElement.scrollWidth,clamped:['main p','main h1'].filter(q=>{const e=document.querySelector(q);return e.scrollHeight-e.clientHeight>parseFloat(getComputedStyle(e).lineHeight)/2})})`
+            )
+            const { root } = await send<{ root: { nodeId: number } }>(
+              'DOM.getDocument',
+              { depth: 0 }
+            )
+            const { nodeId } = await send<{ nodeId: number }>(
+              'DOM.querySelector',
+              { nodeId: root.nodeId, selector: 'main h1' }
+            )
+            const { fonts } = await send<{
+              fonts: ReadonlyArray<{ familyName: string }>
+            }>('CSS.getPlatformFontsForNode', { nodeId })
+            const family = fonts.map((f) => f.familyName).join(', ')
+            const webFont = family.includes('Space Grotesk')
+            const cls = Array.reduce(seen.shifts, 0, (sum, v) => sum + v)
+            const banner =
+              seen.banner !== null && seen.banner.height > 0
+                ? seen.banner
+                : null
+            const isPreview =
+              c.answer !== 'connection refused' && c.answer.status === 200
+            const problems = Array.filter(
+              [
+                seen.language === language
+                  ? null
+                  : problem(
+                      'language',
+                      `browser language "${seen.language}" (want "${language}")`
+                    ),
+                webFont === font.webFont
+                  ? null
+                  : problem(
+                      'font',
+                      `the heading is drawn in "${family}" (want the ${font.name})`
+                    ),
+                seen.heading === c.heading(t)
+                  ? null
+                  : problem(
+                      'heading',
+                      `heading "${seen.heading}" (want "${c.heading(t)}")`
+                    ),
+                cls === 0
+                  ? null
+                  : problem('shift', `layout shift ${cls.toFixed(4)} (want 0)`),
+                seen.card.top === seen.skeleton.top
+                  ? null
+                  : problem(
+                      'cardTop',
+                      `the card top moved from ${seen.skeleton.top}px to ${seen.card.top}px`
+                    ),
+                seen.pageWidth <= viewport.width
+                  ? null
+                  : problem(
+                      'width',
+                      `the page is ${seen.pageWidth}px wide in a ${viewport.width}px viewport`
+                    ),
+                c.skeletonTwin !== true ||
+                Math.abs(seen.card.height - seen.skeleton.height) <=
+                  SKELETON_SLACK
+                  ? null
+                  : problem(
+                      'skeleton',
+                      `the skeleton card is ${seen.skeleton.height}px tall and the invite preview ${seen.card.height}px (want within ${SKELETON_SLACK}px)`
+                    ),
+                !isPreview || seen.button !== null
+                  ? null
+                  : problem('button', 'the invite preview has no open button'),
+                // The fallback font overflows its line box by a pixel or two, so only half a line or more counts.
+                viewport.mobile || seen.clamped.length === 0
+                  ? null
+                  : problem(
+                      'desktopClamp',
+                      `the desktop cuts off ${seen.clamped.join(' and ')}`
+                    ),
+                seen.button === null ||
+                banner === null ||
+                seen.button.bottom <= banner.top
+                  ? null
+                  : problem(
+                      'banner',
+                      `the consent banner starts at ${banner.top}px and covers the open button, which ends at ${seen.button.bottom}px`
+                    ),
+              ],
+              Predicate.isNotNull
+            )
+            if (problems.length > 0) failed = true
+            for (const p of problems) found.add(p.kind)
+            console.log(
+              `${problems.length === 0 ? 'ok  ' : 'FAIL'} ${name}\n     card top ${seen.card.top}px, height ${seen.skeleton.height}px as skeleton, ${seen.card.height}px after${seen.button !== null && banner !== null ? `, open button ends at ${seen.button.bottom}px, banner starts at ${banner.top}px` : ''}${problems.map((p) => `\n     ${p.detail}`).join('')}`
+            )
+            if (c.sweep !== undefined) {
+              const { element } = c.sweep
+              if (!wraps.has(c.name)) {
+                const group = Array.filter(
+                  CASES,
+                  (other) => other.sweep?.element === element
+                )
+                const lines = await evaluate<ReadonlyArray<number>>(
+                  `(()=>{const e=document.querySelector(${JSON.stringify(element)});e.style.cssText='display:block;overflow:visible;-webkit-line-clamp:unset';const line=parseFloat(getComputedStyle(e).lineHeight);return ${JSON.stringify(group.map((other) => other.sweep?.text(t)))}.map(text=>{e.textContent=text;return Math.round(e.getBoundingClientRect().height/line)})})()`
+                )
+                Array.forEach(group, (other, i) => {
+                  wraps.set(other.name, `${element} on ${lines[i]} lines`)
+                })
+              }
+              const own = wraps.get(c.name)
+              if (own !== undefined) measured.add(own)
+            }
+          } catch (error) {
+            failed = true
+            console.log(
+              `FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`
+            )
+          }
+        }
+      if (skipped > 0)
+        console.log(
+          `     skipped ${skipped} sweep texts that wrap like one measured above (${language}, ${viewport.name}, ${font.name})`
+        )
     }
   }
 } catch (error) {

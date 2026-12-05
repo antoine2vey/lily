@@ -14,7 +14,10 @@
 # another one can replay its traces: seeds 0x1, 0x11 and 0xff all find the
 # violation of la_cooldown10h in the same trace. To sample other traces, move
 # the seed by more than the draws of one run.
-# Usage: [JOBS=n] scripts/check-models.sh [file.qnt]
+# SHARD=k/n checks every nth line of the list from the kth, so CI spreads the
+# lines over runners. A module's scenario tests run with the first line that
+# names it.
+# Usage: [JOBS=n] [SHARD=k/n] scripts/check-models.sh [file.qnt]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,6 +31,13 @@ if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
 	echo "JOBS must be a positive number (got '$JOBS')." >&2
 	exit 2
 fi
+SHARD=${SHARD:-1/1}
+if ! [[ "$SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+	echo "SHARD must be k/n with 1 <= k <= n (got '$SHARD')." >&2
+	exit 2
+fi
+shard_index=$((BASH_REMATCH[1] - 1))
+shard_count=${BASH_REMATCH[2]}
 
 # file module invariants verdict # why
 MODELS='
@@ -180,18 +190,23 @@ only=${1:-}
 ran=0
 
 tested=' '
+line=0
 
 while read -r file module invariants verdict _; do
 	[ -n "$file" ] || continue
 	[ -z "$only" ] || [ "$only" = "$file" ] || continue
 	ran=$((ran + 1))
-	if [ "$verdict" != scenarios ]; then
+	mine=$((line % shard_count == shard_index))
+	line=$((line + 1))
+	if ((mine)) && [ "$verdict" != scenarios ]; then
 		start check_verdict "$file" "$module" "$invariants" "$verdict"
 	fi
 
 	case "$tested" in *" $file:$module "*) continue ;; esac
 	tested="$tested$file:$module "
-	start check_scenarios "$file" "$module"
+	if ((mine)); then
+		start check_scenarios "$file" "$module"
+	fi
 done <<<"$MODELS"
 while [ "$printed" -lt "$started" ]; do
 	print_next
