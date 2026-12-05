@@ -102,6 +102,9 @@ jobs:
         run: |
           bun run --filter=@lily/web preview
           bun packages/web/scripts/hydration-check.ts
+      - name: Check what an AI agent gets from the web build
+        timeout-minutes: 2
+        run: bun packages/web/scripts/agent-check.ts
       - name: Check the watering calculator matches its model
         timeout-minutes: 5
         env:
