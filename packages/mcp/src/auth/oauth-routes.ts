@@ -97,17 +97,29 @@ export const OAuthRoutes = Layer.mergeAll(
     })
   ),
 
-  // RFC 9728 §3.1 derives the metadata URL of the resource `<server>/mcp` by inserting the well-known
-  // path before `/mcp`. The bare path stays, because the 401 challenge and existing clients name it.
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource',
     protectedResourceMetadata
   ),
+  // RFC 9728 §3.1 derives the metadata URL of the resource `<server>/mcp` by inserting the well-known
+  // path before `/mcp`.
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource/mcp',
     protectedResourceMetadata
+  ),
+
+  // RFC 9727 §5.1: each API domain publishes the well-known URI and redirects it to the canonical catalog.
+  HttpRouter.add(
+    '*',
+    '/.well-known/api-catalog',
+    HttpServerResponse.redirect(
+      'https://withlily.app/.well-known/api-catalog',
+      {
+        status: 308,
+      }
+    )
   ),
 
   HttpRouter.add(

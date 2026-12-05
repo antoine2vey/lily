@@ -28,6 +28,9 @@ afterAll(dispose)
 const getJson = async (url: string) => {
   const response = await handler(new Request(url))
   expect(response.status, url).toBe(200)
+  expect(response.headers.get('content-type'), url).toMatch(
+    /^application\/json\b/
+  )
   return response.json()
 }
 
@@ -53,4 +56,19 @@ describe('protected resource metadata', () => {
       await getJson(`${SERVER_URL}/.well-known/oauth-protected-resource`)
     ).toEqual(await getJson(derivedMetadataUrl(`${SERVER_URL}/mcp`)))
   })
+})
+
+describe('api catalog', () => {
+  it.each(['GET', 'HEAD'])(
+    'answers %s with a permanent redirect to the catalog on withlily.app',
+    async (method) => {
+      const response = await handler(
+        new Request(`${SERVER_URL}/.well-known/api-catalog`, { method })
+      )
+      expect(response.status).toBe(308)
+      expect(response.headers.get('location')).toBe(
+        'https://withlily.app/.well-known/api-catalog'
+      )
+    }
+  )
 })
