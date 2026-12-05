@@ -194,14 +194,14 @@ jobs:
         run: bash scripts/test-lint-rules.sh
 
   integration:
-    name: Integration tests (${{ matrix.shard }}/4)
+    name: Integration tests (${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.api_db == 'true' && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/lily_test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/lily_test
@@ -255,7 +255,7 @@ jobs:
         if: matrix.shard == 1
         run: bun run --filter=@lily/db db:check-time-zones
       - name: Run integration tests
-        run: bun run test:integration --shard=${{ matrix.shard }}/4
+        run: bun run test:integration --shard=${{ matrix.shard }}/5
 
   zone-rules:
     name: Zone rules in the api image
