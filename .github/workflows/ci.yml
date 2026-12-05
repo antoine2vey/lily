@@ -237,7 +237,12 @@ jobs:
             --health-cmd 'redis-cli ping' $health \
             redis:7-alpine > "$RUNNER_TEMP/redis.log" 2>&1 &
       - uses: actions/checkout@v7
+      # The suite runs through `bun run --filter`, not Turbo, and imports
+      # nothing of the app, web, admin or mcp packages.
       - uses: ./.github/actions/setup
+        with:
+          install-filter: --filter @lily/api --filter @lily/db --filter @lily/knowledge-db --filter @lily/shared
+          turbo-cache: 'false'
       - name: Wait for the three services
         run: |
           for service in postgres knowledge-postgres redis; do
