@@ -5,7 +5,7 @@ import { refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
 import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import { clientIp } from '@lily/shared/services/http/client-ip'
-import { Effect, Layer, Schema } from 'effect'
+import { Array, Effect, Layer, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 const SCRIPT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:'])
@@ -16,9 +16,11 @@ export const RedirectUri = Schema.String.check(
     (uri) => URL.canParse(uri) && !SCRIPT_SCHEMES.has(new URL(uri).protocol),
     { message: 'Expected an absolute, non-script redirect URI' }
   )
-)
+).annotate({
+  description: `An absolute URI whose scheme is not ${Array.join(Array.fromIterable(SCRIPT_SCHEMES), ' ')}`,
+})
 
-const ClientRegistrationBody = Schema.Struct({
+export const ClientRegistrationBody = Schema.Struct({
   redirect_uris: Schema.NonEmptyArray(RedirectUri),
   client_name: Schema.optionalKey(Schema.String),
   client_uri: Schema.optionalKey(Schema.String),
@@ -30,8 +32,8 @@ const ClientRegistrationBody = Schema.Struct({
 })
 
 // A real client registers once per connection; this only stops floods
-const MAX_REGISTRATIONS_PER_WINDOW = 10
-const REGISTRATION_WINDOW_SECONDS = 3600
+export const MAX_REGISTRATIONS_PER_WINDOW = 10
+export const REGISTRATION_WINDOW_SECONDS = 3600
 
 const API_CATALOG_URL = 'https://withlily.app/.well-known/api-catalog'
 
@@ -41,15 +43,43 @@ const jsonResponse = (body: unknown, status = 200) =>
 const errorResponse = (error: string, description: string, status = 400) =>
   HttpServerResponse.json({ error, error_description: description }, { status })
 
-const protectedResourceMetadata = Effect.gen(function* () {
-  const serverUrl = yield* McpServerUrl
-  return yield* HttpServerResponse.json({
-    resource: `${serverUrl}/mcp`,
-    authorization_servers: [serverUrl],
-    scopes_supported: SCOPES_SUPPORTED,
-    bearer_methods_supported: ['header'],
-    resource_name: 'Lily Plant Care',
-  })
+export const protectedResourceMetadata = (serverUrl: string) => ({
+  resource: `${serverUrl}/mcp`,
+  authorization_servers: [serverUrl],
+  scopes_supported: SCOPES_SUPPORTED,
+  bearer_methods_supported: ['header'],
+  resource_name: 'Lily Plant Care',
+})
+
+const protectedResourceMetadataResponse = Effect.flatMap(
+  McpServerUrl,
+  (serverUrl) => HttpServerResponse.json(protectedResourceMetadata(serverUrl))
+)
+
+export const authorizationServerMetadata = (serverUrl: string) => ({
+  issuer: serverUrl,
+  authorization_endpoint: `${serverUrl}/oauth/authorize`,
+  token_endpoint: `${serverUrl}/oauth/token`,
+  registration_endpoint: `${serverUrl}/oauth/register`,
+  revocation_endpoint: `${serverUrl}/oauth/revoke`,
+  scopes_supported: SCOPES_SUPPORTED,
+  response_types_supported: ['code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
+  token_endpoint_auth_methods_supported: ['none'],
+  code_challenge_methods_supported: ['S256'],
+})
+
+export const mcpManifest = (serverUrl: string) => ({
+  name: 'lily-plant-care',
+  version: '1.0.0',
+  protocol_version: '2025-03-26',
+  mcp_endpoint: `${serverUrl}/mcp`,
+  authentication: {
+    type: 'oauth2',
+    authorization_server: `${serverUrl}/.well-known/oauth-authorization-server`,
+    protected_resource: `${serverUrl}/.well-known/oauth-protected-resource`,
+  },
+  capabilities: { tools: true, resources: true },
 })
 
 const parseFormBody = (request: HttpServerRequest.HttpServerRequest) =>
@@ -62,54 +92,30 @@ export const OAuthRoutes = Layer.mergeAll(
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-authorization-server',
-    Effect.gen(function* () {
-      const serverUrl = yield* McpServerUrl
-      return yield* HttpServerResponse.json({
-        issuer: serverUrl,
-        authorization_endpoint: `${serverUrl}/oauth/authorize`,
-        token_endpoint: `${serverUrl}/oauth/token`,
-        registration_endpoint: `${serverUrl}/oauth/register`,
-        revocation_endpoint: `${serverUrl}/oauth/revoke`,
-        scopes_supported: SCOPES_SUPPORTED,
-        response_types_supported: ['code'],
-        grant_types_supported: ['authorization_code', 'refresh_token'],
-        token_endpoint_auth_methods_supported: ['none'],
-        code_challenge_methods_supported: ['S256'],
-      })
-    })
+    Effect.flatMap(McpServerUrl, (serverUrl) =>
+      HttpServerResponse.json(authorizationServerMetadata(serverUrl))
+    )
   ),
 
   HttpRouter.add(
     'GET',
     '/.well-known/mcp.json',
-    Effect.gen(function* () {
-      const serverUrl = yield* McpServerUrl
-      return yield* HttpServerResponse.json({
-        name: 'lily-plant-care',
-        version: '1.0.0',
-        protocol_version: '2025-03-26',
-        mcp_endpoint: `${serverUrl}/mcp`,
-        authentication: {
-          type: 'oauth2',
-          authorization_server: `${serverUrl}/.well-known/oauth-authorization-server`,
-          protected_resource: `${serverUrl}/.well-known/oauth-protected-resource`,
-        },
-        capabilities: { tools: true, resources: true },
-      })
-    })
+    Effect.flatMap(McpServerUrl, (serverUrl) =>
+      HttpServerResponse.json(mcpManifest(serverUrl))
+    )
   ),
 
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource',
-    protectedResourceMetadata
+    protectedResourceMetadataResponse
   ),
   // RFC 9728 §3.1 derives the metadata URL of the resource `<server>/mcp` by inserting the well-known
   // path before `/mcp`.
   HttpRouter.add(
     'GET',
     '/.well-known/oauth-protected-resource/mcp',
-    protectedResourceMetadata
+    protectedResourceMetadataResponse
   ),
 
   // RFC 9727 §5.1: each API domain publishes the well-known URI and redirects it to the canonical catalog.

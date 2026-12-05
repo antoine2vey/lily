@@ -1,5 +1,6 @@
 import { Array, Option, pipe, Record, String as Str } from 'effect'
 import { en } from '../src/i18n/en'
+import { checkOpenApi } from './openapi-check'
 
 // usage: bun scripts/agent-check.ts [base=http://127.0.0.1:8088]
 
@@ -339,6 +340,7 @@ for (const doc of targets('service-doc')) {
     `${CATALOG} links to ${doc}, which answers ${response.status}`
   )
 }
+await checkOpenApi(get, catalog, expect)
 
 for (const path of ['/', '/en']) {
   const response = await get(path, { Accept: 'text/html' })

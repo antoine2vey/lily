@@ -1,0 +1,602 @@
+import {
+  authorizationServerMetadata,
+  ClientRegistrationBody,
+  MAX_REGISTRATIONS_PER_WINDOW,
+  mcpManifest,
+  protectedResourceMetadata,
+  REGISTRATION_WINDOW_SECONDS,
+} from '@lily/mcp/auth/oauth-routes'
+import { SCOPE_DESCRIPTIONS } from '@lily/mcp/auth/scopes'
+import { McpServerUrl } from '@lily/mcp/config'
+import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
+import { serverCard } from '@lily/mcp/server-card'
+import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
+import { Array, Effect, pipe, Record, Schema } from 'effect'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
+import registryEntry from '../server.json' with { type: 'json' }
+
+const MCP_TRANSPORT_SPEC =
+  'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http'
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+
+const json = (schema: object) => ({ 'application/json': { schema } })
+
+const jsonExample = (example: object) => ({
+  'application/json': { schema: { type: 'object' }, example },
+})
+
+const form = (schema: object) => ({
+  'application/x-www-form-urlencoded': { schema },
+})
+
+const oauthError = (description: string, codes: readonly string[]) => ({
+  description,
+  content: json({
+    allOf: [ref('OAuthError')],
+    properties: { error: { enum: codes } },
+  }),
+})
+
+const serverError = { $ref: '#/components/responses/ServerError' }
+
+const toolScopeTable = pipe(
+  Record.toEntries(TOOL_SCOPES),
+  Array.map(([tool, scope]) => `| \`${tool}\` | \`${scope}\` |`),
+  Array.join('\n')
+)
+
+const bearerChallenge = (serverUrl: string) => ({
+  description:
+    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.',
+  headers: {
+    'WWW-Authenticate': {
+      schema: { type: 'string' },
+      example: `Bearer resource_metadata="${serverUrl}/.well-known/oauth-protected-resource"`,
+    },
+  },
+})
+
+const metadataOperation = (
+  operationId: string,
+  summary: string,
+  example: object
+) => ({
+  get: {
+    operationId,
+    tags: ['discovery'],
+    summary,
+    responses: {
+      '200': { description: summary, content: jsonExample(example) },
+    },
+  },
+})
+
+export const openApiDocument = (serverUrl: string) => {
+  const oauth = authorizationServerMetadata(serverUrl)
+  return {
+    openapi: '3.1.1',
+    info: {
+      title: `${registryEntry.title} MCP server`,
+      version: registryEntry.version,
+      summary: registryEntry.description,
+      description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}`,
+    },
+    externalDocs: {
+      description: 'Lily MCP server guide',
+      url: registryEntry.websiteUrl,
+    },
+    servers: [{ url: serverUrl }],
+    tags: [
+      { name: 'mcp', description: 'The MCP endpoint (Streamable HTTP)' },
+      { name: 'oauth', description: 'OAuth 2.1 authorization server' },
+      { name: 'discovery', description: 'Metadata and health' },
+    ],
+    paths: {
+      '/mcp': {
+        post: {
+          operationId: 'sendMcpMessage',
+          tags: ['mcp'],
+          summary: 'Send a JSON-RPC message to the MCP server',
+          description: `MCP over Streamable HTTP. Send \`initialize\` first, without an \`Mcp-Session-Id\`. The response carries the session id, and every later message must send it back. Send \`Accept: application/json, text/event-stream\`.
+
+Any access token from this server's OAuth flow opens the endpoint. The scope a call needs depends on the tool, and the server checks it when the tool runs. A token that is unknown, expired or lacks the scope ends the call with a tool result whose \`isError\` is true, not with an HTTP error. Reading the plant and care schedule resources needs \`${RESOURCE_SCOPE}\`. \`x-mcp-tool-scopes\` holds the same table as this one.
+
+| Tool | Scope |
+|---|---|
+${toolScopeTable}`,
+          externalDocs: {
+            description: 'MCP Streamable HTTP transport',
+            url: MCP_TRANSPORT_SPEC,
+          },
+          'x-mcp-tool-scopes': TOOL_SCOPES,
+          security: [{ oauth2: [] }],
+          parameters: [
+            {
+              name: 'Mcp-Session-Id',
+              in: 'header',
+              required: false,
+              description:
+                'The session id from the `initialize` response. Required on every message after `initialize`.',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'MCP-Protocol-Version',
+              in: 'header',
+              required: false,
+              description: 'The protocol version negotiated at `initialize`.',
+              schema: {
+                type: 'string',
+                enum: ['2025-06-18', '2025-03-26', '2024-11-05'],
+              },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: json({
+              oneOf: [
+                ref('JsonRpcMessage'),
+                {
+                  type: 'array',
+                  minItems: 1,
+                  items: ref('JsonRpcMessage'),
+                  description:
+                    'A batch, accepted only in a session that negotiated protocol 2025-03-26.',
+                },
+              ],
+            }),
+          },
+          responses: {
+            '200': {
+              description:
+                'The JSON-RPC response. When the server sends notifications before the result, the body is a server-sent event stream with one JSON-RPC message per event.',
+              headers: {
+                'Mcp-Session-Id': {
+                  description: 'Set on the `initialize` response.',
+                  schema: { type: 'string' },
+                },
+              },
+              content: {
+                ...json(ref('JsonRpcMessage')),
+                'text/event-stream': { schema: { type: 'string' } },
+              },
+            },
+            '202': {
+              description: 'The message was a notification or a response.',
+            },
+            '400': {
+              description:
+                'The message is not admitted: no `Mcp-Session-Id` after `initialize`, an unsupported `MCP-Protocol-Version`, or a batch outside protocol 2025-03-26. The body, when present, is a JSON-RPC error.',
+              content: json(ref('JsonRpcMessage')),
+            },
+            '401': bearerChallenge(serverUrl),
+            '403': {
+              description:
+                'The request carries an `Origin` header that the server does not allow.',
+            },
+            '404': {
+              description:
+                'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.',
+            },
+            '406': {
+              description:
+                'The `Accept` header does not list both `application/json` and `text/event-stream`.',
+            },
+            '415': { description: 'The body is not `application/json`.' },
+          },
+        },
+        get: {
+          operationId: 'probeMcpEndpoint',
+          tags: ['mcp'],
+          summary: 'Check that the MCP endpoint accepts the bearer token',
+          description:
+            'Answers 200 with an empty body to a request that carries a bearer token. The server opens no event stream on GET.',
+          security: [{ oauth2: [] }],
+          responses: {
+            '200': { description: 'The request carried a bearer token.' },
+            '401': bearerChallenge(serverUrl),
+          },
+        },
+      },
+      '/oauth/register': {
+        post: {
+          operationId: 'registerClient',
+          tags: ['oauth'],
+          summary: 'Register an OAuth client (RFC 7591)',
+          description: `Open dynamic client registration. Clients are public: no client secret is issued, and the token endpoint takes \`client_id\` alone. One address may register ${MAX_REGISTRATIONS_PER_WINDOW} clients per ${REGISTRATION_WINDOW_SECONDS} seconds.`,
+          requestBody: {
+            required: true,
+            content: json(
+              Schema.toJsonSchemaDocument(ClientRegistrationBody).schema
+            ),
+          },
+          responses: {
+            '201': {
+              description:
+                'The registered client: the request fields, with `client_id` and `client_id_issued_at` added.',
+              content: json(ref('RegisteredClient')),
+            },
+            '400': oauthError(
+              'The body is not a valid registration request. A body that is not JSON gets a 400 with an empty body instead.',
+              ['invalid_request']
+            ),
+            '429': {
+              ...oauthError(
+                'Too many registrations from this address in the window.',
+                ['invalid_request']
+              ),
+              headers: {
+                'Retry-After': {
+                  description: 'Seconds to wait before registering again.',
+                  schema: {
+                    type: 'integer',
+                    const: REGISTRATION_WINDOW_SECONDS,
+                  },
+                },
+              },
+            },
+            '500': serverError,
+          },
+        },
+      },
+      '/oauth/authorize': {
+        get: {
+          operationId: 'authorize',
+          tags: ['oauth'],
+          summary: 'Start the authorization code flow',
+          description:
+            "Opened in the user's browser. A valid request redirects to the sign-in page, where the user enters the email address of their Lily account and confirms with a magic link. The server then redirects to `redirect_uri` with `code` and `state`.",
+          parameters: [
+            {
+              name: 'client_id',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'redirect_uri',
+              in: 'query',
+              required: true,
+              description: 'One of the redirect URIs the client registered.',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'code_challenge',
+              in: 'query',
+              required: true,
+              description: 'BASE64URL(SHA-256(code_verifier)).',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'code_challenge_method',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['S256'], default: 'S256' },
+            },
+            {
+              name: 'scope',
+              in: 'query',
+              required: false,
+              description:
+                'Space-separated scopes. Without it, the connection gets every scope.',
+              schema: { type: 'string' },
+            },
+            {
+              name: 'state',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'resource',
+              in: 'query',
+              required: false,
+              description: 'The resource indicator (RFC 8707).',
+              schema: { type: 'string', example: `${serverUrl}/mcp` },
+            },
+            {
+              name: 'response_type',
+              in: 'query',
+              required: false,
+              description:
+                'The server issues authorization codes only and does not read this parameter.',
+              schema: { type: 'string', enum: ['code'] },
+            },
+          ],
+          responses: {
+            '302': {
+              description: 'Redirect to the sign-in page.',
+              headers: {
+                Location: { schema: { type: 'string', format: 'uri' } },
+              },
+            },
+            '400': oauthError('The authorization request is invalid.', [
+              'invalid_request',
+              'invalid_client',
+              'invalid_scope',
+            ]),
+            '500': serverError,
+          },
+        },
+      },
+      '/oauth/token': {
+        post: {
+          operationId: 'requestToken',
+          tags: ['oauth'],
+          summary: 'Exchange an authorization code or a refresh token',
+          description:
+            'Each refresh rotates the refresh token: the old one stops working.',
+          requestBody: {
+            required: true,
+            content: form({
+              oneOf: [
+                {
+                  type: 'object',
+                  required: [
+                    'grant_type',
+                    'code',
+                    'client_id',
+                    'code_verifier',
+                  ],
+                  properties: {
+                    grant_type: { const: 'authorization_code' },
+                    code: { type: 'string' },
+                    client_id: { type: 'string' },
+                    code_verifier: { type: 'string' },
+                  },
+                },
+                {
+                  type: 'object',
+                  required: ['grant_type', 'refresh_token', 'client_id'],
+                  properties: {
+                    grant_type: { const: 'refresh_token' },
+                    refresh_token: { type: 'string' },
+                    client_id: { type: 'string' },
+                  },
+                },
+              ],
+            }),
+          },
+          responses: {
+            '200': {
+              description: 'A new access token and refresh token.',
+              content: json(ref('TokenResponse')),
+            },
+            '400': oauthError('The grant is missing, invalid or expired.', [
+              'invalid_request',
+              'invalid_grant',
+              'unsupported_grant_type',
+            ]),
+            '500': serverError,
+          },
+        },
+      },
+      '/oauth/revoke': {
+        post: {
+          operationId: 'revokeToken',
+          tags: ['oauth'],
+          summary: 'Revoke an access token or a refresh token (RFC 7009)',
+          requestBody: {
+            required: true,
+            content: form({
+              type: 'object',
+              required: ['token'],
+              properties: {
+                token: { type: 'string' },
+                token_type_hint: {
+                  type: 'string',
+                  description:
+                    'Any other value is ignored, and the token is revoked as either kind.',
+                  enum: ['access_token', 'refresh_token'],
+                },
+              },
+            }),
+          },
+          responses: {
+            '200': {
+              description:
+                'The token is revoked, or was unknown. The body is empty.',
+            },
+            '400': oauthError('The `token` field is missing.', [
+              'invalid_request',
+            ]),
+            '500': serverError,
+          },
+        },
+      },
+      '/.well-known/oauth-protected-resource/mcp': metadataOperation(
+        'getProtectedResourceMetadata',
+        'OAuth 2.0 protected resource metadata (RFC 9728) of the MCP endpoint, with the supported scopes',
+        protectedResourceMetadata(serverUrl)
+      ),
+      '/.well-known/oauth-protected-resource': metadataOperation(
+        'getProtectedResourceMetadataByChallenge',
+        'The same protected resource metadata, at the URL the 401 challenge names',
+        protectedResourceMetadata(serverUrl)
+      ),
+      '/.well-known/oauth-authorization-server': metadataOperation(
+        'getAuthorizationServerMetadata',
+        'OAuth 2.0 authorization server metadata (RFC 8414)',
+        oauth
+      ),
+      '/.well-known/mcp.json': metadataOperation(
+        'getMcpManifest',
+        'MCP endpoint and authentication manifest',
+        mcpManifest(serverUrl)
+      ),
+      '/mcp/server-card': {
+        get: {
+          operationId: 'getServerCard',
+          tags: ['discovery'],
+          summary: 'MCP server card (modelcontextprotocol/ext-server-card)',
+          responses: {
+            '200': {
+              description: 'The server card',
+              content: {
+                'application/mcp-server-card+json': {
+                  schema: { type: 'object' },
+                  example: serverCard(`${serverUrl}/mcp`),
+                },
+              },
+            },
+            '304': { description: 'The card matches If-None-Match' },
+          },
+        },
+      },
+      '/.well-known/api-catalog': {
+        get: {
+          operationId: 'getApiCatalog',
+          tags: ['discovery'],
+          summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
+        },
+        head: {
+          operationId: 'headApiCatalog',
+          tags: ['discovery'],
+          summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
+        },
+      },
+      '/openapi.json': {
+        get: {
+          operationId: 'getOpenApiDocument',
+          tags: ['discovery'],
+          summary: 'This document',
+          responses: {
+            '200': {
+              description: 'The OpenAPI 3.1 document.',
+              content: json({ type: 'object' }),
+            },
+          },
+        },
+      },
+      '/health': {
+        get: {
+          operationId: 'getHealth',
+          tags: ['discovery'],
+          summary: 'Liveness check',
+          responses: {
+            '200': {
+              description: 'The server is up.',
+              content: json({
+                type: 'object',
+                required: ['status', 'service'],
+                properties: {
+                  status: { const: 'ok' },
+                  service: { const: 'lily-mcp' },
+                },
+              }),
+            },
+          },
+        },
+      },
+    },
+    components: {
+      securitySchemes: {
+        oauth2: {
+          type: 'oauth2',
+          description: `OAuth 2.1 authorization code flow. PKCE with S256 is required. Clients register dynamically (RFC 7591) at ${oauth.registration_endpoint} and use no client secret. Authorization server metadata (RFC 8414): ${serverUrl}/.well-known/oauth-authorization-server.`,
+          flows: {
+            authorizationCode: {
+              authorizationUrl: oauth.authorization_endpoint,
+              tokenUrl: oauth.token_endpoint,
+              refreshUrl: oauth.token_endpoint,
+              scopes: SCOPE_DESCRIPTIONS,
+            },
+          },
+        },
+      },
+      responses: {
+        ServerError: oauthError('The server could not complete the request.', [
+          'server_error',
+        ]),
+        ApiCatalog: {
+          description: 'Permanent redirect to the canonical catalog.',
+          headers: {
+            Location: { schema: { type: 'string', format: 'uri' } },
+            Link: { schema: { type: 'string' } },
+          },
+        },
+      },
+      schemas: {
+        OAuthError: {
+          type: 'object',
+          required: ['error', 'error_description'],
+          properties: {
+            error: { type: 'string' },
+            error_description: { type: 'string' },
+          },
+        },
+        TokenResponse: {
+          type: 'object',
+          required: [
+            'access_token',
+            'token_type',
+            'expires_in',
+            'scope',
+            'refresh_token',
+          ],
+          properties: {
+            access_token: { type: 'string' },
+            token_type: { const: 'Bearer' },
+            expires_in: {
+              type: 'integer',
+              description: 'Seconds until the access token expires.',
+            },
+            scope: {
+              type: 'string',
+              description: 'The granted scopes, space-separated.',
+            },
+            refresh_token: { type: 'string' },
+          },
+        },
+        RegisteredClient: {
+          type: 'object',
+          required: ['client_id', 'client_id_issued_at', 'redirect_uris'],
+          properties: {
+            client_id: { type: 'string' },
+            client_id_issued_at: {
+              type: 'integer',
+              description: 'Seconds since the Unix epoch.',
+            },
+            redirect_uris: { type: 'array', items: { type: 'string' } },
+          },
+        },
+        JsonRpcMessage: {
+          type: 'object',
+          description:
+            'A JSON-RPC 2.0 request, notification or response. The MCP specification defines the methods and their params.',
+          required: ['jsonrpc'],
+          properties: {
+            jsonrpc: { const: '2.0' },
+            id: {
+              type: ['string', 'integer', 'null'],
+              description:
+                'Null only in an error response to a message whose id could not be read.',
+            },
+            method: { type: 'string' },
+            params: { type: 'object' },
+            result: { type: 'object' },
+            error: {
+              type: 'object',
+              required: ['code', 'message'],
+              properties: {
+                code: { type: 'integer' },
+                message: { type: 'string' },
+                data: {},
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+}
+
+export const OpenApiRoute = HttpRouter.add(
+  'GET',
+  '/openapi.json',
+  Effect.flatMap(McpServerUrl, (serverUrl) =>
+    HttpServerResponse.json(openApiDocument(serverUrl))
+  )
+)
