@@ -33,6 +33,7 @@ Lily is not for garden landscaping, buying plants, or outdoor crop farming. It t
 - Sign-in: OAuth 2.1 with dynamic client registration and PKCE (S256); the user signs in with a magic link sent to the email of their Lily account
 - Scopes: plants:read, plants:write, knowledge:read, declared in the OAuth protected resource metadata (RFC 9728) at https://mcp.withlily.app/.well-known/oauth-protected-resource/mcp and the authorization server metadata (RFC 8414) at https://mcp.withlily.app/.well-known/oauth-authorization-server
 - API catalog (RFC 9727): https://withlily.app/.well-known/api-catalog links the MCP server to its documentation and metadata
+- Agent sign-in guide: https://withlily.app/auth.md walks an agent through getting an access token, from discovery to refresh and revocation
 - Tools: list_plants, get_plant_details, get_care_tasks, get_overdue_plants (plants:read); care_plant, create_plant (plants:write); ask_plant_question (knowledge:read)
 - [MCP server guide](https://withlily.app/en/mcp): setup in Claude, ChatGPT and other clients
 - Lily has no public REST API; the MCP server is the supported programmatic interface
