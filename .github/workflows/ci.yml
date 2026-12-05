@@ -156,8 +156,12 @@ jobs:
       - uses: actions/cache@v6
         id: evaluator
         with:
-          path: ~/.quint/rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}
-          key: quint-${{ steps.quint.outputs.QUINT_VERSION }}-rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+          # ~/.npm/_npx holds the Quint that npx installs, so npx finds it
+          # there and downloads nothing.
+          path: |
+            ~/.quint/rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}
+            ~/.npm/_npx
+          key: quint-${{ steps.quint.outputs.QUINT_VERSION }}-npx-rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - name: Fetch the Quint evaluator with a token
         if: steps.evaluator.outputs.cache-hit != 'true'
         env:
