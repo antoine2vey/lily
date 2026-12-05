@@ -220,9 +220,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d lily_test"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
           --tmpfs /var/lib/postgresql/data:rw
       knowledge-postgres:
         image: pgvector/pgvector:pg17
@@ -234,9 +234,9 @@ jobs:
           - 5433:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
           --tmpfs /var/lib/postgresql/data:rw
       redis:
         image: redis:7-alpine
@@ -244,9 +244,9 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/lily_test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/lily_test
