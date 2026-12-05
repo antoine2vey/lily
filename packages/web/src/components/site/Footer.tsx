@@ -50,6 +50,9 @@ export function Footer() {
             <Link to="/$locale/support" params={{ locale }}>
               {m.Footer.support}
             </Link>
+            <Link to="/$locale/mcp" params={{ locale }}>
+              {m.Footer.mcp}
+            </Link>
             <Link to="/$locale/privacy" params={{ locale }}>
               {m.Footer.privacy}
             </Link>

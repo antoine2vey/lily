@@ -11,10 +11,31 @@ Lily is built by Antoine de Veyrac, an independent developer in France. The app 
 - [Who builds Lily](https://withlily.app/en/team): the author of the app and of every guide
 - [About](https://withlily.app/en/about)
 - [Support](https://withlily.app/en/support): account, subscription and notification help
+- [Lily MCP server](https://withlily.app/en/mcp): connect an AI assistant to a Lily account
 - [Privacy policy](https://withlily.app/en/privacy)
 - [Terms of service](https://withlily.app/en/terms)
 
 French versions live under https://withlily.app/fr.
+
+## When to use Lily
+
+- An agent helps a user keep track of when each houseplant needs water, fertiliser or misting
+- The user says they watered, fed, misted or repotted a plant, and the agent logs it
+- The user asks what is due today or what is overdue
+- The user brings home a new plant and wants it added with a watering schedule
+- The user asks a care question about one of their plants: the agent reads that plant's care history and searches Lily's care knowledge base
+
+Lily is not for garden landscaping, buying plants, or outdoor crop farming. It tracks the care of plants a person already owns, indoors or on a balcony or patio.
+
+## For AI agents
+
+- MCP server: https://mcp.withlily.app/mcp, for an agent that acts on a user's Lily account
+- Sign-in: OAuth 2.1 with dynamic client registration and PKCE (S256); the user signs in with a magic link sent to the email of their Lily account
+- Scopes: plants:read, plants:write, knowledge:read
+- Tools: list_plants, get_plant_details, get_care_tasks, get_overdue_plants (plants:read); care_plant, create_plant (plants:write); ask_plant_question (knowledge:read)
+- [MCP server guide](https://withlily.app/en/mcp): setup in Claude, ChatGPT and other clients
+- Lily has no public REST API; the MCP server is the supported programmatic interface
+- Every page listed in https://withlily.app/sitemap.xml is also available as markdown: request it with `Accept: text/markdown`, or add .md to its path (https://withlily.app/en.md)
 
 ## Features
 

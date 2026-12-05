@@ -794,6 +794,7 @@ export const fr = {
     team: 'Équipe',
     about: 'À propos',
     support: 'Assistance',
+    mcp: 'Serveur MCP',
     privacy: 'Confidentialité',
     terms: 'Conditions',
     language: 'Langue',
@@ -1203,6 +1204,101 @@ export const fr = {
     linkPrivacy: 'Politique de confidentialité',
     linkTerms: "Conditions d'utilisation",
     linkBlog: 'Blog soins des plantes',
+  },
+  Mcp: {
+    heading: 'Serveur MCP de Lily',
+    title: 'Serveur MCP de Lily : connectez votre assistant IA',
+    metaDescription:
+      'Connectez Claude, ChatGPT ou un autre assistant IA à votre compte Lily avec le serveur MCP. Listez vos plantes, notez un arrosage, voyez ce qui est dû.',
+    intro:
+      'Le serveur MCP de Lily permet à un assistant IA comme Claude ou ChatGPT de travailler avec votre compte Lily. Une fois connecté, l’assistant peut lister vos plantes, vous dire lesquelles ont besoin d’eau ou d’engrais aujourd’hui, noter un arrosage pour vous, ajouter une plante et répondre à une question d’entretien à partir de la base de connaissances de Lily.',
+    server: {
+      heading: 'Adresse du serveur',
+      blocks: [
+        'Ajoutez cette adresse à un client IA qui prend en charge les serveurs MCP distants en HTTP.',
+      ],
+    },
+    auth: {
+      heading: 'Connexion et autorisations',
+      blocks: [
+        'Le serveur utilise OAuth 2.1. Votre client IA s’enregistre par enregistrement dynamique de client et vous connecte avec PKCE (S256), et vous ne collez jamais de clé ni de mot de passe dans l’assistant.',
+        'Pour autoriser la connexion, saisissez l’adresse e-mail de votre compte Lily. Lily envoie un lien de connexion à cette adresse. Ouvrez-le dans le même navigateur pour terminer.',
+        {
+          title: 'Portées',
+          list: [
+            'plants:read : lire vos plantes, leurs calendriers de soins et ce qui est dû ou en retard',
+            'plants:write : noter un soin et ajouter une plante',
+            'knowledge:read : chercher dans la base de connaissances de Lily',
+          ],
+        },
+        'Un client qui ne demande aucune portée reçoit les trois.',
+      ],
+    },
+    tools: {
+      heading: 'Outils',
+      intro:
+        'Le serveur propose sept outils. Chacun demande la portée indiquée à côté.',
+      columns: { tool: 'Outil', scope: 'Portée', does: 'Ce qu’il fait' },
+      rows: [
+        {
+          tool: 'list_plants',
+          scope: 'plants:read',
+          does: 'Liste vos plantes vivantes avec leur état, leur pièce et leurs soins. Il peut aussi lister les plantes mortes.',
+        },
+        {
+          tool: 'get_plant_details',
+          scope: 'plants:read',
+          does: 'Affiche une plante avec ses calendriers de soins et son historique récent.',
+        },
+        {
+          tool: 'get_care_tasks',
+          scope: 'plants:read',
+          does: 'Liste les soins à faire : en retard, dus aujourd’hui et dus dans les 7 prochains jours.',
+        },
+        {
+          tool: 'get_overdue_plants',
+          scope: 'plants:read',
+          does: 'Liste les plantes en retard de soins et ce dont chacune a besoin.',
+        },
+        {
+          tool: 'care_plant',
+          scope: 'plants:write',
+          does: 'Note un arrosage, un engrais, une brumisation ou un rempotage pour une plante, avec des notes facultatives.',
+        },
+        {
+          tool: 'create_plant',
+          scope: 'plants:write',
+          does: 'Ajoute une plante avec un calendrier d’arrosage. Son premier arrosage est dû aujourd’hui.',
+        },
+        {
+          tool: 'ask_plant_question',
+          scope: 'knowledge:read',
+          does: 'Cherche dans la base de connaissances sur l’entretien des plantes et renvoie des conseils de sources communautaires et expertes.',
+        },
+      ],
+    },
+    connect: {
+      heading: 'Le connecter à Claude ou ChatGPT',
+      blocks: [
+        'Dans Claude comme dans ChatGPT, ajoutez le serveur comme connecteur personnalisé et collez l’adresse du serveur. Le client ouvre ensuite la page de connexion de Lily dans votre navigateur. Les menus changent selon les versions et les offres, alors cherchez les connecteurs ou les serveurs MCP dans les réglages de votre client.',
+        'Tout autre client MCP qui prend en charge les serveurs distants et OAuth fonctionne de la même façon : donnez-lui l’adresse du serveur et autorisez la connexion.',
+      ],
+    },
+    account: {
+      heading: 'Ce qu’il vous faut',
+      blocks: [
+        'Un compte Lily. Créez-le d’abord dans l’app Lily sur iPhone ou iPad. Le lien de connexion n’est envoyé qu’à l’adresse e-mail d’un compte existant.',
+        'Les outils fonctionnent avec tout compte Lily et lisent et modifient les mêmes plantes que l’app. Ajouter une plante suit la même limite de plantes que dans l’app.',
+      ],
+    },
+    developers: {
+      heading: 'Pour les développeurs',
+      blocks: [
+        'Lily n’a pas d’API REST publique. Le serveur MCP est la façon prise en charge pour qu’un programme lise et modifie un compte Lily.',
+        'Le serveur est open source. Il se trouve dans le dossier packages/mcp du dépôt de Lily.',
+      ],
+    },
+    sourceLink: 'Lire le code source sur GitHub',
   },
   Join: {
     metaTitle: 'Rejoindre une Canopy sur Lily',
