@@ -136,7 +136,7 @@ jobs:
         run: ${{ matrix.run }}
 
   models:
-    name: Quint models (${{ matrix.shard }}/3)
+    name: Quint models (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.models == 'true' && needs.changes.outputs.pr_run == ''
     # The checks run one per processor. The four processors of the arm64
@@ -145,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       # Quint fetches its evaluator through the GitHub API without a token,
@@ -173,7 +173,7 @@ jobs:
       - name: Check each model gives its expected verdict
         timeout-minutes: 10
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/4
         run: bash scripts/check-models.sh
 
   docs:
