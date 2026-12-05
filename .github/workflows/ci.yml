@@ -60,7 +60,7 @@ jobs:
               - 'scripts/quint.env'
               - '.github/workflows/ci.yml'
       # The PR run that passed on this exact tree already ran integration,
-      # zone-rules, web-layout and models. main still runs checks, whose Turbo cache writes PR runs read.
+      # zone-rules, web and models. main still runs checks, whose Turbo cache writes PR runs read.
       - name: Reuse a passing PR run on the same tree
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -95,27 +95,33 @@ jobs:
         run: bash scripts/check-tsc-outputs.sh
       - name: Check bundle sizes
         run: bash scripts/check-bundle-sizes.sh
-      - name: Check prerendered web pages hydrate cleanly
-        timeout-minutes: 5
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: |
-          bun run --filter=@lily/web preview
-          bun packages/web/scripts/hydration-check.ts
-      - name: Check what an AI agent gets from the web build
-        timeout-minutes: 2
-        run: bun packages/web/scripts/agent-check.ts
-      - name: Check the watering calculator matches its model
-        timeout-minutes: 5
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: bun packages/web/scripts/calculator-check.ts
 
-  web-layout:
-    name: Join page and consent banner
+  # One runner per check, and the join check split over four, so the browser
+  # checks take as long as the slowest one, not their sum.
+  web:
+    name: Web (${{ matrix.check }})
     needs: changes
     if: needs.changes.outputs.web == 'true' && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: hydration, agent view, calculator
+            run: |
+              bun packages/web/scripts/hydration-check.ts
+              bun packages/web/scripts/agent-check.ts
+              bun packages/web/scripts/calculator-check.ts
+          - check: consent banner
+            run: bun packages/web/scripts/consent-check.ts
+          - check: join page 1/4
+            run: SHARD=1/4 bun packages/web/scripts/join-check.ts
+          - check: join page 2/4
+            run: SHARD=2/4 bun packages/web/scripts/join-check.ts
+          - check: join page 3/4
+            run: SHARD=3/4 bun packages/web/scripts/join-check.ts
+          - check: join page 4/4
+            run: SHARD=4/4 bun packages/web/scripts/join-check.ts
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
@@ -125,18 +131,19 @@ jobs:
         run: bun x turbo run build --filter=@lily/web
       - name: Serve the prerendered build
         run: bun run --filter=@lily/web preview
-      - name: Check the consent banner holds analytics until the visitor accepts
-        timeout-minutes: 5
-        run: bun packages/web/scripts/consent-check.ts
-      - name: Check the join page keeps its open button above the consent banner
-        timeout-minutes: 10
-        run: bun packages/web/scripts/join-check.ts
+      - name: Check ${{ matrix.check }}
+        timeout-minutes: 8
+        run: ${{ matrix.run }}
 
   models:
-    name: Quint models
+    name: Quint models (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.models == 'true' && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       # Quint fetches its evaluator through the GitHub API without a token,
@@ -163,6 +170,8 @@ jobs:
           chmod +x "$dir/quint_evaluator"
       - name: Check each model gives its expected verdict
         timeout-minutes: 10
+        env:
+          SHARD: ${{ matrix.shard }}/3
         run: bash scripts/check-models.sh
 
   docs:
@@ -274,7 +283,7 @@ jobs:
   summary:
     name: CI summary
     if: always()
-    needs: [changes, checks, docs, integration, zone-rules, web-layout, models]
+    needs: [changes, checks, docs, integration, zone-rules, web, models]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required jobs
@@ -284,10 +293,10 @@ jobs:
           docs='${{ needs.docs.result }}'
           integration='${{ needs.integration.result }}'
           zone_rules='${{ needs.zone-rules.result }}'
-          web_layout='${{ needs.web-layout.result }}'
+          web='${{ needs.web.result }}'
           models='${{ needs.models.result }}'
           pr_run='${{ needs.changes.outputs.pr_run }}'
-          echo "changes=$changes checks=$checks docs=$docs integration=$integration zone-rules=$zone_rules web-layout=$web_layout models=$models pr_run=$pr_run"
+          echo "changes=$changes checks=$checks docs=$docs integration=$integration zone-rules=$zone_rules web=$web models=$models pr_run=$pr_run"
           if [ "$changes" != 'success' ]; then
             echo '::error::changes job did not succeed'
             exit 1
@@ -308,8 +317,8 @@ jobs:
             echo '::error::zone-rules job failed'
             exit 1
           fi
-          if [ "$web_layout" != 'success' ] && [ "$web_layout" != 'skipped' ]; then
-            echo '::error::web-layout job failed'
+          if [ "$web" != 'success' ] && [ "$web" != 'skipped' ]; then
+            echo '::error::web job failed'
             exit 1
           fi
           if [ "$models" != 'success' ] && [ "$models" != 'skipped' ]; then
