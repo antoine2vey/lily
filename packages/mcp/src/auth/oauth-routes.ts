@@ -88,6 +88,9 @@ const parseFormBody = (request: HttpServerRequest.HttpServerRequest) =>
     return new URLSearchParams(body)
   })
 
+const unreadableBody = () =>
+  errorResponse('invalid_request', 'The request body could not be read')
+
 export const OAuthRoutes = Layer.mergeAll(
   HttpRouter.add(
     'GET',
@@ -165,6 +168,12 @@ export const OAuthRoutes = Layer.mergeAll(
       const client = yield* oauthService.registerClient(parsed)
       return yield* jsonResponse(client, 201)
     }).pipe(
+      Effect.catchReason('HttpServerError', 'RequestParseError', () =>
+        errorResponse(
+          'invalid_request',
+          'The registration request body is not JSON'
+        )
+      ),
       Effect.catchTags({
         SchemaError: () =>
           errorResponse('invalid_request', 'Invalid registration request body'),
@@ -266,6 +275,11 @@ export const OAuthRoutes = Layer.mergeAll(
         'The requested grant type is not supported'
       )
     }).pipe(
+      Effect.catchReason(
+        'HttpServerError',
+        'RequestParseError',
+        unreadableBody
+      ),
       Effect.catchTags({
         OAuthError: (err) => errorResponse(err.error, err.error_description),
         SqlError: () =>
@@ -300,6 +314,11 @@ export const OAuthRoutes = Layer.mergeAll(
 
       return HttpServerResponse.empty({ status: 200 })
     }).pipe(
+      Effect.catchReason(
+        'HttpServerError',
+        'RequestParseError',
+        unreadableBody
+      ),
       Effect.catchTag('SqlError', () =>
         errorResponse('server_error', 'An internal error occurred', 500)
       )

@@ -8,6 +8,7 @@ import {
 } from '@lily/mcp/auth/oauth-routes'
 import { SCOPE_DESCRIPTIONS } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
+import { PROBLEM_CONTENT_TYPE, PROBLEMS } from '@lily/mcp/problem'
 import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
@@ -40,6 +41,13 @@ const oauthError = (description: string, codes: readonly string[]) => ({
 
 const serverError = { $ref: '#/components/responses/ServerError' }
 
+const problemContent = { [PROBLEM_CONTENT_TYPE]: { schema: ref('Problem') } }
+
+const problem = (description: string) => ({
+  description,
+  content: problemContent,
+})
+
 const toolScopeTable = pipe(
   Record.toEntries(TOOL_SCOPES),
   Array.map(([tool, scope]) => `| \`${tool}\` | \`${scope}\` |`),
@@ -47,8 +55,9 @@ const toolScopeTable = pipe(
 )
 
 const bearerChallenge = (serverUrl: string) => ({
-  description:
-    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.',
+  ...problem(
+    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.'
+  ),
   headers: {
     'WWW-Authenticate': {
       schema: { type: 'string' },
@@ -80,7 +89,9 @@ export const openApiDocument = (serverUrl: string) => {
       title: `${registryEntry.title} MCP server`,
       version: registryEntry.version,
       summary: registryEntry.description,
-      description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}`,
+      description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}
+
+Errors from \`/oauth/*\` are OAuth 2.0 errors (RFC 6749 §5.2): \`{"error", "error_description"}\`. Every other error that an agent receives, a path that does not exist included, is an RFC 9457 problem (\`application/problem+json\`, schema \`Problem\`). Its \`code\` names the problem for a program and \`hint\` says what to do next. A JSON-RPC error from \`/mcp\` keeps the JSON-RPC shape. The browser sign-in pages (\`/consent\`, \`/confirm\`, \`/verify\`) answer in their own format.`,
     },
     externalDocs: {
       description: 'Lily MCP server guide',
@@ -166,23 +177,24 @@ ${toolScopeTable}`,
             },
             '400': {
               description:
-                'The message is not admitted: no `Mcp-Session-Id` after `initialize`, an unsupported `MCP-Protocol-Version`, or a batch outside protocol 2025-03-26. The body, when present, is a JSON-RPC error.',
-              content: json(ref('JsonRpcMessage')),
+                'The message is not admitted: no `Mcp-Session-Id` after `initialize`, an unsupported `MCP-Protocol-Version`, or a batch outside protocol 2025-03-26. The body is a JSON-RPC error, or a problem when the transport answers without one.',
+              content: {
+                ...json(ref('JsonRpcMessage')),
+                ...problemContent,
+              },
             },
             '401': bearerChallenge(serverUrl),
-            '403': {
-              description:
-                'The request carries an `Origin` header that the server does not allow.',
-            },
-            '404': {
-              description:
-                'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.',
-            },
-            '406': {
-              description:
-                'The `Accept` header does not list both `application/json` and `text/event-stream`.',
-            },
-            '415': { description: 'The body is not `application/json`.' },
+            '403': problem(
+              'The request carries an `Origin` header that the server does not allow.'
+            ),
+            '404': problem(
+              'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.'
+            ),
+            '406': problem(
+              'The `Accept` header does not list both `application/json` and `text/event-stream`.'
+            ),
+            '415': problem('The body is not `application/json`.'),
+            '500': problem('The server could not complete the request.'),
           },
         },
         get: {
@@ -217,7 +229,7 @@ ${toolScopeTable}`,
               content: json(ref('RegisteredClient')),
             },
             '400': oauthError(
-              'The body is not a valid registration request. A body that is not JSON gets a 400 with an empty body instead.',
+              'The body is not JSON, or not a valid registration request.',
               ['invalid_request']
             ),
             '429': {
@@ -519,6 +531,27 @@ ${toolScopeTable}`,
         },
       },
       schemas: {
+        Problem: {
+          type: 'object',
+          description:
+            'Problem details (RFC 9457). `code` and `hint` are extension members.',
+          required: ['type', 'title', 'status', 'detail', 'code', 'hint'],
+          properties: {
+            type: { const: 'about:blank' },
+            title: {
+              type: 'string',
+              description: 'The HTTP status phrase.',
+            },
+            status: { type: 'integer' },
+            detail: { type: 'string' },
+            code: {
+              type: 'string',
+              enum: Record.keys(PROBLEMS),
+              description: 'A stable code for the problem.',
+            },
+            hint: { type: 'string', description: 'What to do next.' },
+          },
+        },
         OAuthError: {
           type: 'object',
           required: ['error', 'error_description'],

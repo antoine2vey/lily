@@ -1,4 +1,5 @@
 import { McpAllowedOrigins, McpServerUrl } from '@lily/mcp/config'
+import { makeProblemDetailsMiddleware } from '@lily/mcp/problem'
 import { SecurityHeadersMiddleware } from '@lily/mcp/security-headers'
 import { makeServerCardMiddleware } from '@lily/mcp/server-card'
 import { Effect, String as EffectString, Layer, pipe } from 'effect'
@@ -52,8 +53,8 @@ const makeMcpEndpointMiddleware = (resourceMetadataUrl: string) =>
   )
 
 /**
- * CORS and the security headers wrap the endpoint guard so 401 responses carry both, and
- * preflights are answered before auth. The public server card sits outside that stack, so
+ * CORS and the security headers wrap the problem details and the endpoint guard, so every
+ * error response carries both and has a body, and preflights are answered before auth. The public server card sits outside that stack, so
  * it skips the allowlist CORS and the guard. One middleware keeps that order explicit;
  * separately registered global middlewares have no build order.
  */
@@ -77,9 +78,10 @@ export const MiddlewareLayer = Layer.unwrap(
       maxAge: 86400,
       credentials: true,
     })
+    const problemDetails = makeProblemDetailsMiddleware(serverUrl)
     const publicServerCard = makeServerCardMiddleware(serverUrl, MCP_PATH)
     const guarded: typeof guard = (app) =>
-      cors(SecurityHeadersMiddleware(guard(app)))
+      cors(SecurityHeadersMiddleware(problemDetails(guard(app))))
     return HttpRouter.middleware((app) => publicServerCard(guarded(app)), {
       global: true,
     })

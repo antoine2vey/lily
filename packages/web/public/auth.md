@@ -200,21 +200,38 @@ The server checks the token and its scopes when a tool runs. A failed check does
 
 ## Errors
 
-Errors from `/oauth/register`, `/oauth/authorize` and `/oauth/token` are JSON: `{"error": "<code>", "error_description": "<text>"}`. One exception: a `/oauth/register` body that is not JSON at all gets a 400 with an empty body. Send `Content-Type: application/json` and a JSON object.
+Errors from `/oauth/register`, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke` are OAuth 2.0 errors (RFC 6749): `{"error": "<code>", "error_description": "<text>"}`.
+
+Every other error that an agent receives from `https://mcp.withlily.app` is a problem details object (RFC 9457) with `Content-Type: application/problem+json`. That includes the 401 of `/mcp` and the 404 of a path that does not exist. The sign-in pages that the user's browser opens, `/consent`, `/confirm` and `/verify`, are not for agents and answer in their own format. `code` names the problem and `hint` says what to do next:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "This endpoint needs an OAuth 2.1 access token in the Authorization header.",
+  "code": "unauthorized",
+  "hint": "Read https://mcp.withlily.app/.well-known/oauth-protected-resource, then get a token as https://withlily.app/auth.md describes."
+}
+```
+
+A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 
 | Code | Where | What to do |
 |---|---|---|
-| `invalid_request` (400) | `/oauth/register` | The body is not valid. `redirect_uris` must be a nonempty array of absolute, non-script URIs. |
+| `invalid_request` (400) | `/oauth/register` | The body is not JSON, or not valid. Send `Content-Type: application/json` and an object whose `redirect_uris` is a nonempty array of absolute, non-script URIs. |
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown. Register again (Step 3). |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
-| `invalid_request` | `/oauth/token` | A required form field is missing. |
+| `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
 | `unsupported_grant_type` | `/oauth/token` | Use `authorization_code` or `refresh_token`. |
-| `invalid_request` | `/oauth/revoke` | The `token` field is missing. |
+| `invalid_request` | `/oauth/revoke` | The `token` field is missing, or the server could not read the body. |
 | `server_error` (500) | any | Retry later with backoff. |
-| 401, no body | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `unauthorized` (401) | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `session_not_found` (404) | `/mcp` | The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again without that header. |
+| `not_found` (404) | any other path | No route matches the method and path. https://mcp.withlily.app/openapi.json lists every route. |
 | `invalid_token` | `tools/call` result | The access token is unknown or expired, or the user's session ended. Refresh once. If that fails with `invalid_grant`, start again at Step 4. |
 | `api_refresh_failed` | `tools/call` result | Lily could not renew the user's session. Start again at Step 4. |
 | `insufficient_scope` | `tools/call` result | The token lacks the scope the tool needs. Start again at Step 4 with that scope. |
