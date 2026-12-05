@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.antoine2vey/lily",
+  "title": "Lily",
+  "description": "Plant care for AI assistants: list plants, log waterings, see what is due, ask care questions.",
+  "websiteUrl": "https://withlily.app/en/mcp",
+  "repository": {
+    "url": "https://github.com/antoine2vey/lily",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.withlily.app/mcp"
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://withlily.app/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ]
+}
