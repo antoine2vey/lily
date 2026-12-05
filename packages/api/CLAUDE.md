@@ -17,6 +17,7 @@ Run every command from the monorepo root.
 | `bun run db:setup-test` | Applies the migrations to the test database and seeds the tiers |
 | `bun run test:integration` | Every integration suite against the test database, one file at a time. It uses `vitest.integration.config.ts`, which includes only `src/__tests__/integration` |
 | `bun run test:integration src/__tests__/integration/<file>` | One integration suite |
+| `bun run test:integration --shard=<n>/<count>` | One shard of the suites, as CI runs them. The config deals the suites out by the time `src/__tests__/integration/durations.ts` records for each, so the shards take about as long as each other. When one shard drifts well past the others, rewrite that file with `bash scripts/measure-integration-suites.sh <ci-run-id>` from the monorepo root. A suite the file does not name still runs |
 
 The last three read `.env.test.local` at the repo root. Set both `DATABASE_URL_TEST` and `DATABASE_URL` to the test database there. A suite runs only when `DATABASE_URL_TEST` is set, and `PgLive` from `@lily/db` connects with `DATABASE_URL`, so a suite with only the first fails on a `ConfigError`.
 
