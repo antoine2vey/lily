@@ -8,8 +8,10 @@ import { launchChrome } from './chrome'
 // or holds a Google Analytics cookie without consent. It needs network access to Google for the Accept steps.
 
 const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
-// The tag loads from an idle callback with a 5 s timeout, so a quiet page has settled after this.
+// The tag loads from an idle callback with a 5 s timeout, so a quiet page has settled once its clock has run this far.
 const SETTLE_MS = 6500
+// Chrome runs the page clock that far in milliseconds, and only waits on the requests the page sends meanwhile.
+const SETTLE_LIMIT_MS = 60_000
 // Every page bundle is held until the prerendered page has painted this many frames, so no load hydrates before the paint probe has seen it.
 const PRERENDERED_FRAMES = 10
 const GOOGLE =
@@ -49,6 +51,7 @@ let nextId = 0
 const pending = new Map<number, (result: unknown) => void>()
 let requests: Array<string> = []
 let bundles: 'held' | 'blocked' = 'held'
+let onClockRan = () => {}
 const send = <T>(method: string, params: object = {}): Promise<T> =>
   new Promise((resolve) => {
     const id = ++nextId
@@ -63,6 +66,7 @@ socket.addEventListener('message', (event) => {
     params?: { requestId?: string; request?: { url: string } }
   }
   if (message.id !== undefined) pending.get(message.id)?.(message.result)
+  if (message.method === 'Emulation.virtualTimeBudgetExpired') onClockRan()
   if (message.method === 'Network.requestWillBeSent' && message.params?.request)
     requests.push(message.params.request.url)
   if (message.method === 'Fetch.requestPaused' && message.params?.requestId)
@@ -147,11 +151,40 @@ const reload = async () => {
   await until('load', `document.readyState === 'complete'`)
 }
 
+// Runs the page clock SETTLE_MS ahead in place of waiting that long. Under Chrome's virtual time every timer and
+// idle callback due in that span fires, and the clock stops while a request is in flight, so a tag that a wait of
+// SETTLE_MS would have seen load has loaded here too.
+const settle = async () => {
+  const before = await evaluate<number>('performance.now()')
+  const ran = new Promise<void>((resolve) => {
+    onClockRan = resolve
+  })
+  await send('Emulation.setVirtualTimePolicy', {
+    policy: 'pauseIfNetworkFetchesPending',
+    budget: SETTLE_MS,
+  })
+  const inTime = await Promise.race([
+    ran.then(() => true),
+    sleep(SETTLE_LIMIT_MS).then(() => false),
+  ])
+  if (!inTime)
+    throw new Error(
+      `the page clock did not run ${SETTLE_MS} ms within ${SETTLE_LIMIT_MS} ms, so a request never finished`
+    )
+  // The clock stops once it has run that far, and a navigation never finishes on a stopped clock.
+  await send('Emulation.setVirtualTimePolicy', { policy: 'advance' })
+  const elapsed = (await evaluate<number>('performance.now()')) - before
+  if (elapsed < SETTLE_MS)
+    throw new Error(
+      `the page clock ran ${elapsed} ms where the check needs ${SETTLE_MS}, so Chrome's virtual time no longer works as settle() expects`
+    )
+}
+
 const step = async (
   name: string,
   expected: { banner: boolean; google: boolean; cookies: boolean }
 ) => {
-  await sleep(SETTLE_MS)
+  await settle()
   const seen = {
     banner: await evaluate<boolean>(BANNER),
     google: googleRequests(),
