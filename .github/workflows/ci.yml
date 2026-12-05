@@ -126,7 +126,10 @@ jobs:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v7
+      # The app's packages are most of a full install, and no web check loads one.
       - uses: ./.github/actions/setup
+        with:
+          install-filter: --filter lily-monorepo --filter @lily/web --filter @lily/shared
       # The first Chrome launch on a fresh runner took 2 to 20 s, and a later one under 0.5 s. This one runs behind the
       # build, so the launch a check waits for is not the first.
       - name: Launch Chrome once in the background

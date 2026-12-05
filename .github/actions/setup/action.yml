@@ -10,6 +10,10 @@ inputs:
     description: Whether to wire up the Turbo remote-cache shim
     required: false
     default: 'true'
+  install-filter:
+    description: The `--filter` arguments of `bun install`, for a job that runs the scripts of a few workspaces. Empty installs every workspace.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -24,7 +28,9 @@ runs:
     # entries out of the repo's 10 GB Actions cache budget.
     - name: Install dependencies
       shell: bash
-      run: bun install --frozen-lockfile
+      env:
+        INSTALL_FILTER: ${{ inputs.install-filter }}
+      run: bun install --frozen-lockfile $INSTALL_FILTER
 
     - name: Configure Turbo remote cache
       if: inputs.turbo-cache == 'true'
