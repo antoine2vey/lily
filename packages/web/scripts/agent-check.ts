@@ -256,6 +256,8 @@ const CATALOG_TYPE =
 const CATALOG_LINK = `<${CATALOG}>; rel="api-catalog"`
 const RESOURCE_METADATA =
   'https://mcp.withlily.app/.well-known/oauth-protected-resource/mcp'
+const AUTH_SERVER_METADATA =
+  'https://mcp.withlily.app/.well-known/oauth-authorization-server'
 
 const catalogHead = await fetch(`${base}${CATALOG}`, { method: 'HEAD' })
 expect(
@@ -270,6 +272,7 @@ expect(
 )
 interface Target {
   readonly href: string
+  readonly hreflang?: unknown
 }
 interface LinkContext {
   readonly anchor: string
@@ -278,6 +281,19 @@ interface LinkContext {
 }
 const catalog: { readonly linkset?: ReadonlyArray<LinkContext> } =
   await catalogResponse.json().catch(() => ({}))
+expect(
+  Array.join(Object.keys(catalog), ',') === 'linkset',
+  `${CATALOG} must hold the sole member "linkset" (RFC 9264 §4.2.1), found ${Array.join(Object.keys(catalog), ', ')}`
+)
+for (const target of Array.flatMap(catalog.linkset ?? [], (context) => [
+  ...(context['service-doc'] ?? []),
+  ...(context['service-meta'] ?? []),
+])) {
+  expect(
+    target.hreflang === undefined || globalThis.Array.isArray(target.hreflang),
+    `${CATALOG}: hreflang of ${target.href} must be an array (RFC 9264 §4.2.4.1)`
+  )
+}
 const mcpEntry = Array.findFirst(
   catalog.linkset ?? [],
   (context) => context.anchor === MCP_URL
@@ -292,10 +308,12 @@ const targets = (relation: 'service-doc' | 'service-meta') =>
     Option.map((context) => Array.map(context[relation] ?? [], (t) => t.href)),
     Option.getOrElse((): ReadonlyArray<string> => [])
   )
-expect(
-  Array.contains(targets('service-meta'), RESOURCE_METADATA),
-  `${CATALOG} does not link the MCP server to ${RESOURCE_METADATA}, where its scopes are declared`
-)
+for (const metadata of [RESOURCE_METADATA, AUTH_SERVER_METADATA]) {
+  expect(
+    Array.contains(targets('service-meta'), metadata),
+    `${CATALOG} does not link the MCP server to ${metadata}, where its scopes are declared`
+  )
+}
 for (const locale of ['en', 'fr']) {
   const doc = `${ORIGIN}/${locale}/mcp`
   expect(
@@ -320,6 +338,13 @@ expect(
   head.includes(`<link rel="api-catalog" href="${CATALOG}"/>`),
   `/en has no <link rel="api-catalog" href="${CATALOG}">`
 )
+for (const path of ['/llms.txt', '/.well-known/apple-app-site-association']) {
+  const response = await get(path)
+  expect(
+    response.headers.get('link') === null,
+    `${path}: Link ${response.headers.get('link')}, expected none; only pages and the catalog name it`
+  )
+}
 const mcpPage = await (await get('/en/mcp', { Accept: 'text/html' })).text()
 expect(
   mcpPage.includes(`href="${RESOURCE_METADATA}"`),
