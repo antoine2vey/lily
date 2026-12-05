@@ -89,10 +89,10 @@ export const launchChrome = async (
   running.add(entry)
   const close = async () => {
     if (!running.delete(entry)) return
-    signalGroup(proc, 'SIGTERM')
-    await proc.exited
-    // Helpers outlive the browser by seconds and can recreate the profile directory after it is deleted.
+    // On Linux Chrome takes 5 s to exit on SIGTERM, and the profile it would save is deleted here anyway. The signal
+    // goes to the whole group, because a helper that outlives the browser can recreate the profile directory.
     signalGroup(proc, 'SIGKILL')
+    await proc.exited
     removeProfile(profile)
   }
 
