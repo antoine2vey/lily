@@ -777,6 +777,7 @@ export const en = {
     team: 'Team',
     about: 'About',
     support: 'Support',
+    mcp: 'MCP server',
     privacy: 'Privacy',
     terms: 'Terms',
     language: 'Language',
@@ -1186,6 +1187,101 @@ export const en = {
     linkPrivacy: 'Privacy Policy',
     linkTerms: 'Terms of Service',
     linkBlog: 'Plant Care Blog',
+  },
+  Mcp: {
+    heading: 'Lily MCP server',
+    title: 'Lily MCP server: connect your AI assistant to Lily',
+    metaDescription:
+      'Connect Claude, ChatGPT or another AI assistant to your Lily account with the Lily MCP server. List your plants, log a watering and see what is due.',
+    intro:
+      "The Lily MCP server lets an AI assistant such as Claude or ChatGPT work with your Lily account. Once you connect it, the assistant can list your plants, tell you what needs water or fertiliser today, log a watering for you, add a plant, and answer a care question from Lily's plant care knowledge base.",
+    server: {
+      heading: 'Server URL',
+      blocks: [
+        'Add this address to an AI client that supports remote MCP servers over HTTP.',
+      ],
+    },
+    auth: {
+      heading: 'Sign-in and permissions',
+      blocks: [
+        'The server uses OAuth 2.1. Your AI client registers itself through dynamic client registration and signs you in with PKCE (S256), so you never paste a key or a password into the assistant.',
+        'To approve the connection, enter the email address of your Lily account. Lily sends a sign-in link to that address. Open it in the same browser to finish connecting.',
+        {
+          title: 'Scopes',
+          list: [
+            'plants:read: read your plants, their care schedules and what is due or overdue',
+            'plants:write: log a care action and add a plant',
+            "knowledge:read: search Lily's plant care knowledge base",
+          ],
+        },
+        'A client that asks for no scope gets all three.',
+      ],
+    },
+    tools: {
+      heading: 'Tools',
+      intro:
+        'The server offers seven tools. Each one needs the scope next to it.',
+      columns: { tool: 'Tool', scope: 'Scope', does: 'What it does' },
+      rows: [
+        {
+          tool: 'list_plants',
+          scope: 'plants:read',
+          does: 'Lists your living plants with their health status, room and care info. It can also list the plants that died.',
+        },
+        {
+          tool: 'get_plant_details',
+          scope: 'plants:read',
+          does: 'Shows one plant with its care schedules and recent history.',
+        },
+        {
+          tool: 'get_care_tasks',
+          scope: 'plants:read',
+          does: 'Lists pending care tasks: overdue, due today, and due in the next 7 days.',
+        },
+        {
+          tool: 'get_overdue_plants',
+          scope: 'plants:read',
+          does: 'Lists the plants that are overdue for care and what each one needs.',
+        },
+        {
+          tool: 'care_plant',
+          scope: 'plants:write',
+          does: 'Logs a watering, fertilisation, misting or repotting for a plant, with optional notes.',
+        },
+        {
+          tool: 'create_plant',
+          scope: 'plants:write',
+          does: 'Adds a plant with a watering schedule. Its first watering is due today.',
+        },
+        {
+          tool: 'ask_plant_question',
+          scope: 'knowledge:read',
+          does: 'Searches the plant care knowledge base and returns advice from community and expert sources.',
+        },
+      ],
+    },
+    connect: {
+      heading: 'Connect it to Claude or ChatGPT',
+      blocks: [
+        'In Claude and in ChatGPT, add the server as a custom connector and paste the server URL. The client then opens the Lily sign-in page in your browser. Menus change between versions and plans, so look for connectors or MCP servers in the settings of your client.',
+        'Any other MCP client that supports remote servers and OAuth works the same way: give it the server URL and approve the sign-in.',
+      ],
+    },
+    account: {
+      heading: 'What you need',
+      blocks: [
+        'A Lily account. Create it in the Lily app on iPhone or iPad first. The sign-in link only goes to the email address of an existing account.',
+        'The tools work on any Lily account, and they read and change the same plants as the app. Adding a plant follows the same plant limit as adding it in the app.',
+      ],
+    },
+    developers: {
+      heading: 'For developers',
+      blocks: [
+        'Lily has no public REST API. The MCP server is the supported way for a program to read and change a Lily account.',
+        'The server is open source. It lives in the packages/mcp folder of the Lily repository.',
+      ],
+    },
+    sourceLink: 'Read the source on GitHub',
   },
   Join: {
     metaTitle: 'Join a Canopy on Lily',

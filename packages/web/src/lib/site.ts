@@ -1,6 +1,7 @@
 import type { Locale } from '@/i18n'
 
 export const ORIGIN = 'https://withlily.app'
+export const MCP_SERVER_URL = 'https://mcp.withlily.app/mcp'
 export const APP_STORE_ID = '6758399014'
 export const APP_STORE_PROVIDER_ID = '125135094'
 export const APP_STORE_URL = `https://apps.apple.com/app/with-lily/id${APP_STORE_ID}`

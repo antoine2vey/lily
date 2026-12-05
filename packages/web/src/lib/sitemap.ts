@@ -13,6 +13,7 @@ export const STATIC_PATHS = [
   '/terms',
   '/support',
   '/watering-calculator',
+  '/mcp',
 ] as const
 
 export interface SiteUrl {

@@ -15,6 +15,7 @@ import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as LocaleIndexRouteImport } from './routes/$locale/index'
 import { Route as LocaleAboutRouteImport } from './routes/$locale/about'
+import { Route as LocaleMcpRouteImport } from './routes/$locale/mcp'
 import { Route as LocalePrivacyRouteImport } from './routes/$locale/privacy'
 import { Route as LocaleSupportRouteImport } from './routes/$locale/support'
 import { Route as LocaleTeamRouteImport } from './routes/$locale/team'
@@ -52,6 +53,11 @@ const LocaleIndexRoute = LocaleIndexRouteImport.update({
 const LocaleAboutRoute = LocaleAboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => LocaleRouteRoute,
+} as any)
+const LocaleMcpRoute = LocaleMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
   getParentRoute: () => LocaleRouteRoute,
 } as any)
 const LocalePrivacyRoute = LocalePrivacyRouteImport.update({
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/mcp': typeof LocaleMcpRoute
   '/$locale/privacy': typeof LocalePrivacyRoute
   '/$locale/support': typeof LocaleSupportRoute
   '/$locale/team': typeof LocaleTeamRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/mcp': typeof LocaleMcpRoute
   '/$locale/privacy': typeof LocalePrivacyRoute
   '/$locale/support': typeof LocaleSupportRoute
   '/$locale/team': typeof LocaleTeamRoute
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/mcp': typeof LocaleMcpRoute
   '/$locale/privacy': typeof LocalePrivacyRoute
   '/$locale/support': typeof LocaleSupportRoute
   '/$locale/team': typeof LocaleTeamRoute
@@ -152,6 +161,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/$locale/about'
+    | '/$locale/mcp'
     | '/$locale/privacy'
     | '/$locale/support'
     | '/$locale/team'
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/$locale/about'
+    | '/$locale/mcp'
     | '/$locale/privacy'
     | '/$locale/support'
     | '/$locale/team'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/$locale/about'
+    | '/$locale/mcp'
     | '/$locale/privacy'
     | '/$locale/support'
     | '/$locale/team'
@@ -243,6 +255,13 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/$locale/about'
       preLoaderRoute: typeof LocaleAboutRouteImport
+      parentRoute: typeof LocaleRouteRoute
+    }
+    '/$locale/mcp': {
+      id: '/$locale/mcp'
+      path: '/mcp'
+      fullPath: '/$locale/mcp'
+      preLoaderRoute: typeof LocaleMcpRouteImport
       parentRoute: typeof LocaleRouteRoute
     }
     '/$locale/privacy': {
@@ -306,6 +325,7 @@ declare module '@tanstack/react-router' {
 
 interface LocaleRouteRouteChildren {
   LocaleAboutRoute: typeof LocaleAboutRoute
+  LocaleMcpRoute: typeof LocaleMcpRoute
   LocalePrivacyRoute: typeof LocalePrivacyRoute
   LocaleSupportRoute: typeof LocaleSupportRoute
   LocaleTeamRoute: typeof LocaleTeamRoute
@@ -319,6 +339,7 @@ interface LocaleRouteRouteChildren {
 
 const LocaleRouteRouteChildren: LocaleRouteRouteChildren = {
   LocaleAboutRoute: LocaleAboutRoute,
+  LocaleMcpRoute: LocaleMcpRoute,
   LocalePrivacyRoute: LocalePrivacyRoute,
   LocaleSupportRoute: LocaleSupportRoute,
   LocaleTeamRoute: LocaleTeamRoute,
