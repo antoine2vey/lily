@@ -254,10 +254,11 @@ const problem = (kind: Problem, detail: string) => ({ kind, detail })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-// Records every layout shift, and the box of the card in the first frame that has one, while it still holds the
-// skeleton. Frames count from that one: a page that loads slowly draws frames before it has a card.
+// Records every layout shift, and the box of the card in the first frame after the HTML has been parsed, while it
+// still holds the skeleton. Frames count from that one: a page that loads slowly draws frames with no card, or
+// with half of one.
 const BOX = `(q=>{const e=document.querySelector(q);if(e===null)return null;const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}})`
-const PROBE = `window.joinFrames=0;(function count(){if(window.joinSkeleton===undefined){const box=${BOX}('main > div');if(box!==null)window.joinSkeleton=box}if(window.joinSkeleton!==undefined)window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
+const PROBE = `window.joinFrames=0;(function count(){if(window.joinSkeleton===undefined&&document.readyState!=='loading'){const box=${BOX}('main > div');if(box!==null)window.joinSkeleton=box}if(window.joinSkeleton!==undefined)window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
 const TWO_FRAMES = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`
 
 // A tab draws frames only while it is the visible tab of its browser, and every run waits on frames and on real
@@ -268,7 +269,7 @@ const measure = async (
   { font, language, t }: (typeof PASSES)[number],
   viewport: (typeof VIEWPORTS)[number]
 ) => {
-  const lines: Array<string> = []
+  const report: Array<string> = []
   const found = new Set<Problem>()
   let failed = false
   const chrome = await launchChrome()
@@ -516,7 +517,7 @@ const measure = async (
           )
           if (problems.length > 0) failed = true
           for (const p of problems) found.add(p.kind)
-          lines.push(
+          report.push(
             `${problems.length === 0 ? 'ok  ' : 'FAIL'} ${name}\n     card top ${seen.card.top}px, height ${seen.skeleton.height}px as skeleton, ${seen.card.height}px after${seen.button !== null && banner !== null ? `, open button ends at ${seen.button.bottom}px, banner starts at ${banner.top}px` : ''}${problems.map((p) => `\n     ${p.detail}`).join('')}`
           )
           if (c.sweep !== undefined) {
@@ -538,25 +539,25 @@ const measure = async (
           }
         } catch (error) {
           failed = true
-          lines.push(
+          report.push(
             `FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`
           )
         }
       }
     if (skipped > 0)
-      lines.push(
+      report.push(
         `     skipped ${skipped} sweep texts that wrap like one measured above (${language}, ${viewport.name}, ${font.name})`
       )
   } catch (error) {
     failed = true
-    lines.push(
+    report.push(
       `FAIL ${language}, ${viewport.name}, ${font.name}: ${error instanceof Error ? error.message : String(error)}`
     )
   } finally {
     socket.close()
     await chrome.close()
   }
-  return { lines, found, failed }
+  return { report, found, failed }
 }
 
 let failed = false
@@ -581,7 +582,7 @@ for (const pass of PASSES) {
     const outcome = outcomes.get(viewport)
     if (outcome === undefined)
       throw new Error(`no browser measured the ${viewport.name}`)
-    for (const line of outcome.lines) console.log(line)
+    for (const line of outcome.report) console.log(line)
     for (const kind of outcome.found) found.add(kind)
     if (outcome.failed) failed = true
   }
