@@ -2,7 +2,7 @@ import { BunFileSystem, BunPath } from '@effect/platform-bun'
 import { mockCareLogs } from '@lily/api/__tests__/fixtures/care-logs'
 import { PNG_BYTES } from '@lily/api/__tests__/fixtures/images'
 import { createTestPlant } from '@lily/api/__tests__/fixtures/plants'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createStubCare } from '@lily/api/__tests__/mocks/care'
 import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
@@ -18,13 +18,9 @@ import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
 import { Api } from '@lily/api/api'
 import { RecordOutcome } from '@lily/api/contexts/care'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { CareLogsApiLive } from '@lily/api/services/care-logs/handlers'
 import { API_PREFIX, CareDay } from '@lily/shared'
-import { Array, Effect, Layer, Option, pipe, Redacted } from 'effect'
+import { Array, Layer, Option, pipe } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -38,17 +34,6 @@ const log = {
 const devicePath = 'file:///var/mobile/Containers/Data/tmp/photo.jpg'
 
 const TestApi = HttpApi.make('Api').add(Api.groups.careLogs)
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const care = createStubCare((plantId) =>
   RecordOutcome.Recorded({
@@ -71,7 +56,7 @@ const makeHandler = () =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(CareLogsApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(
         Layer.mergeAll(
           createMockStoredRefRepository(),

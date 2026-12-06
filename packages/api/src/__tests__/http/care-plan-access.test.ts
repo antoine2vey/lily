@@ -5,7 +5,7 @@ import {
 } from '@lily/api/__tests__/fixtures/care-plans'
 import { createTestCarePlant } from '@lily/api/__tests__/fixtures/care-plants'
 import { createTestPlant } from '@lily/api/__tests__/fixtures/plants'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
 import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
@@ -22,13 +22,9 @@ import { createMockWeatherCache } from '@lily/api/__tests__/mocks/weather-cache'
 import { createMockWeatherProvider } from '@lily/api/__tests__/mocks/weather-provider'
 import { Api } from '@lily/api/api'
 import { LifeState } from '@lily/api/contexts/care/domain/care-plant'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { CarePlansApiLive } from '@lily/api/services/care-plans/handlers'
 import { API_PREFIX } from '@lily/shared'
-import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { FileSystem, Layer, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -104,17 +100,6 @@ const proposedTwice = createTestCarePlan({
 
 const TestApi = HttpApi.make('Api').add(Api.groups.carePlans)
 
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
-
 const planRows = createCarePlanRows({
   plans: [shared, leftBehind, proposedTwice, ...Object.values(buriedPlans)],
   steps: [
@@ -172,7 +157,7 @@ const makeHandler = () =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(CarePlansApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(RepositoriesLive),
       Layer.provide(PlatformLive)
     ),

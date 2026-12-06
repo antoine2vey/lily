@@ -1,22 +1,43 @@
 import { UserRole, UserStatus } from '@lily/shared'
+import { Scope } from '@lily/shared/auth'
 import {
   Array,
   Config,
   Context,
   Effect,
+  String as EffectString,
   Layer,
+  Option,
   pipe,
   Redacted,
   Schema,
+  SchemaTransformation,
 } from 'effect'
 import * as jose from 'jose'
 import { JWTError } from './errors'
+
+/**
+ * The `scope` claim of RFC 9068 §2.2.3: scope names separated by one space.
+ * It rejects an empty claim and any name that is not a `Scope`.
+ */
+const ScopeClaim = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.NonEmptyArray(Schema.String),
+    SchemaTransformation.transform({
+      decode: (claim: string): Array.NonEmptyReadonlyArray<string> =>
+        EffectString.split(claim, ' '),
+      encode: Array.join(' '),
+    })
+  ),
+  Schema.decodeTo(Schema.NonEmptyArray(Scope))
+)
 
 const JWTPayloadSchema = Schema.Struct({
   sub: Schema.String,
   email: Schema.String,
   role: UserRole,
   status: UserStatus,
+  scope: Schema.optionalKey(ScopeClaim),
 })
 
 export type JWTPayload = typeof JWTPayloadSchema.Type
@@ -26,6 +47,8 @@ export interface SignAccessTokenInput {
   email: string
   role: UserRole
   status: UserStatus
+  /** Absent for the app's own session. A token that names scopes is held to them. */
+  scopes?: Array.NonEmptyReadonlyArray<Scope>
 }
 
 const JWTConfig = Config.all({
@@ -71,6 +94,10 @@ export const JWTServiceLive = Layer.effect(
               email: input.email,
               role: input.role,
               status: input.status,
+              ...Option.match(Option.fromNullishOr(input.scopes), {
+                onNone: () => ({}),
+                onSome: (scopes) => ({ scope: Array.join(scopes, ' ') }),
+              }),
             })
               .setProtectedHeader({ alg: 'HS256' })
               .setIssuedAt()

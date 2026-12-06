@@ -1,5 +1,5 @@
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
@@ -19,15 +19,11 @@ import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
 import type { AppEvent } from '@lily/api/events'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import type { plants } from '@lily/db/schema'
 import { API_PREFIX } from '@lily/shared'
 import { mintStoredRef } from '@lily/shared/services/file/stored-ref-mint'
-import { Array, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { Array, FileSystem, Layer, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -43,17 +39,6 @@ const gcs = createInMemoryGCS()
 gcs.objects.ai.add(scanKey)
 
 const TestApi = HttpApi.make('Api').add(Api.groups.plants)
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const rows: Array<typeof plants.$inferSelect> = []
 const publishedEvents: AppEvent[] = []
@@ -91,7 +76,7 @@ const makeHandler = () =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(PlantsApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(DependenciesLive),
       Layer.provide(PlatformLive)
     ),

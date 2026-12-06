@@ -6,10 +6,12 @@ import {
 } from '@lily/api/__tests__/fixtures/users'
 import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
+import { missingScope } from '@lily/api/services/auth/endpoint-scopes'
+import { Grant } from '@lily/api/services/auth/middleware.types'
 import { validateUserFromToken } from '@lily/api/services/auth/user-validator'
 import { UnauthorizedError } from '@lily/shared'
 import { failureOf } from '@lily/shared/testing'
-import { Effect, Exit, Layer, Redacted } from 'effect'
+import { Effect, Exit, Layer, Option, Redacted } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 describe('Authentication Middleware (validateUserFromToken)', () => {
@@ -238,5 +240,109 @@ describe('Authentication Middleware (validateUserFromToken)', () => {
     )
 
     expect(failureOf(result)).toEqual(createError('Account is not active'))
+  })
+
+  it('reads a token without a scope claim as the app', async () => {
+    const layer = createTestLayer({
+      jwtOptions: {
+        verifyResult: {
+          sub: 'user-1',
+          email: 'test@example.com',
+          role: 'user',
+          status: 'active',
+        },
+      },
+    })
+
+    const result = await Effect.runPromise(
+      validateUserFromToken({
+        token: Redacted.make('valid-token'),
+        createError,
+      }).pipe(Effect.provide(layer))
+    )
+
+    expect(result.grant).toEqual(Grant.App())
+  })
+
+  it('reads a scope claim as a connection held to those scopes', async () => {
+    const layer = createTestLayer({
+      jwtOptions: {
+        verifyResult: {
+          sub: 'user-1',
+          email: 'test@example.com',
+          role: 'user',
+          status: 'active',
+          scope: ['plants:read', 'account:read'],
+        },
+      },
+    })
+
+    const result = await Effect.runPromise(
+      validateUserFromToken({
+        token: Redacted.make('valid-token'),
+        createError,
+      }).pipe(Effect.provide(layer))
+    )
+
+    expect(result.grant).toEqual(
+      Grant.Connection({ scopes: new Set(['plants:read', 'account:read']) })
+    )
+  })
+
+  it('refuses a scoped token of an admin when requireAdmin is true', async () => {
+    const layer = createTestLayer({
+      jwtOptions: {
+        verifyResult: {
+          sub: 'admin-1',
+          email: 'admin@example.com',
+          role: 'admin',
+          status: 'active',
+          scope: ['plants:read'],
+        },
+      },
+      users: [mockAdminUser],
+    })
+
+    const result = await Effect.runPromiseExit(
+      validateUserFromToken({
+        token: Redacted.make('valid-token'),
+        createError,
+        requireAdmin: true,
+      }).pipe(Effect.provide(layer))
+    )
+
+    expect(failureOf(result)).toEqual(createError('Insufficient permissions'))
+  })
+})
+
+describe('missingScope', () => {
+  const reader = Grant.Connection({ scopes: new Set(['plants:read']) })
+
+  it('finds nothing missing for the app, even on an app-only row', () => {
+    expect(missingScope(Grant.App(), 'users', 'deleteAccount')).toEqual(
+      Option.none()
+    )
+  })
+
+  it('finds nothing missing when the connection holds the row scope', () => {
+    expect(missingScope(reader, 'plants', 'getPlants')).toEqual(Option.none())
+  })
+
+  it('names the scope of the row when the connection lacks it', () => {
+    expect(missingScope(reader, 'plants', 'createPlant')).toEqual(
+      Option.some('plants:write')
+    )
+  })
+
+  it('refuses an app-only row whatever the connection holds', () => {
+    expect(missingScope(reader, 'aiChat', 'listConversations')).toEqual(
+      Option.some('app-only')
+    )
+  })
+
+  it('keys a row by its group, so the same endpoint name elsewhere is refused', () => {
+    expect(missingScope(reader, 'internal', 'getPlants')).toEqual(
+      Option.some('app-only')
+    )
   })
 })

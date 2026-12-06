@@ -1,10 +1,12 @@
 import {
   Authentication,
+  CurrentGrant,
   CurrentUser,
+  Grant,
 } from '@lily/api/services/auth/middleware.types'
 import { UnauthorizedError } from '@lily/shared'
 import type { UserProfile } from '@lily/shared/auth'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Redacted } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
 export const mockUserProfile: UserProfile = {
@@ -33,6 +35,28 @@ export const mockAdminProfile: UserProfile = {
   status: 'active',
 }
 
+/** Runs the request as the app session of `user`, with no scope check. */
+export const asAppSession =
+  (user: UserProfile) =>
+  <A, E, R>(
+    httpEffect: Effect.Effect<A, E, R>
+  ): Effect.Effect<A, E, Exclude<Exclude<R, CurrentUser>, CurrentGrant>> =>
+    httpEffect.pipe(
+      Effect.provideService(CurrentUser, user),
+      Effect.provideService(CurrentGrant, Grant.App())
+    )
+
+/** Signs the request in as the user whose id is the bearer credential. */
+export const AuthenticationByUserIdLive = Layer.succeed(
+  Authentication,
+  Authentication.of({
+    bearer: (httpEffect, { credential }) =>
+      asAppSession({ ...mockUserProfile, id: Redacted.value(credential) })(
+        httpEffect
+      ),
+  })
+)
+
 export interface MockAuthOptions {
   user?: UserProfile | null
   shouldFail?: boolean
@@ -55,7 +79,7 @@ export const createMockAuthentication = (
         if (shouldFail || !user) {
           return Effect.fail(new UnauthorizedError({ message: failMessage }))
         }
-        return Effect.provideService(httpEffect, CurrentUser, user)
+        return asAppSession(user)(httpEffect)
       },
     })
   )
