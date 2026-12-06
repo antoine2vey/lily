@@ -30,7 +30,10 @@ export class CurrentGrant extends Context.Service<CurrentGrant, Grant>()(
   'CurrentGrant'
 ) {}
 
-/** What an endpoint asks of a `Connection`: one scope, or no entry at all. */
+/**
+ * What an endpoint asks of a `Connection`: one scope, or `'app-only'` when no
+ * scope opens it.
+ */
 export const EndpointScope = Schema.Literals([...SCOPES_SUPPORTED, 'app-only'])
 export type EndpointScope = typeof EndpointScope.Type
 

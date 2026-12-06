@@ -9,4 +9,4 @@
  */
 
 export { AuthenticationLive } from './middleware.impl'
-export { Authentication, CurrentUser } from './middleware.types'
+export { Authentication, CurrentGrant, CurrentUser } from './middleware.types'
