@@ -26,7 +26,7 @@ import {
   PlantsListResponse,
   type PlantUpdateRequest,
 } from '@lily/shared/plant'
-import { UserSettings } from '@lily/shared/user'
+import { ReminderSettingsReply, UserSettings } from '@lily/shared/user'
 import {
   Array,
   Config,
@@ -85,19 +85,6 @@ export interface ReminderSettingsUpdate {
   }
   readonly preferredNotificationTime?: string
 }
-
-export const ReminderSettings = Schema.Struct({
-  notifications: Schema.optionalKey(
-    Schema.Struct({
-      careReminders: Schema.optionalKey(Schema.Boolean),
-      doNotDisturb: Schema.optionalKey(Schema.Boolean),
-      doNotDisturbStart: Schema.optionalKey(Schema.String),
-      doNotDisturbEnd: Schema.optionalKey(Schema.String),
-    })
-  ),
-  preferredNotificationTime: Schema.optionalKey(Schema.NullOr(Schema.String)),
-})
-export type ReminderSettings = typeof ReminderSettings.Type
 
 /**
  * The API refused a write with a 400 or a 409 and said why, as in "This care
@@ -199,7 +186,7 @@ export interface IApiClient {
 
   readonly updateReminders: (
     body: ReminderSettingsUpdate
-  ) => Effect.Effect<ReminderSettings, WriteFailure, CurrentJwt>
+  ) => Effect.Effect<ReminderSettingsReply, WriteFailure, CurrentJwt>
 
   readonly getCareTasks: Effect.Effect<
     CareTasksResponse,
@@ -553,7 +540,7 @@ export const ApiClientLive = Layer.unwrap(
               `${baseUrl}${API_PREFIX}/users/settings`
             ).pipe(
               HttpClientRequest.bodyJsonUnsafe(body),
-              authedWrite(ReminderSettings),
+              authedWrite(ReminderSettingsReply),
               Effect.withSpan('ApiClient.updateReminders')
             ),
 

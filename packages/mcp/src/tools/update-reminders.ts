@@ -1,16 +1,16 @@
 import { clientFor } from '@lily/mcp/api-access'
-import type {
-  ReminderSettings,
-  ReminderSettingsUpdate,
-} from '@lily/mcp/api-client'
+import type { ReminderSettingsUpdate } from '@lily/mcp/api-client'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import type { ReminderSettingsReply } from '@lily/shared/user'
 import { Array, Effect, Option, Struct } from 'effect'
 
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
-type Notifications = NonNullable<ReminderSettings['notifications']>
+type Notifications = NonNullable<ReminderSettingsReply['notifications']>
 
-const changedLines = (settings: ReminderSettings): ReadonlyArray<string> => {
+const changedLines = (
+  settings: ReminderSettingsReply
+): ReadonlyArray<string> => {
   const notifications = Option.getOrElse(
     Option.fromUndefinedOr(settings.notifications),
     (): Notifications => ({})

@@ -95,6 +95,28 @@ export const UserSettings = Schema.Struct({
   careLogsCount: Schema.Finite,
 })
 
+const notificationSettings = UserSettings.fields.notifications.fields
+
+/**
+ * What `PUT /users/settings` answers a connection: only the reminder
+ * settings it sent, as stored. The app gets the whole `UserSettings`.
+ */
+export const ReminderSettingsReply = Schema.Struct({
+  notifications: Schema.optionalKey(
+    Schema.Struct({
+      careReminders: Schema.optionalKey(notificationSettings.careReminders),
+      doNotDisturb: Schema.optionalKey(notificationSettings.doNotDisturb),
+      doNotDisturbStart: Schema.optionalKey(
+        notificationSettings.doNotDisturbStart
+      ),
+      doNotDisturbEnd: Schema.optionalKey(notificationSettings.doNotDisturbEnd),
+    })
+  ),
+  preferredNotificationTime: Schema.optionalKey(
+    UserSettings.fields.preferredNotificationTime
+  ),
+})
+
 export const UserSettingsUpdateRequest = Schema.Struct({
   name: Schema.optional(Schema.String),
   // Required to be a non-empty string when present (validated server-side).
@@ -138,3 +160,4 @@ export const UserSettingsUpdateRequest = Schema.Struct({
 export type User = typeof User.Type
 export type UserSettings = typeof UserSettings.Type
 export type UserSettingsUpdateRequest = typeof UserSettingsUpdateRequest.Type
+export type ReminderSettingsReply = typeof ReminderSettingsReply.Type

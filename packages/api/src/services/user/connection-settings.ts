@@ -3,8 +3,12 @@ import {
   Grant,
   InsufficientScopeError,
 } from '@lily/api/services/auth/middleware.types'
-import type { UserSettings, UserSettingsUpdateRequest } from '@lily/shared/user'
-import { Array, Effect, Predicate, Record } from 'effect'
+import {
+  ReminderSettingsReply,
+  type UserSettings,
+  type UserSettingsUpdateRequest,
+} from '@lily/shared/user'
+import { Array, Effect, Predicate, Record, Schema } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 
 type Decisions<Settings> = {
@@ -98,31 +102,27 @@ export const settingsWithinGrant = (
     return settings
   })
 
-const keysSet = (
-  decisions: DecisionTree,
-  settings: Readonly<Record<string, unknown>>,
+/** The stored value of each key `sent` sets, in the shape it was sent. */
+const asSent = (
+  sent: Readonly<Record<string, unknown>>,
   stored: Readonly<Record<string, unknown>>
 ): Readonly<Record<string, unknown>> =>
   Record.fromEntries(
-    Array.flatMap(Record.toEntries(decisions), ([key, decision]) => {
-      const value = settings[key]
+    Array.flatMap(Record.toEntries(sent), ([key, value]) => {
       const after = stored[key]
       if (value === undefined) return []
-      if (Predicate.isBoolean(decision)) {
-        return decision ? [[key, after] as const] : []
-      }
       return Predicate.isReadonlyObject(value) &&
         Predicate.isReadonlyObject(after)
-        ? [[key, keysSet(decision, value, after)] as const]
-        : []
+        ? [[key, asSent(value, after)] as const]
+        : [[key, after] as const]
     })
   )
 
 /**
  * What `PUT /users/settings` answers. The app gets every setting. A
- * connection gets back only the keys it set, as stored, so `account:write`
- * never reads the email, the location or another setting that
- * `account:read` covers.
+ * connection gets back only the keys it set, as stored, through
+ * `ReminderSettingsReply`, so `account:write` never reads the email, the
+ * location or another setting that `account:read` covers.
  */
 export const settingsReply = (
   settings: UserSettingsUpdateRequest,
@@ -132,12 +132,18 @@ export const settingsReply = (
   never,
   CurrentGrant
 > =>
-  Effect.map(CurrentGrant, (grant) =>
+  Effect.flatMap(CurrentGrant, (grant) =>
     Grant.$match(grant, {
-      App: (): UserSettings | HttpServerResponse.HttpServerResponse => stored,
+      App: () =>
+        Effect.succeed<UserSettings | HttpServerResponse.HttpServerResponse>(
+          stored
+        ),
       Connection: () =>
-        HttpServerResponse.jsonUnsafe(
-          keysSet(A_CONNECTION_MAY_SET, settings, stored)
+        Schema.decodeEffect(ReminderSettingsReply)(
+          asSent(settings, stored)
+        ).pipe(
+          Effect.flatMap(HttpServerResponse.schemaJson(ReminderSettingsReply)),
+          Effect.orDie
         ),
     })
   )

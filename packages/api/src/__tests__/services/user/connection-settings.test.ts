@@ -189,4 +189,14 @@ describe('settingsReply', () => {
       body,
     })
   })
+
+  it('answers a connection through the reminder reply schema, so a key outside it never reaches the body', async () => {
+    expect(
+      await replied(CONNECTION, {
+        bio: 'Grows ferns',
+        weather: { enabled: true },
+        notifications: { careReminders: false, weeklyDigest: true },
+      })
+    ).toEqual({ status: 200, body: { notifications: { careReminders: true } } })
+  })
 })

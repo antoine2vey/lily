@@ -1,10 +1,7 @@
 import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
-import type {
-  IApiClient,
-  ReminderSettings,
-  ReminderSettingsUpdate,
-} from '@lily/mcp/api-client'
+import type { IApiClient, ReminderSettingsUpdate } from '@lily/mcp/api-client'
+import type { ReminderSettingsReply } from '@lily/shared/user'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -20,7 +17,7 @@ const remind = async (
     {
       updateReminders: (body) => {
         sent.push(body)
-        return answer ?? Effect.succeed(body as ReminderSettings)
+        return answer ?? Effect.succeed(body as ReminderSettingsReply)
       },
     }
   )
