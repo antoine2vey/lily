@@ -130,15 +130,15 @@ const setVacation = (startDaysAgo: number): Call => ({
   },
 })
 
-const INTERVAL = 'A care interval is a whole number of days from 1 to 730'
+const INTERVAL = 'A care interval is a whole number of days from 1 to 1095'
 
 /** Each product limit, a request that breaks it, and what a connection reads. */
 const PRODUCT_LIMITS: ReadonlyArray<
   readonly [string, Call, { readonly _tag: string; readonly message: string }]
 > = [
   [
-    'an interval past two years on an edit',
-    updatePlant({ wateringFrequencyDays: 731 }),
+    'an interval past three years on an edit',
+    updatePlant({ wateringFrequencyDays: 1096 }),
     {
       _tag: 'ConnectionLimitError',
       message: `wateringFrequencyDays: ${INTERVAL}`,
@@ -167,16 +167,16 @@ const PRODUCT_LIMITS: ReadonlyArray<
     },
   ],
   [
-    'a fertilization interval past two years on an edit',
-    updatePlant({ fertilizationFrequencyDays: 731 }),
+    'a fertilization interval past three years on an edit',
+    updatePlant({ fertilizationFrequencyDays: 1096 }),
     {
       _tag: 'ConnectionLimitError',
       message: `fertilizationFrequencyDays: ${INTERVAL}`,
     },
   ],
   [
-    'a repotting interval past two years on an edit',
-    updatePlant({ repottingFrequencyDays: 731 }),
+    'a repotting interval past three years on an edit',
+    updatePlant({ repottingFrequencyDays: 1096 }),
     {
       _tag: 'ConnectionLimitError',
       message: `repottingFrequencyDays: ${INTERVAL}`,
@@ -386,6 +386,17 @@ describe('the limits a write keeps, through Authentication', () => {
         status: 400,
         body: refusal,
       })
+    }
+  )
+
+  it.each([
+    ['a new plant', createPlant({ repottingFrequencyDays: 1095 })],
+    ['an edit', updatePlant({ repottingFrequencyDays: 1095 })],
+  ])(
+    'takes the three years of repotting Lily suggests for a slow grower on %s from a connection',
+    async (_, call) => {
+      const result = await send(call, connection)
+      expect(result.status, JSON.stringify(result.body)).toBeLessThan(300)
     }
   )
 

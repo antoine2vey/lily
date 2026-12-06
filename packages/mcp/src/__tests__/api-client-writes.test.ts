@@ -182,8 +182,8 @@ describe('what each write sends', () => {
   })
 
   it.each([
-    ['takes an interval of 730 days', 730, 1],
-    ['refuses an interval of 731 days before it calls the API', 731, 0],
+    ['takes an interval of 1095 days', 1095, 1],
+    ['refuses an interval of 1096 days before it calls the API', 1096, 0],
   ])('update_plant %s', async (_, days, calls) => {
     const { requests, result } = await call(
       'update_plant',
