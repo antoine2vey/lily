@@ -1,7 +1,7 @@
 import { schedulesFromPlants } from '@lily/api/__tests__/fixtures/care-schedules'
 import { mockPlants } from '@lily/api/__tests__/fixtures/plants'
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
 import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
@@ -22,10 +22,6 @@ import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.reposit
 import { Api } from '@lily/api/api'
 import { ChatTurns } from '@lily/api/services/ai-chat/chat-turns'
 import { AIChatApiLive } from '@lily/api/services/ai-chat/handlers'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { API_PREFIX } from '@lily/shared'
 import {
   CHAT_MESSAGE_MAX_LENGTH,
@@ -33,7 +29,7 @@ import {
   type ChatConversation,
   type ChatMessage,
 } from '@lily/shared/ai-chat'
-import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { FileSystem, Layer, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -49,17 +45,6 @@ const conversation: ChatConversation = {
 }
 
 const TestApi = HttpApi.make('Api').add(Api.groups.aiChat)
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const PlatformLive = Layer.mergeAll(
   Path.layer,
@@ -100,7 +85,7 @@ const makeHandler = () =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(AIChatApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(ServicesLive),
       Layer.provide(PlatformLive)
     ),

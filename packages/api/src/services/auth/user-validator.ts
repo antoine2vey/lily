@@ -1,4 +1,5 @@
 import { UserRepository } from '@lily/api/repositories/user.repository'
+import { Grant } from '@lily/api/services/auth/middleware.types'
 import type { JWTError } from '@lily/api/services/jwt/errors'
 import { JWTService } from '@lily/api/services/jwt/service'
 import type { users } from '@lily/db/schema'
@@ -9,7 +10,10 @@ import { Effect, Option, pipe, Redacted } from 'effect'
 export interface ValidatedUserResult {
   user: typeof users.$inferSelect
   profile: UserProfile
+  grant: Grant
 }
+
+const APP_GRANT = Grant.App()
 
 export interface TokenValidationConfig<E> {
   token: Redacted.Redacted<string>
@@ -32,6 +36,10 @@ export const validateUserFromToken = <E>(
     const tokenValue = Redacted.value(token)
 
     const payload = yield* jwtService.verifyAccessToken(tokenValue)
+    const grant = Option.match(Option.fromNullishOr(payload.scope), {
+      onNone: () => APP_GRANT,
+      onSome: (scopes) => Grant.Connection({ scopes: new Set(scopes) }),
+    })
 
     // Check user status from JWT payload (early exit before DB hit)
     if (payload.status !== 'active') {
@@ -40,6 +48,11 @@ export const validateUserFromToken = <E>(
 
     // Check admin role if required (early exit before DB hit)
     if (requireAdmin && payload.role !== 'admin') {
+      return yield* Effect.fail(createError('Insufficient permissions'))
+    }
+
+    // No scope names an admin endpoint, so a connection never reaches one
+    if (requireAdmin && grant._tag === 'Connection') {
       return yield* Effect.fail(createError('Insufficient permissions'))
     }
 
@@ -88,5 +101,5 @@ export const validateUserFromToken = <E>(
       status: user.status,
     }
 
-    return { user, profile }
+    return { user, profile, grant }
   })

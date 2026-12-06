@@ -2,14 +2,20 @@ import {
   UserRepository,
   UserRepositoryLive,
 } from '@lily/api/repositories/user.repository'
+import { missingScope } from '@lily/api/services/auth/endpoint-scopes'
 import { validateUserFromToken } from '@lily/api/services/auth/user-validator'
 import { JWTService, JWTServiceLive } from '@lily/api/services/jwt/service'
 import { UnauthorizedError } from '@lily/shared'
 import { Array, Cause, Effect, Layer, Option, pipe, Result } from 'effect'
 import { isSqlError, type SqlError } from 'effect/sql/SqlError'
-import { Authentication, CurrentUser } from './middleware.types'
+import {
+  Authentication,
+  CurrentGrant,
+  CurrentUser,
+  InsufficientScopeError,
+} from './middleware.types'
 
-export { Authentication, CurrentUser } from './middleware.types'
+export { Authentication, CurrentGrant, CurrentUser } from './middleware.types'
 
 const sqlDefectOf = <E>(
   cause: Cause.Cause<E>
@@ -56,9 +62,9 @@ export const AuthenticationBase = Layer.effect(
     return Authentication.of({
       bearer: Effect.fn('auth.validateToken')(function* (
         httpEffect,
-        { credential }
+        { credential, endpoint, group }
       ) {
-        const { profile } = yield* validateUserFromToken({
+        const { profile, grant } = yield* validateUserFromToken({
           token: credential,
           createError: (message) => new UnauthorizedError({ message }),
         }).pipe(
@@ -69,11 +75,26 @@ export const AuthenticationBase = Layer.effect(
           )
         )
 
-        return yield* Effect.provideService(
-          httpEffect,
-          CurrentUser,
-          profile
-        ).pipe(answeringForAnAccountGone(userRepo, profile.id))
+        const missing = missingScope(
+          grant,
+          group.identifier,
+          endpoint.identifier
+        )
+        if (Option.isSome(missing)) {
+          return yield* new InsufficientScopeError({
+            message:
+              missing.value === 'app-only'
+                ? 'This endpoint is not open to connected clients'
+                : `This endpoint needs the ${missing.value} scope`,
+            required: missing.value,
+          })
+        }
+
+        return yield* httpEffect.pipe(
+          Effect.provideService(CurrentUser, profile),
+          Effect.provideService(CurrentGrant, grant),
+          answeringForAnAccountGone(userRepo, profile.id)
+        )
       }),
     })
   })

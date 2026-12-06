@@ -2,7 +2,7 @@ import { BunFileSystem, BunPath } from '@effect/platform-bun'
 import { mockCareLogs } from '@lily/api/__tests__/fixtures/care-logs'
 import { createTestPlant } from '@lily/api/__tests__/fixtures/plants'
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import {
@@ -25,15 +25,11 @@ import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
 import { RecordOutcome } from '@lily/api/contexts/care'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { CareLogsApiLive } from '@lily/api/services/care-logs/handlers'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import { API_PREFIX, CareDay } from '@lily/shared'
 import { mintStoredRef } from '@lily/shared/services/file/stored-ref-mint'
-import { Array, Effect, Layer, Option, pipe, Redacted } from 'effect'
+import { Array, Layer, Option, pipe } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -41,17 +37,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 const owner = 'user-1'
 const devicePath = 'file:///var/mobile/Containers/Data/tmp/photo.jpg'
 const coverUrl = 'https://storage.googleapis.com/mock-bucket/plants/cover.jpg'
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const PlatformLive = Layer.mergeAll(
   BunPath.layer,
@@ -89,7 +74,7 @@ describe('a care log from a build that still sends photoUrl', () => {
     HttpRouter.toWebHandler(
       HttpApiBuilder.layer(HttpApi.make('Api').add(Api.groups.careLogs)).pipe(
         Layer.provide(CareLogsApiLive(Api)),
-        Layer.provide(AuthLive),
+        Layer.provide(AuthenticationByUserIdLive),
         HttpRouter.provideRequest(
           Layer.mergeAll(
             createMockStoredRefRepository(),
@@ -177,7 +162,7 @@ describe('a plant edit from a build that still sends imageUrl', () => {
     HttpRouter.toWebHandler(
       HttpApiBuilder.layer(HttpApi.make('Api').add(Api.groups.plants)).pipe(
         Layer.provide(PlantsApiLive(Api)),
-        Layer.provide(AuthLive),
+        Layer.provide(AuthenticationByUserIdLive),
         HttpRouter.provideRequest(
           Layer.mergeAll(
             createMockStoredRefRepository(),
