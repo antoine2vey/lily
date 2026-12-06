@@ -123,7 +123,7 @@ export const UserSettingsUpdateRequest = Schema.Struct({
     })
   ),
   timezone: Schema.optional(ZoneName),
-  preferredNotificationTime: Schema.optional(Schema.String),
+  preferredNotificationTime: Schema.optional(TimeString),
   language: Schema.optional(LanguageCode),
   temperatureUnit: Schema.optional(TemperatureUnit),
   weather: Schema.optional(

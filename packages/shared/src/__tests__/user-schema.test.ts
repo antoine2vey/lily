@@ -392,5 +392,24 @@ describe('User Schemas', () => {
       expect(result.notifications?.doNotDisturb).toBe(true)
       expect(result.privacy?.publicProfile).toBe(true)
     })
+
+    it.each([
+      ['an hour without its leading zero', '8:30'],
+      ['an hour past 23', '24:00'],
+      ['seconds', '08:30:00'],
+      ['a megabyte of text', 'x'.repeat(1_000_000)],
+    ])(
+      'refuses a reminder time with %s, as it refuses a do not disturb bound',
+      (_, time) => {
+        const decode = Schema.decodeUnknownExit(UserSettingsUpdateRequest)
+
+        expect(
+          failureOf(decode({ preferredNotificationTime: time }))
+        ).toBeInstanceOf(Schema.SchemaError)
+        expect(
+          failureOf(decode({ notifications: { doNotDisturbStart: time } }))
+        ).toBeInstanceOf(Schema.SchemaError)
+      }
+    )
   })
 })
