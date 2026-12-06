@@ -177,16 +177,21 @@ export const SearchPlantCatalog = Tool.make('search_plant_catalog', {
   description:
     "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs.",
   parameters: Schema.Struct({
-    query: Schema.String.annotate({
-      description: `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
-    }).pipe(
-      Schema.decodeTo(
-        Schema.Trim.check(
-          Schema.isNonEmpty(),
-          Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+    query: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+    )
+      .annotate({
+        description: `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
+      })
+      .pipe(
+        Schema.decodeTo(
+          Schema.Trim.check(
+            Schema.isNonEmpty(),
+            Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+          )
         )
-      )
-    ),
+      ),
   }),
 }).annotateMerge(hints({ title: 'Search the plant catalog', ...READS }))
 
