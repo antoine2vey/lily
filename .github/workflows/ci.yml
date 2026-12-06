@@ -200,53 +200,14 @@ jobs:
         run: bash scripts/test-lint-rules.sh
 
   integration:
-    name: Integration tests (${{ matrix.shard }}/4)
+    name: Integration tests (${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.api_db == 'true' && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    services:
-      # The image production runs, so the suite meets the zone names it rejects.
-      postgres:
-        image: ghcr.io/railwayapp-templates/postgres-ssl:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: lily_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d lily_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-          --tmpfs /var/lib/postgresql/data:rw
-      knowledge-postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: lily_knowledge_test
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-          --tmpfs /var/lib/postgresql/data:rw
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+        shard: [1, 2, 3, 4, 5]
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/lily_test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/lily_test
@@ -256,15 +217,51 @@ jobs:
       # Bun and Node bundle.
       ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/packages/db/icu-tzdata
     steps:
+      # Not `services:`, which pulls and starts the images one after another
+      # before the first step. Started here, they come up while Bun installs.
+      - name: Start Postgres, the knowledge Postgres and Redis
+        run: |
+          health='--health-interval 1s --health-timeout 5s --health-retries 30'
+          # The image production runs, so the suite meets the zone names it rejects.
+          nohup docker run --detach --name postgres --publish 5432:5432 \
+            --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres --env POSTGRES_DB=lily_test \
+            --health-cmd 'pg_isready -h 127.0.0.1 -U postgres -d lily_test' $health \
+            --tmpfs /var/lib/postgresql/data:rw \
+            ghcr.io/railwayapp-templates/postgres-ssl:17 > "$RUNNER_TEMP/postgres.log" 2>&1 &
+          nohup docker run --detach --name knowledge-postgres --publish 5433:5432 \
+            --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres --env POSTGRES_DB=lily_knowledge_test \
+            --health-cmd pg_isready $health \
+            --tmpfs /var/lib/postgresql/data:rw \
+            pgvector/pgvector:pg17 > "$RUNNER_TEMP/knowledge-postgres.log" 2>&1 &
+          nohup docker run --detach --name redis --publish 6379:6379 \
+            --health-cmd 'redis-cli ping' $health \
+            redis:7-alpine > "$RUNNER_TEMP/redis.log" 2>&1 &
       - uses: actions/checkout@v7
+      # The suite runs through `bun run --filter`, not Turbo, and imports
+      # nothing of the app, web, admin or mcp packages.
       - uses: ./.github/actions/setup
+        with:
+          install-filter: --filter @lily/api --filter @lily/db --filter @lily/knowledge-db --filter @lily/shared
+          turbo-cache: 'false'
+      - name: Wait for the three services
+        run: |
+          for service in postgres knowledge-postgres redis; do
+            for _ in $(seq 240); do
+              [ "$(docker inspect --format '{{.State.Health.Status}}' "$service" 2>/dev/null)" = healthy ] && continue 2
+              sleep 0.25
+            done
+            echo "::error::$service is not healthy after 60 s"
+            cat "$RUNNER_TEMP/$service.log"
+            docker logs "$service" || true
+            exit 1
+          done
       - name: Setup test database
         run: bun run db:setup-test
       - name: Check Postgres and Bun accept every canonical time zone
         if: matrix.shard == 1
         run: bun run --filter=@lily/db db:check-time-zones
       - name: Run integration tests
-        run: bun run test:integration --shard=${{ matrix.shard }}/4
+        run: bun run test:integration --shard=${{ matrix.shard }}/5
 
   zone-rules:
     name: Zone rules in the api image
