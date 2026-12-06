@@ -1,5 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { TOO_MANY_DOCUMENT_FETCHES } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
   PENDING_COOKIE,
@@ -76,6 +77,11 @@ export const confirmHandler = Effect.gen(function* () {
       HttpServerResponse.json(
         { error: err.error_description },
         { status: 400 }
+      ),
+    TooManyDocumentFetches: ({ headers }) =>
+      HttpServerResponse.json(
+        { error: TOO_MANY_DOCUMENT_FETCHES },
+        { status: 429, headers }
       ),
     SqlError: () =>
       HttpServerResponse.json(

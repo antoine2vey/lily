@@ -9,7 +9,7 @@ import {
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { ConfigProvider, Effect, Layer, Option } from 'effect'
+import { ConfigProvider, DateTime, Effect, Layer, Option } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
 
@@ -18,6 +18,9 @@ const REDIRECT_URI = 'https://chatgpt.com/connector_platform_oauth_redirect'
 
 const DOCUMENT_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
 const DOCUMENT_REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback'
+
+// The count the rate_limits table returns for the next cold fetch.
+let documentFetches = 1
 
 const client: OAuthClient = {
   client_id: 'web',
@@ -31,17 +34,25 @@ const { handler, dispose } = HttpRouter.toWebHandler(
       OAuthServiceLive.pipe(
         Layer.provide(
           Layer.mock(ClientMetadata)({
-            resolve: (url) =>
+            resolve: (url, onColdFetch) =>
               url === DOCUMENT_CLIENT_ID
                 ? Effect.succeed({
                     client_id: url,
                     redirect_uris: [DOCUMENT_REDIRECT_URI],
                   })
-                : Effect.fail(new ClientMetadataError({ reason: 'status' })),
+                : Effect.andThen(
+                    onColdFetch,
+                    Effect.fail(new ClientMetadataError({ reason: 'status' }))
+                  ),
           })
         ),
         Layer.provideMerge(
           Layer.mock(OAuthRepository)({
+            countAttempt: () =>
+              Effect.succeed({
+                count: documentFetches,
+                windowStart: DateTime.nowUnsafe(),
+              }),
             getClient: (id) =>
               Effect.succeed(
                 id === client.client_id ? Option.some(client) : Option.none()
@@ -144,7 +155,27 @@ describe('GET /oauth/authorize', () => {
     expect(response.headers.get('location')).toBeNull()
     expect(await response.json()).toEqual({
       error: 'invalid_client',
-      error_description: 'The client metadata document URL did not answer 200',
+      error_description: 'The client metadata document could not be fetched',
+    })
+  })
+
+  it('answers 429 with the RateLimit fields once an address passes 30 document fetches in the hour', async () => {
+    documentFetches = 31
+    const response = await authorize({
+      ...validParams,
+      client_id: 'https://unreachable.example/metadata.json',
+    })
+    documentFetches = 1
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('ratelimit-policy')).toBe(
+      '"client-metadata-fetch";q=30;w=3600'
+    )
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(3590)
+    expect(await response.json()).toEqual({
+      error: 'temporarily_unavailable',
+      error_description:
+        'Too many client metadata document fetches from this address, try again later',
     })
   })
 })

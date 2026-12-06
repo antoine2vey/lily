@@ -93,11 +93,12 @@ GET https://agent.example/oauth/client.json
 }
 ```
 
-- `client_id` must equal the document's URL character for character. Lily does not normalize it, so write it with a lower-case host, without the default port and without `.` or `..` segments. The URL has no user name, password or fragment.
+- `client_id` must equal the document's URL character for character. Lily does not normalize it, so write it with a lower-case host, without the default port and without `.` or `..` segments. The URL has no user name, password or fragment, and at most 2048 characters.
 - `redirect_uris` is required and follows the rules of registration below. The redirect URI you send later must equal one of these exactly.
 - `grant_types` and `response_types` are optional. When present they must include `authorization_code` and `code`. `token_endpoint_auth_method`, when present, must be `none`. A `client_secret` is refused.
-- Lily fetches the document when the user opens the authorization URL. The URL must answer `200` within 5 seconds, without a redirect, with at most 64 KB of JSON. Its host must resolve only to public addresses.
-- Lily keeps a valid document for its `Cache-Control` `max-age`, at most 24 hours, and 5 minutes when the response gives none. `no-store` and `no-cache` make Lily fetch it on every authorization.
+- Lily fetches the document when the user opens the authorization URL. The URL must answer `200` within 5 seconds, without a redirect, with at most 64 KB of JSON. Its host must resolve only to public addresses. When any of these fails, the error says only that the document could not be fetched.
+- Each address may make Lily fetch 30 documents per hour. A document served from Lily's cache does not count. See [Rate limits](#rate-limits).
+- Lily keeps a valid document for its `Cache-Control` `max-age`, at most 24 hours, and 5 minutes when the response gives none. `no-store` and `no-cache` make Lily fetch it at each of the three steps of every sign-in (authorize, consent, email), and each of those fetches counts against the limit above.
 
 ### 3b. Register with dynamic client registration
 
@@ -257,7 +258,8 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
 | `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
-| `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, its host resolves to a private, loopback or reserved address, it could not be fetched, did not answer 200, took longer than 5 seconds, is larger than 64 KB, is not valid client metadata, or names another `client_id`. Fix the document, or register (Step 3). |
+| `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, the document could not be fetched, is larger than 64 KB, is not valid client metadata, or names another `client_id`. "Could not be fetched" covers a host that resolves to a non-public address, a failed connection, an answer other than 200 and a timeout. Fix the document, or register (Step 3). |
+| `temporarily_unavailable` (429) | `/oauth/authorize` | Your address made Lily fetch too many client metadata documents this hour. Wait for `Retry-After` seconds. |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
 | `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
@@ -275,14 +277,15 @@ Do not retry a 4xx with the same request, except a 429 after `Retry-After`. Retr
 
 ## Rate limits
 
-Two quotas apply to each client IP address, in fixed windows:
+Three quotas apply to each client IP address, in fixed windows:
 
 | Policy | Quota | Routes |
 |---|---|---|
 | `discovery` | 120 requests per 60 seconds, shared by the routes | `GET` or `HEAD` of `/openapi.json`, `/mcp/server-card`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp.json` |
 | `oauth-register` | 300 requests per 3600 seconds | `POST /oauth/register` |
+| `client-metadata-fetch` | 30 document fetches per 3600 seconds | `GET /oauth/authorize`, and the sign-in pages that follow it, when the `client_id` is a document URL that Lily has not cached |
 
-Their responses, except a 304 or a 5xx, carry the `RateLimit-Policy` and `RateLimit` fields of the IETF draft [RateLimit header fields for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) (draft 12, not yet an RFC). `q` is the quota, `a` is what is left of it, and `w` is in seconds:
+The responses of the first two, except a 304 or a 5xx, carry the `RateLimit-Policy` and `RateLimit` fields of the IETF draft [RateLimit header fields for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) (draft 12, not yet an RFC). `q` is the quota, `a` is what is left of it, and `w` is in seconds:
 
 ```http
 RateLimit-Policy: "discovery";q=120;w=60
@@ -291,7 +294,9 @@ RateLimit: "discovery";a=117;w=42
 
 The server counts at most 10,000 addresses for `discovery` in one window. A new address past that is not counted, and its responses carry no `RateLimit` fields.
 
-Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`.
+`client-metadata-fetch` counts only the fetches that a cache miss starts, so a client whose document Lily has cached is never refused. Only its 429 carries the fields.
+
+Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`.
 
 ## Versions and deprecation
 

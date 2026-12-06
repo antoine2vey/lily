@@ -187,6 +187,8 @@ const metadataOperation = (
   },
 })
 
+const documentFetch = RATE_LIMIT_POLICIES.documentFetch
+
 export const openApiDocument = (serverUrl: string) => {
   const oauth = authorizationServerMetadata(serverUrl)
   return {
@@ -428,6 +430,13 @@ ${toolScopeTable}`,
               'invalid_client',
               'invalid_scope',
             ]),
+            '429': {
+              ...oauthError(
+                `Too many client metadata document fetches from this address: ${documentFetch.quota} per ${documentFetch.windowSeconds} seconds, as the policy \`${documentFetch.name}\`. Only a fetch counts, not a document served from the cache.`,
+                ['temporarily_unavailable']
+              ),
+              headers: { ...rateLimitHeaders(documentFetch), ...retryAfter },
+            },
             '500': serverError,
           },
         },
