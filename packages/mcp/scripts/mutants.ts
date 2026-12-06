@@ -14,7 +14,10 @@ import { Array, Match, Option, pipe, String } from 'effect'
 type Suite =
   | { readonly package: 'mcp' }
   | { readonly package: 'mcp-tsc' }
-  | { readonly package: 'api'; readonly files: ReadonlyArray<string> }
+  | {
+      readonly package: 'api' | 'shared'
+      readonly files: ReadonlyArray<string>
+    }
 
 interface Mutant {
   readonly name: string
@@ -30,10 +33,21 @@ const api = (...files: ReadonlyArray<string>): Suite => ({
   package: 'api',
   files,
 })
+const shared = (...files: ReadonlyArray<string>): Suite => ({
+  package: 'shared',
+  files,
+})
 
 const TOOLS = 'packages/mcp/src/tools'
 const ENDPOINT_SCOPES_TEST =
   'src/__tests__/services/auth/endpoint-scopes.test.ts'
+const CONNECTION_WRITES_TEST = 'src/__tests__/http/connection-writes.test.ts'
+const VACATION_RULES_TEST =
+  'src/__tests__/contexts/absence/vacation-rules.test.ts'
+const SET_VACATION_TEST = 'src/__tests__/services/vacation/set-vacation.test.ts'
+const CREATE_ROOM_TEST = 'src/__tests__/services/rooms/create-room.test.ts'
+const USER_SCHEMA_TEST = 'src/__tests__/user-schema.test.ts'
+const REQUEST_BOUNDS_TEST = 'src/__tests__/request-bounds.test.ts'
 
 const MUTANTS: ReadonlyArray<Mutant> = [
   {
@@ -452,9 +466,142 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'a connection reads back the settings it did not set',
     file: 'packages/api/src/services/user/connection-settings.ts',
-    from: 'HttpServerResponse.jsonUnsafe(\n          keysSet(A_CONNECTION_MAY_SET, settings, stored)\n        ),',
-    to: 'HttpServerResponse.jsonUnsafe(stored),',
+    from: 'Schema.decodeEffect(ReminderSettingsReply)(\n          asSent(settings, stored)\n        )',
+    to: 'Schema.decodeEffect(ReminderSettingsReply)(stored)',
     suite: api('src/__tests__/services/user/connection-settings.test.ts'),
+  },
+  {
+    name: "a connection's settings reply skips ReminderSettingsReply",
+    file: 'packages/api/src/services/user/connection-settings.ts',
+    from: 'Schema.decodeEffect(ReminderSettingsReply)(\n          asSent(settings, stored)\n        ).pipe(\n          Effect.flatMap(HttpServerResponse.schemaJson(ReminderSettingsReply)),\n          Effect.orDie\n        ),',
+    to: 'Effect.succeed(HttpServerResponse.jsonUnsafe(asSent(settings, stored))),',
+    suite: api('src/__tests__/services/user/connection-settings.test.ts'),
+  },
+  {
+    name: 'A1 the updatePlant handler no longer calls imageWithinGrant',
+    file: 'packages/api/src/services/plants/handlers.ts',
+    from: "imageWithinGrant(image).pipe(\n          Effect.andThen(withPermittedPlant(id, 'edit')),\n",
+    to: "withPermittedPlant(id, 'edit').pipe(\n",
+    suite: api(CONNECTION_WRITES_TEST),
+  },
+  {
+    name: 'A2 the updateUserSettings handler answers a connection with every setting',
+    file: 'packages/api/src/services/user/handlers.ts',
+    from: '          Effect.flatMap((stored) => settingsReply(payload, stored)),\n',
+    to: '',
+    suite: api(CONNECTION_WRITES_TEST),
+  },
+  {
+    name: 'a new vacation may start before today',
+    file: 'packages/api/src/contexts/absence/domain/vacation.ts',
+    from: '      !keepsItsStart(held, requested.start) &&\n      isBeforeToday(requested.start, today),',
+    to: '      false,',
+    suite: api(VACATION_RULES_TEST, SET_VACATION_TEST),
+  },
+  {
+    name: 'a new vacation may not start today',
+    file: 'packages/api/src/contexts/absence/domain/vacation.ts',
+    from: '      isBeforeToday(requested.start, today),',
+    to: '      hasBegun(requested.start, today),',
+    suite: api(VACATION_RULES_TEST, SET_VACATION_TEST),
+  },
+  {
+    name: 'a scheduled vacation sent back with its own past start is refused',
+    file: 'packages/api/src/contexts/absence/domain/vacation.ts',
+    from: '    Scheduled: (away) => sameInstant(away.start, start),',
+    to: '    Scheduled: () => false,',
+    suite: api(VACATION_RULES_TEST),
+  },
+  {
+    name: 'a past start is checked in UTC, not in the account zone',
+    file: 'packages/api/src/contexts/absence/domain/vacation.ts',
+    from: '  CareDays.isBefore(PickedDays.of(picked), CareDays.today(timezone, now))',
+    to: '  CareDays.isBefore(PickedDays.of(picked), PickedDays.of(now))',
+    suite: api(VACATION_RULES_TEST),
+  },
+  {
+    name: 'an owner keeps one room past the cap',
+    file: 'packages/api/src/services/rooms/endpoints/create-room.ts',
+    from: '>= ROOMS_PER_OWNER_MAX',
+    to: '> ROOMS_PER_OWNER_MAX',
+    suite: api(CREATE_ROOM_TEST),
+  },
+  {
+    name: "the room cap counts the member's rooms for a Canopy room",
+    file: 'packages/api/src/services/rooms/endpoints/create-room.ts',
+    from: 'repo.countByOwner(owner)',
+    to: "repo.countByOwner({ _tag: 'User', userId })",
+    suite: api(CREATE_ROOM_TEST),
+  },
+  {
+    name: 'the reminder time takes any string',
+    file: 'packages/shared/src/domains/user/schema.ts',
+    from: '  preferredNotificationTime: Schema.optional(TimeString),',
+    to: '  preferredNotificationTime: Schema.optional(Schema.String),',
+    suite: shared(USER_SCHEMA_TEST),
+  },
+  {
+    name: 'a care interval has no upper bound',
+    file: 'packages/shared/src/domains/plant/schema.ts',
+    from: '    { minimum: 1, maximum: CARE_FREQUENCY_MAX_DAYS },',
+    to: '    { minimum: 1, maximum: Number.MAX_SAFE_INTEGER },',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a care interval may be a fraction of a day',
+    file: 'packages/shared/src/domains/plant/schema.ts',
+    from: 'export const CareFrequencyDays = Schema.Number.check(\n  Schema.isInt({ message: CARE_FREQUENCY_RANGE }),',
+    to: 'export const CareFrequencyDays = Schema.Number.check(',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a plant name may be blank',
+    file: 'packages/shared/src/domains/common/string.ts',
+    from: '  Schema.String.check(isNotBlank, Schema.isMaxLength(maxLength))',
+    to: '  Schema.String.check(Schema.isMaxLength(maxLength))',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a pot size may be negative',
+    file: 'packages/shared/src/domains/plant/schema.ts',
+    from: '    { minimum: 0, maximum: POT_SIZE_MAX_CM },',
+    to: '    { minimum: -POT_SIZE_MAX_CM, maximum: POT_SIZE_MAX_CM },',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a room icon has no length bound',
+    file: 'packages/shared/src/domains/room/schema.ts',
+    from: '  Schema.isMaxLength(ROOM_ICON_MAX_LENGTH)',
+    to: '  Schema.isMaxLength(Number.MAX_SAFE_INTEGER)',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a care note has no length bound',
+    file: 'packages/shared/src/domains/care-log/schema.ts',
+    from: 'export const CareNote = TypedText(CARE_NOTE_MAX_LENGTH)',
+    to: 'export const CareNote = Schema.String',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a 400 reaches the model as the generic service error',
+    file: 'packages/mcp/src/api-client.ts',
+    from: 'const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]',
+    to: 'const REFUSAL_STATUSES: ReadonlyArray<number> = [409]',
+    suite: MCP,
+  },
+  {
+    name: 'undo_care_log sends the plant ID as the care log ID',
+    file: 'packages/mcp/src/api-client.ts',
+    from: '/logs/${encodeURIComponent(careLogId)}',
+    to: '/logs/${encodeURIComponent(plantId)}',
+    suite: MCP,
+  },
+  {
+    name: 'a care interval of 366 days reaches the API',
+    file: `${TOOLS}/definitions.ts`,
+    from: '  Schema.isBetween({ minimum: 1, maximum: 365 })',
+    to: '  Schema.isBetween({ minimum: 1, maximum: 366 })',
+    suite: MCP,
   },
   {
     name: 'a connection sends a plant picture',
@@ -484,6 +631,13 @@ const testCommand = (suite: Suite): ReadonlyArray<string> =>
       'bun',
       'run',
       '--filter=@lily/api',
+      'test',
+      ...files,
+    ]),
+    Match.when({ package: 'shared' }, ({ files }) => [
+      'bun',
+      'run',
+      '--filter=@lily/shared',
       'test',
       ...files,
     ]),

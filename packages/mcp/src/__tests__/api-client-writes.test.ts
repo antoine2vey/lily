@@ -101,6 +101,27 @@ describe('a write the API refuses', () => {
     })
   })
 
+  it('reads a 400 as the reason the API gives', async () => {
+    const { result } = await call(
+      'set_vacation',
+      { startDate: '2025-12-10', endDate: '2026-12-08' },
+      'account:write',
+      () =>
+        Response.json(
+          {
+            _tag: 'VacationDateError',
+            message: 'Start date must be today or later',
+          },
+          { status: 400 }
+        )
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Start date must be today or later',
+    })
+  })
+
   it('keeps the not-found text for a 404 with a reason', async () => {
     const { result } = await call(
       'delete_plant',
@@ -140,6 +161,38 @@ describe('what each write sends', () => {
       roomId: null,
     })
     expect(form?.has('image')).toBe(false)
+  })
+
+  it('undo_care_log deletes the care log it was given, under its plant', async () => {
+    const careLogId = '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e'
+
+    const { requests } = await call(
+      'undo_care_log',
+      { plantId: PLANT_ID, careLogId },
+      'plants:delete',
+      () => Response.json({ message: `Care log ${careLogId} deleted` })
+    )
+
+    expect(
+      requests.map((request) => [request.method, new URL(request.url).pathname])
+    ).toEqual([
+      ['DELETE', `${API_PREFIX}/plants/${PLANT_ID}/logs/${careLogId}`],
+    ])
+  })
+
+  it.each([
+    ['takes an interval of 365 days', 365, 1],
+    ['refuses an interval of 366 days before it calls the API', 366, 0],
+  ])('update_plant %s', async (_, days, calls) => {
+    const { requests, result } = await call(
+      'update_plant',
+      { plantId: PLANT_ID, wateringFrequencyDays: days },
+      'plants:write',
+      () => Response.json(PLANT_BODY)
+    )
+
+    expect(requests).toHaveLength(calls)
+    expect(result.isError).toBe(calls === 0)
   })
 
   it('set_vacation sends each picked day as its UTC midnight', async () => {
