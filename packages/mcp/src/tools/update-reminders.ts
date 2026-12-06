@@ -10,7 +10,6 @@ const onOff = (on: boolean) => (on ? 'on' : 'off')
 
 type Notifications = NonNullable<ReminderSettings['notifications']>
 
-/** Each setting the API answers with, as one line. */
 const changedLines = (settings: ReminderSettings): ReadonlyArray<string> => {
   const notifications = Option.getOrElse(
     Option.fromUndefinedOr(settings.notifications),
