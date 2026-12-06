@@ -1,13 +1,23 @@
-import { Array, type DateTime, Match, Option, pipe, String } from 'effect'
+import {
+  Array,
+  type DateTime,
+  Match,
+  Option,
+  pipe,
+  Schema,
+  String,
+} from 'effect'
 
 /**
  * Who an object is erased with. A user's objects go when the account is
  * purged. A plant's objects go with the plant, so they outlive the uploader
  * when the plant stays in a canopy.
  */
-export type ObjectScope =
-  | { readonly _tag: 'User'; readonly userId: string }
-  | { readonly _tag: 'Plant'; readonly plantId: string }
+export const ObjectScope = Schema.TaggedUnion({
+  User: { userId: Schema.String },
+  Plant: { plantId: Schema.String },
+})
+export type ObjectScope = typeof ObjectScope.Type
 
 export const scopePrefix = (scope: ObjectScope): string =>
   Match.value(scope).pipe(
@@ -30,12 +40,14 @@ export const plantFolder = (plantId: string): string => `plants/${plantId}`
 export const publicUrlOf = (bucketName: string, key: string): string =>
   `https://storage.googleapis.com/${bucketName}/${key}`
 
-export type BucketRole = 'plant' | 'ai'
+export const BucketRole = Schema.Literals(['plant', 'ai'])
+export type BucketRole = typeof BucketRole.Type
 
-export interface StoredObject {
-  readonly bucket: BucketRole
-  readonly key: string
-}
+export const StoredObject = Schema.Struct({
+  bucket: BucketRole,
+  key: Schema.String,
+})
+export type StoredObject = typeof StoredObject.Type
 
 export const sameObject = (a: StoredObject, b: StoredObject): boolean =>
   a.bucket === b.bucket && a.key === b.key

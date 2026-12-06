@@ -12,6 +12,7 @@ import { createMockSqlClient } from '@lily/api/__tests__/mocks/sql-client'
 import {
   Care,
   type CareEvent,
+  CareTopic,
   type RecordCare,
   RecordOutcome,
   Refusal,
@@ -239,6 +240,8 @@ export const createInMemoryCare = (
   const removeWhere = <A>(rows: A[], gone: (row: A) => boolean) =>
     rows.splice(0, rows.length, ...Array.filter(rows, (row) => !gone(row)))
   const events: CareEvent[] = []
+  /** Every event appended to the outbox, Care's and the other topics'. */
+  const appendedTo: { readonly topic: string; readonly event: unknown }[] = []
   const writes: CareWrite[] = []
 
   const update = (plantId: string, change: (plant: CarePlant) => CarePlant) =>
@@ -523,9 +526,14 @@ export const createInMemoryCare = (
   const outbox = Layer.succeed(
     Outbox,
     Outbox.of({
-      append: (_to, appended) =>
+      append: (to, appended) =>
         Effect.sync(() => {
-          events.push(...(appended as ReadonlyArray<CareEvent>))
+          appendedTo.push(
+            ...Array.map(appended, (event) => ({ topic: to.name, event }))
+          )
+          if (to.name === CareTopic.name) {
+            events.push(...(appended as ReadonlyArray<CareEvent>))
+          }
         }),
       wake: Effect.void,
       drain: Effect.succeed(0),
@@ -536,6 +544,7 @@ export const createInMemoryCare = (
   return {
     plants,
     events,
+    appendedTo,
     writes,
     carePlanRepository: planRows.layer,
     layer: Layer.mergeAll(CareLive, CarePlansLive, PlantLifeLive).pipe(

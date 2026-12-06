@@ -1,3 +1,10 @@
+import {
+  type Consumer,
+  ConsumerFailed,
+  consumer,
+  Outbox,
+  topic,
+} from '@lily/api/kernel/outbox'
 import { Transaction } from '@lily/api/kernel/transact'
 import {
   type ChatRef,
@@ -8,15 +15,16 @@ import { GCSDeleteError } from '@lily/api/services/file/gcs-errors'
 import {
   legacyOwnerOf,
   mayNameKey,
-  type ObjectScope,
+  ObjectScope,
   type readStoredRef,
-  type StoredObject,
+  StoredObject,
   sameObject,
   scopePrefix,
   userFolder,
 } from '@lily/api/services/file/stored-object'
 import {
   Array,
+  type Context,
   Data,
   Duration,
   Effect,
@@ -24,6 +32,7 @@ import {
   Predicate,
   pipe,
   Result,
+  Schema,
   String,
 } from 'effect'
 import { isSqlError, type SqlError } from 'effect/sql/SqlError'
@@ -109,27 +118,27 @@ const withinTimeLimit = (
     })
   )
 
+/** What a committed write lets go of, once the references still held are read. */
+interface Released {
+  readonly scopes: ReadonlyArray<ObjectScope>
+  readonly objects: ReadonlyArray<StoredObject>
+}
+
 /**
- * Deletes the objects a committed write let go of. Storage failing does not
- * fail the write: the objects stay until the account purge deletes the
- * owner's scope, and the error is logged with what was left. Nothing storage
- * does may fail the caller, whose write is already committed, so a defect of
- * the storage client is logged here as well. An object a kept reference too
- * long to read may name stays, and the warning lists it.
+ * The objects of `release` that no kept reference names. An object a kept
+ * reference too long to read may name stays, and the warning lists it.
  */
-export const releaseObjects = ({
-  scopes,
-  dropped,
-  kept,
-}: Release): Effect.Effect<void, never, GCSService> =>
+const unheld = (
+  readRef: ReturnType<typeof readStoredRef>,
+  { scopes, dropped, kept }: Release
+): Effect.Effect<Released> =>
   Effect.gen(function* () {
-    const gcs = yield* GCSService
     const [named, unreadable] = Array.partition(kept, (ref) =>
-      Result.fromOption(gcs.readRef(ref), () => ref)
+      Result.fromOption(readRef(ref), () => ref)
     )
     const stillNamed = Array.flatten(named)
     const released = pipe(
-      Array.flatMap(dropped, releasable(gcs.readRef)),
+      Array.flatMap(dropped, releasable(readRef)),
       Array.filter(
         (object) => !Array.some(stillNamed, (held) => sameObject(held, object))
       ),
@@ -138,7 +147,6 @@ export const releaseObjects = ({
     const mayStillBeNamed = ({ key }: StoredObject) =>
       Array.some(unreadable, (ref) => mayNameKey(ref)(key))
     const blocked = Array.filter(released, mayStillBeNamed)
-    const objects = Array.filter(released, Predicate.not(mayStillBeNamed))
     if (Array.isReadonlyArrayNonEmpty(blocked)) {
       yield* Effect.logWarning(
         'Kept released objects that a reference too long to read may name'
@@ -149,6 +157,25 @@ export const releaseObjects = ({
         })
       )
     }
+    return {
+      scopes,
+      objects: Array.filter(released, Predicate.not(mayStillBeNamed)),
+    }
+  })
+
+/**
+ * Deletes the objects a committed write let go of. Storage failing does not
+ * fail the write: the objects stay until the account purge deletes the
+ * owner's scope, and the error is logged with what was left. Nothing storage
+ * does may fail the caller, whose write is already committed, so a defect of
+ * the storage client is logged here as well.
+ */
+export const releaseObjects = (
+  release: Release
+): Effect.Effect<void, never, GCSService> =>
+  Effect.gen(function* () {
+    const gcs = yield* GCSService
+    const { scopes, objects } = yield* unheld(gcs.readRef, release)
 
     const deleteScopes = Array.map(scopes, (scope) =>
       withinTimeLimit(gcs.deleteScope(scope)).pipe(
@@ -185,10 +212,75 @@ export const releaseObjects = ({
     Effect.withSpan('releaseObjects')
   )
 
+/** What the storage consumer deletes once the write that let it go commits. */
+export const StorageEvent = Schema.TaggedUnion({
+  ObjectsReleased: {
+    scopes: Schema.Array(ObjectScope),
+    objects: Schema.Array(StoredObject),
+  },
+})
+export type StorageEvent = typeof StorageEvent.Type
+
+export const StorageTopic = topic('storage', StorageEvent)
+
+export const STORAGE_CONSUMER = 'storage'
+
+/**
+ * Deletes what an `ObjectsReleased` event names. A delete that fails or runs
+ * past the time limit fails the delivery, so the relay tries again with its
+ * backoff, and dead-letters the event after its last attempt. Every delete is
+ * safe to repeat: a prefix delete of an empty scope and an object already
+ * gone both succeed.
+ */
+export const storageConsumer = (
+  context: Context.Context<GCSService>
+): Consumer =>
+  consumer(STORAGE_CONSUMER, StorageTopic, ({ scopes, objects }) =>
+    Effect.gen(function* () {
+      const gcs = yield* GCSService
+      yield* Effect.all(
+        [
+          ...Array.map(scopes, (scope) =>
+            withinTimeLimit(gcs.deleteScope(scope))
+          ),
+          ...(Array.isReadonlyArrayNonEmpty(objects)
+            ? [withinTimeLimit(gcs.deleteObjects(objects))]
+            : []),
+        ],
+        { concurrency: 'unbounded', discard: true }
+      )
+    }).pipe(
+      Effect.provide(context),
+      Effect.catchTag('GCSDeleteError', (error) =>
+        Effect.fail(ConsumerFailed.because(STORAGE_CONSUMER, error))
+      ),
+      Effect.withSpan('Storage.deleteReleased', {
+        attributes: { scopes: scopes.length, objects: objects.length },
+      })
+    )
+  )
+
+/** The write, and what it let go of: the references `held` read before it that no row points at any more. */
+const releasedBy = <A, E, R>(
+  held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
+  write: Effect.Effect<A, E, R>,
+  scopes: ReadonlyArray<ObjectScope>
+) =>
+  Effect.gen(function* () {
+    const refs = yield* StoredRefRepository
+    const gcs = yield* GCSService
+    const dropped = yield* held
+    const result = yield* write
+    const kept = yield* refs.stillHeld(
+      Array.flatMap(dropped, releasable(gcs.readRef))
+    )
+    return { result, release: { scopes, dropped, kept } }
+  })
+
 /**
  * Runs `write` in the caller's transaction and, once it commits, deletes the
  * objects behind the references `held` read before it that no row points at
- * any more, along with `scopes`.
+ * any more, along with `scopes`. The caller waits for storage.
  */
 export const releasing = <A, E, R>(
   held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
@@ -200,15 +292,36 @@ export const releasing = <A, E, R>(
   R | StoredRefRepository | GCSService | Transaction
 > =>
   Effect.gen(function* () {
-    const refs = yield* StoredRefRepository
     const transaction = yield* Transaction
+    const { result, release } = yield* releasedBy(held, write, scopes)
+    yield* transaction.afterCommit(releaseObjects(release))
+    return result
+  })
+
+/**
+ * `releasing`, with the deletes recorded in the outbox in the caller's
+ * transaction instead of run after its commit, so the caller does not wait
+ * for storage. The storage consumer deletes them once the transaction
+ * commits, and tries again until storage answers. For a write that lets go
+ * of a whole scope, whose prefix delete takes longer than a request should.
+ */
+export const releasingThroughOutbox = <A, E, R>(
+  held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
+  write: Effect.Effect<A, E, R>,
+  scopes: ReadonlyArray<ObjectScope>
+): Effect.Effect<
+  A,
+  E | SqlError,
+  R | StoredRefRepository | GCSService | Outbox | Transaction
+> =>
+  Effect.gen(function* () {
     const gcs = yield* GCSService
-    const dropped = yield* held
-    const result = yield* write
-    const kept = yield* refs.stillHeld(
-      Array.flatMap(dropped, releasable(gcs.readRef))
-    )
-    yield* transaction.afterCommit(releaseObjects({ scopes, dropped, kept }))
+    const outbox = yield* Outbox
+    const { result, release } = yield* releasedBy(held, write, scopes)
+    const released = yield* unheld(gcs.readRef, release)
+    yield* outbox
+      .append(StorageTopic, [{ _tag: 'ObjectsReleased', ...released }])
+      .pipe(Effect.catchTag('SchemaError', Effect.die))
     return result
   })
 

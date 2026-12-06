@@ -745,6 +745,27 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: api(CONNECTION_LIMITS_TEST),
   },
   {
+    name: 'the plant delete waits for storage again',
+    file: 'packages/api/src/services/plants/endpoints/delete-plant.ts',
+    from: '  releasingThroughOutbox,\n} from',
+    to: '  releasing as releasingThroughOutbox,\n} from',
+    suite: api('src/__tests__/services/plants/delete-plant.test.ts'),
+  },
+  {
+    name: 'the storage consumer swallows a failed delete, so nothing retries it',
+    file: 'packages/api/src/services/helpers/release-objects.ts',
+    from: '        Effect.fail(ConsumerFailed.because(STORAGE_CONSUMER, error))',
+    to: '        Effect.logError(ConsumerFailed.because(STORAGE_CONSUMER, error))',
+    suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
+  },
+  {
+    name: 'the outbox release records nothing',
+    file: 'packages/api/src/services/helpers/release-objects.ts',
+    from: "      .append(StorageTopic, [{ _tag: 'ObjectsReleased', ...released }])",
+    to: '      .append(StorageTopic, [])',
+    suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
+  },
+  {
     name: 'a write tool answers an API 403 with its not-found text',
     file: 'packages/mcp/src/api-client.ts',
     from: '    Match.when(403, () => refused),',

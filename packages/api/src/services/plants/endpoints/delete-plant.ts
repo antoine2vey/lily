@@ -7,7 +7,7 @@ import type { StoredRefRepository } from '@lily/api/repositories/stored-ref.repo
 import type { GCSService } from '@lily/api/services/file/gcs'
 import {
   plantAndChatHeld,
-  releasing,
+  releasingThroughOutbox,
 } from '@lily/api/services/helpers/release-objects'
 import type { PlantNotFoundError } from '@lily/shared/errors/plant'
 import { Effect } from 'effect'
@@ -25,8 +25,10 @@ export const deletePlant = (
   Effect.gen(function* () {
     const life = yield* PlantLife
 
+    // The plant's folder goes after the answer: a prefix delete on GCS takes
+    // longer than the rest of the request, and the outbox retries it.
     yield* transact(
-      releasing(
+      releasingThroughOutbox(
         plantAndChatHeld(plant.id),
         life.remove({ permit, seenOwner: plant.owner }),
         [{ _tag: 'Plant', plantId: plant.id }]

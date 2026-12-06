@@ -1,4 +1,5 @@
 import { carePermit } from '@lily/api/__tests__/mocks/care'
+import { createInMemoryGCS } from '@lily/api/__tests__/mocks/gcs.service'
 import {
   Care,
   CareLive,
@@ -13,18 +14,35 @@ import { WeatherAdvisorLive } from '@lily/api/contexts/care/weather'
 import { makeOutbox, Outbox } from '@lily/api/kernel/outbox'
 import { type AppConsumersContext, appConsumers } from '@lily/api/layers/outbox'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
+import { GCSService } from '@lily/api/services/file/gcs'
 import { deletePlant } from '@lily/api/services/plants/endpoints/delete-plant'
 import { markPlantDead } from '@lily/api/services/plants/endpoints/mark-plant-dead'
 import { revivePlant } from '@lily/api/services/plants/endpoints/revive-plant'
 import { withPermittedPlant } from '@lily/api/services/plants/helpers/with-plant-access'
 import type { PlantDeathRequest } from '@lily/shared/plant'
-import { Effect, Layer, Option } from 'effect'
+import { Context, Effect, Layer, Option } from 'effect'
 
+/**
+ * The relay of every consumer the application registers. The storage
+ * consumer deletes through the test's `GCSService` when it provides one, so a
+ * test that checks storage sees the deletes, and through an empty in-memory
+ * bucket otherwise.
+ */
 export const ManualOutboxLive = Layer.effect(
   Outbox,
   Effect.gen(function* () {
-    const context = yield* Effect.context<AppConsumersContext>()
-    const { service } = yield* makeOutbox(appConsumers(context))
+    const storage = yield* Effect.serviceOption(GCSService)
+    const context =
+      yield* Effect.context<Exclude<AppConsumersContext, GCSService>>()
+    const { service } = yield* makeOutbox(
+      appConsumers(
+        Context.add(
+          context,
+          GCSService,
+          Option.getOrElse(storage, () => createInMemoryGCS().service)
+        )
+      )
+    )
     return service
   })
 )

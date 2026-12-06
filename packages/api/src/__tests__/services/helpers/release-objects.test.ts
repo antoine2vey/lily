@@ -7,14 +7,28 @@ import {
   MockTransactionConnection,
 } from '@lily/api/__tests__/mocks/sql-client'
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
+import { Outbox } from '@lily/api/kernel/outbox'
 import { transactQuietly } from '@lily/api/kernel/transact'
 import { GCSService } from '@lily/api/services/file/gcs'
 import {
   Holder,
   releaseObjects,
   releasing,
+  releasingThroughOutbox,
+  STORAGE_CONSUMER,
+  StorageTopic,
+  storageConsumer,
 } from '@lily/api/services/helpers/release-objects'
-import { Effect, Layer, Logger, Option, References } from 'effect'
+import { failureOf } from '@lily/shared/testing'
+import {
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  References,
+} from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const FERN = '0b7e5a52-3c8f-4d0e-9a51-6f2d1c4b8e90'
@@ -129,5 +143,119 @@ describe('releasing', () => {
       connectionAtDelete: [false],
       plant: [],
     })
+  })
+})
+
+describe('releasingThroughOutbox', () => {
+  it('records what to delete in the transaction and leaves storage alone', async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+    gcs.objects.plant.add(`plants/${FERN}/scan.jpg`)
+    const appended: { topic: string; events: ReadonlyArray<unknown> }[] = []
+
+    await Effect.runPromise(
+      transactQuietly(
+        releasingThroughOutbox(
+          Effect.succeed([
+            {
+              holder: Holder.Plant({ plantId: FERN }),
+              ref: mockPublicUrl(PHOTO),
+            },
+          ]),
+          Effect.void,
+          [{ _tag: 'Plant', plantId: FERN }]
+        )
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            gcs.layer,
+            createMockSqlClient(),
+            createMockStoredRefRepository(),
+            Layer.succeed(
+              Outbox,
+              Outbox.of({
+                append: (to, events) =>
+                  Effect.sync(() => {
+                    appended.push({ topic: to.name, events })
+                  }),
+                wake: Effect.void,
+                drain: Effect.succeed(0),
+                redrive: () => Effect.succeed(0),
+              })
+            )
+          )
+        )
+      )
+    )
+
+    expect({ appended, plant: [...gcs.objects.plant].sort() }).toEqual({
+      appended: [
+        {
+          topic: StorageTopic.name,
+          events: [
+            {
+              _tag: 'ObjectsReleased',
+              scopes: [{ _tag: 'Plant', plantId: FERN }],
+              objects: [{ bucket: 'plant', key: PHOTO }],
+            },
+          ],
+        },
+      ],
+      plant: [PHOTO, `plants/${FERN}/scan.jpg`],
+    })
+  })
+})
+
+describe('storageConsumer', () => {
+  const event = {
+    _tag: 'ObjectsReleased',
+    scopes: [{ _tag: 'Plant', plantId: FERN }],
+    objects: [{ bucket: 'ai', key: LEAF }],
+  }
+
+  const deliver = (gcs: ReturnType<typeof createInMemoryGCS>) =>
+    Effect.runPromiseExit(
+      storageConsumer(Context.make(GCSService, gcs.service)).handle(event)
+    )
+
+  it('deletes the scope and the objects the event names', async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+    gcs.objects.ai.add(LEAF)
+
+    const exit = await deliver(gcs)
+
+    expect({
+      succeeded: Exit.isSuccess(exit),
+      plant: [...gcs.objects.plant],
+      ai: [...gcs.objects.ai],
+    }).toEqual({ succeeded: true, plant: [], ai: [] })
+  })
+
+  it('fails the delivery when storage fails, so the relay tries again', async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+    gcs.outage.deletes = true
+
+    const exit = await deliver(gcs)
+
+    expect(failureOf(exit)).toMatchObject({
+      _tag: 'ConsumerFailed',
+      consumer: STORAGE_CONSUMER,
+    })
+    expect([...gcs.objects.plant]).toEqual([PHOTO])
+  })
+
+  it('succeeds again on a second delivery of the same event', async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+
+    const first = await deliver(gcs)
+    const second = await deliver(gcs)
+
+    expect([Exit.isSuccess(first), Exit.isSuccess(second)]).toEqual([
+      true,
+      true,
+    ])
   })
 })

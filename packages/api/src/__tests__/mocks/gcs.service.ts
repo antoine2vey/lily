@@ -169,14 +169,14 @@ export const createInMemoryGCS = (
       }),
   }
 
+  const service = mockService as unknown as typeof GCSService.Service
+
   return {
     objects,
     put,
     outage,
-    layer: Layer.succeed(
-      GCSService,
-      mockService as unknown as typeof GCSService.Service
-    ),
+    service,
+    layer: Layer.succeed(GCSService, service),
   }
 }
 
