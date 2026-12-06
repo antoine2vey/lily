@@ -84,16 +84,19 @@ describe('create_room', () => {
     expect(result.isError).toBe(true)
   })
 
-  it.each([404, 403])('answers an API %i with its own text', async (status) => {
+  it.each([
+    [
+      404,
+      'Lily could not find where to create this room. A Canopy room needs a Canopy you belong to.',
+    ],
+    [403, 'Lily refused to create this room, so nothing was created.'],
+  ])('answers an API %i with its own text', async (status, text) => {
     const { result } = await create(
       { name: 'Den', canopy: true },
       apiFailure(status)
     )
 
-    expect(result).toEqual({
-      isError: true,
-      text: 'Lily could not find where to create this room. A Canopy room needs a Canopy you belong to.',
-    })
+    expect(result).toEqual({ isError: true, text })
   })
 
   it('escapes the room name', async () => {

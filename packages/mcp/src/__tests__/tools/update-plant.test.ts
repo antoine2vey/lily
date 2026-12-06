@@ -112,20 +112,14 @@ describe('update_plant', () => {
     expect(result.isError).toBe(true)
   })
 
-  it.each([404, 403])(
-    'answers an API %i with the neutral not-found text',
-    async (status) => {
-      const { result } = await update(
-        { name: 'Fern' },
-        apiFailure(status, 'PUT')
-      )
+  it.each([
+    [404, 'Not found, or not one of your plants or rooms.'],
+    [403, 'Lily refused this change to the plant, so nothing was saved.'],
+  ])('answers an API %i with its own text', async (status, text) => {
+    const { result } = await update({ name: 'Fern' }, apiFailure(status, 'PUT'))
 
-      expect(result).toEqual({
-        isError: true,
-        text: 'Not found, or not one of your plants or rooms.',
-      })
-    }
-  )
+    expect(result).toEqual({ isError: true, text })
+  })
 
   it('escapes the plant and room names', async () => {
     const { result } = await update(

@@ -95,16 +95,16 @@ describe('update_reminders', () => {
     expect(sent).toEqual([{ preferredNotificationTime: '08:30' }])
   })
 
-  it.each([403, 404])('answers an API %i with its own text', async (status) => {
+  it.each([
+    [404, 'Lily could not find your account.'],
+    [403, 'Lily refused to change your reminders, so they stay as they were.'],
+  ])('answers an API %i with its own text', async (status, text) => {
     const { result } = await remind(
       { reminderTime: '08:30' },
       apiFailure(status, 'PUT')
     )
 
-    expect(result).toEqual({
-      isError: true,
-      text: 'Lily could not find your account.',
-    })
+    expect(result).toEqual({ isError: true, text })
   })
 
   it('escapes a stored time it prints', async () => {

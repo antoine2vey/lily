@@ -254,14 +254,19 @@ export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
 /**
  * What an MCP client may see of a failed API call. The upstream message
  * carries the internal API URL, so it stays in the logs. `notFound` answers
- * a 403 or a 404 and names what the caller looked for.
+ * a 404 and names what the caller looked for. `refused` answers a 403, and
+ * is `notFound` unless the caller says otherwise: a write tool says that
+ * Lily refused the change, since the API answers 403 for a record the caller
+ * can see but may not change.
  */
 export const publicApiFailure = (
   error: ExternalServiceError,
-  notFound: string
+  notFound: string,
+  refused: string = notFound
 ): string =>
   Match.value(error.statusCode).pipe(
-    Match.when(Match.is(403, 404), () => notFound),
+    Match.when(403, () => refused),
+    Match.when(404, () => notFound),
     Match.when(429, () => 'Too many requests. Try again in a minute.'),
     Match.orElse(
       () => 'The Lily service could not complete this request. Try again later.'

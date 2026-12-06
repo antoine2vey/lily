@@ -117,22 +117,19 @@ describe('set_vacation', () => {
     })
   })
 
-  it.each([403, 404])(
-    'answers an API %i on a set with its own text',
-    async (status) => {
-      const { result } = await vacation(
-        { startDate: '2026-12-20', endDate: '2026-12-27' },
-        { set: apiFailure(status, 'PUT') }
-      )
+  it.each([
+    [404, 'Lily could not find your vacation.'],
+    [403, 'Lily refused to change your vacation, so it stays as it was.'],
+  ])('answers an API %i on a set with its own text', async (status, text) => {
+    const { result } = await vacation(
+      { startDate: '2026-12-20', endDate: '2026-12-27' },
+      { set: apiFailure(status, 'PUT') }
+    )
 
-      expect(result).toEqual({
-        isError: true,
-        text: 'Lily could not find your vacation.',
-      })
-    }
-  )
+    expect(result).toEqual({ isError: true, text })
+  })
 
-  it('answers an API 403 on a cancel with its own text', async () => {
+  it('answers an API 403 on a cancel with the refusal', async () => {
     const { result } = await vacation(
       { cancel: true },
       { cancel: apiFailure(403, 'DELETE') }
@@ -140,7 +137,7 @@ describe('set_vacation', () => {
 
     expect(result).toEqual({
       isError: true,
-      text: 'Lily could not find your vacation.',
+      text: 'Lily refused to change your vacation, so it stays as it was.',
     })
   })
 })

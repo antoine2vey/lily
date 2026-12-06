@@ -1,6 +1,7 @@
 import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { IApiClient } from '@lily/mcp/api-client'
+import { WRITE_REFUSED } from '@lily/mcp/tools/handlers'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -50,15 +51,21 @@ describe('undo_care_log', () => {
     expect(result.isError).toBe(true)
   })
 
-  it.each([404, 403])(
-    'answers an API %i with the neutral text',
-    async (status) => {
-      const { result } = await undo({}, apiFailure(status, 'DELETE'))
+  it('answers an API 404 with the neutral text', async () => {
+    const { result } = await undo({}, apiFailure(404, 'DELETE'))
 
-      expect(result).toEqual({
-        isError: true,
-        text: 'Not found, or not one of your plants or care logs.',
-      })
-    }
-  )
+    expect(result).toEqual({
+      isError: true,
+      text: 'Not found, or not one of your plants or care logs.',
+    })
+  })
+
+  it('answers an API 403 with who may undo the care', async () => {
+    const { result } = await undo({}, apiFailure(403, 'DELETE'))
+
+    expect(result).toEqual({
+      isError: true,
+      text: WRITE_REFUSED.undo_care_log,
+    })
+  })
 })

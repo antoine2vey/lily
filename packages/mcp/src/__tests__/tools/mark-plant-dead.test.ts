@@ -10,6 +10,7 @@ import {
   type IApiClient,
   PLANT_NOT_FOUND,
 } from '@lily/mcp/api-client'
+import { WRITE_REFUSED } from '@lily/mcp/tools/handlers'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -70,14 +71,20 @@ describe('mark_plant_dead', () => {
     expect(result.isError).toBe(true)
   })
 
-  it.each([404, 403])(
-    'answers an API %i with the plant text',
-    async (status) => {
-      const { result } = await bury({}, apiFailure(status))
+  it('answers an API 404 with the plant text', async () => {
+    const { result } = await bury({}, apiFailure(404))
 
-      expect(result).toEqual({ isError: true, text: PLANT_NOT_FOUND })
-    }
-  )
+    expect(result).toEqual({ isError: true, text: PLANT_NOT_FOUND })
+  })
+
+  it('answers an API 403 with who may bury the plant', async () => {
+    const { result } = await bury({}, apiFailure(403))
+
+    expect(result).toEqual({
+      isError: true,
+      text: WRITE_REFUSED.mark_plant_dead,
+    })
+  })
 
   it('reads the reason the API gives for a plant already in the cemetery', async () => {
     const { result } = await bury(

@@ -50,14 +50,20 @@ describe('delete_plant', () => {
     expect(result.isError).toBe(true)
   })
 
-  it.each([404, 403])(
-    'answers an API %i with the plant text',
-    async (status) => {
-      const { result } = await remove({}, apiFailure(status, 'DELETE'))
+  it('answers an API 404 with the plant text', async () => {
+    const { result } = await remove({}, apiFailure(404, 'DELETE'))
 
-      expect(result).toEqual({ isError: true, text: PLANT_NOT_FOUND })
-    }
-  )
+    expect(result).toEqual({ isError: true, text: PLANT_NOT_FOUND })
+  })
+
+  it('answers an API 403 on a shared plant with who may delete it', async () => {
+    const { result } = await remove({}, apiFailure(403, 'DELETE'))
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Lily refused to delete this plant, so it stays. A plant shared in a Canopy can be deleted only by the member who added it or by the Canopy owner, and a plant you look after for someone else only by its owner.',
+    })
+  })
 
   it('escapes the plant name', async () => {
     const { result } = await remove(

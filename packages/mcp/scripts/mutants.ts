@@ -745,6 +745,27 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: api(CONNECTION_LIMITS_TEST),
   },
   {
+    name: 'a write tool answers an API 403 with its not-found text',
+    file: 'packages/mcp/src/api-client.ts',
+    from: '    Match.when(403, () => refused),',
+    to: '    Match.when(403, () => notFound),',
+    suite: MCP,
+  },
+  {
+    name: 'the tools lose the refusal text of a write',
+    file: 'packages/mcp/src/tools/handlers.ts',
+    from: '            errorResult(error, notFoundText, refused)',
+    to: '            errorResult(error, notFoundText)',
+    suite: MCP,
+  },
+  {
+    name: 'delete_plant does not say who may delete a shared plant',
+    file: 'packages/mcp/src/tools/handlers.ts',
+    from: "    'Lily refused to delete this plant, so it stays. A plant shared in a Canopy can be deleted only by the member who added it or by the Canopy owner, and a plant you look after for someone else only by its owner.',",
+    to: "    'Lily refused to delete this plant, so it stays.',",
+    suite: MCP,
+  },
+  {
     name: 'a 400 reaches the model as the generic service error',
     file: 'packages/mcp/src/api-client.ts',
     from: 'const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]',
