@@ -4,7 +4,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
 import { MEASURED_MS } from './src/__tests__/integration/durations'
 import { balancedShards, suiteCost } from './src/__tests__/integration/shards'
-import unit from './vitest.config'
+import { base } from './vitest.config'
 
 const measuredCost = suiteCost(MEASURED_MS)
 
@@ -31,9 +31,9 @@ class ShardsOfEqualCost extends BaseSequencer {
 }
 
 export default defineConfig({
-  ...unit,
+  ...base,
   test: {
-    ...unit.test,
+    ...base.test,
     include: ['src/__tests__/integration/**/*.test.ts'],
     exclude: configDefaults.exclude,
     fileParallelism: false,
