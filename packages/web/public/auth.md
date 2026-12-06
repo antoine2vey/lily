@@ -29,7 +29,7 @@ GET https://mcp.withlily.app/.well-known/oauth-protected-resource
 {
   "resource": "https://mcp.withlily.app/mcp",
   "authorization_servers": ["https://mcp.withlily.app"],
-  "scopes_supported": ["plants:read", "plants:write", "knowledge:read"],
+  "scopes_supported": ["plants:read", "plants:write", "plants:delete", "photos:write", "knowledge:read", "account:read", "account:write"],
   "bearer_methods_supported": ["header"],
   "resource_name": "Lily Plant Care"
 }
@@ -53,7 +53,7 @@ GET https://mcp.withlily.app/.well-known/oauth-authorization-server
   "token_endpoint": "https://mcp.withlily.app/oauth/token",
   "registration_endpoint": "https://mcp.withlily.app/oauth/register",
   "revocation_endpoint": "https://mcp.withlily.app/oauth/revoke",
-  "scopes_supported": ["plants:read", "plants:write", "knowledge:read"],
+  "scopes_supported": ["plants:read", "plants:write", "plants:delete", "photos:write", "knowledge:read", "account:read", "account:write"],
   "response_types_supported": ["code"],
   "grant_types_supported": ["authorization_code", "refresh_token"],
   "token_endpoint_auth_methods_supported": ["none"],
@@ -123,7 +123,7 @@ https://mcp.withlily.app/oauth/authorize?response_type=code
   &resource=https%3A%2F%2Fmcp.withlily.app%2Fmcp
 ```
 
-- `scope` is a space-separated subset of `scopes_supported`. Leave it out to request all three. An unknown scope fails the whole request.
+- `scope` is a space-separated subset of `scopes_supported`. Leave it out to request all seven. An unknown scope fails the whole request.
 - `code_challenge_method` defaults to `S256`. Any other value is refused.
 - `resource` is optional. Send the MCP endpoint.
 
@@ -194,7 +194,11 @@ What each scope allows:
 |---|---|
 | `plants:read` | `list_plants`, `get_plant_details`, `get_care_tasks`, `get_overdue_plants` |
 | `plants:write` | `care_plant`, `create_plant` |
+| `plants:delete` | None yet |
+| `photos:write` | None yet |
 | `knowledge:read` | `ask_plant_question` |
+| `account:read` | None yet |
+| `account:write` | None yet |
 
 The server checks the token and its scopes when a tool runs. A failed check does not come back as an HTTP error: the `tools/call` result has `"isError": true`, and its text names the OAuth error code.
 

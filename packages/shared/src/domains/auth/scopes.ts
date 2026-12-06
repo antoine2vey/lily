@@ -1,0 +1,21 @@
+import { Record, Schema } from 'effect'
+
+export const SCOPE_DESCRIPTIONS = {
+  'plants:read':
+    'Read your plants, their care schedules and what is due or overdue',
+  'plants:write': 'Log a care action and add a plant',
+  'plants:delete':
+    'Delete a plant, mark a plant as dead, and delete a care log or a photo',
+  'photos:write':
+    'Scan and identify plants from photos and upload plant photos, which uses your scan quota',
+  'knowledge:read': "Search Lily's plant care knowledge base",
+  'account:read': 'Read your profile, your settings and your subscription plan',
+  'account:write':
+    'Change your reminder settings, your username and your vacation',
+} as const
+
+export const SCOPES_SUPPORTED: readonly (keyof typeof SCOPE_DESCRIPTIONS)[] =
+  Record.keys(SCOPE_DESCRIPTIONS)
+
+export const Scope = Schema.Literals(SCOPES_SUPPORTED)
+export type Scope = typeof Scope.Type
