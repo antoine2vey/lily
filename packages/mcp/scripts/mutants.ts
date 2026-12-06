@@ -1,7 +1,7 @@
 /**
  * Mutation check for the v1 read tools and the rules they lean on. Each
- * mutant rewrites one snippet, runs the tests that own it, and restores the
- * file. A mutant survives when those tests still pass.
+ * mutant rewrites one snippet, runs the tests or the typecheck that own it,
+ * and restores the file. A mutant survives when they still pass.
  *
  * Run from the monorepo root, on a clean tree:
  *   bun packages/mcp/scripts/mutants.ts [substring of a mutant name]
@@ -9,10 +9,11 @@
  * a snippet no longer matches exactly once.
  */
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: each snippet is source text with its own ${}, not a template.
-import { Array, Option, pipe, String } from 'effect'
+import { Array, Match, Option, pipe, String } from 'effect'
 
 type Suite =
   | { readonly package: 'mcp' }
+  | { readonly package: 'mcp-tsc' }
   | { readonly package: 'api'; readonly files: ReadonlyArray<string> }
 
 interface Mutant {
@@ -24,6 +25,7 @@ interface Mutant {
 }
 
 const MCP: Suite = { package: 'mcp' }
+const MCP_TSC: Suite = { package: 'mcp-tsc' }
 const api = (...files: ReadonlyArray<string>): Suite => ({
   package: 'api',
   files,
@@ -231,6 +233,41 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: api('src/__tests__/services/care-logs/get-care-logs.test.ts'),
   },
   {
+    name: 'create_plant reads the rooms on the Canopy branch only',
+    file: `${TOOLS}/create-plant.ts`,
+    from: '    const canopy = params.canopy === true\n',
+    to: '    const canopy = params.canopy === true\n    if (canopy) yield* apiClient.getRooms\n',
+    suite: MCP_TSC,
+  },
+  {
+    name: "get_overdue_plants reads through list_plants' client",
+    file: `${TOOLS}/get-overdue-plants.ts`,
+    from: "clientFor('get_overdue_plants')",
+    to: "clientFor('list_plants')",
+    suite: MCP_TSC,
+  },
+  {
+    name: 'the middleware hands every token the app grant',
+    file: 'packages/api/src/services/auth/middleware.impl.ts',
+    from: 'Effect.provideService(CurrentGrant, grant),',
+    to: "Effect.provideService(CurrentGrant, { _tag: 'App' } as typeof grant),",
+    suite: api(ENDPOINT_SCOPES_TEST),
+  },
+  {
+    name: 'get_care_history without a plantId answers with the plant text',
+    file: `${TOOLS}/handlers.ts`,
+    from: "? 'Lily could not find your recent care.'",
+    to: '? PLANT_NOT_FOUND',
+    suite: MCP,
+  },
+  {
+    name: 'inlineCode prints a blank value as bare backticks',
+    file: `${TOOLS}/markdown.ts`,
+    from: "  if (String.isEmpty(String.trim(flat))) return 'not set'\n",
+    to: '',
+    suite: MCP,
+  },
+  {
     name: 'the catalog search leaves % and _ as wildcards',
     file: 'packages/api/src/repositories/plant-catalog.repository.ts',
     from: '/[\\\\%_]/g',
@@ -240,9 +277,29 @@ const MUTANTS: ReadonlyArray<Mutant> = [
 ]
 
 const testCommand = (suite: Suite): ReadonlyArray<string> =>
-  suite.package === 'mcp'
-    ? ['bun', 'run', '--filter=@lily/mcp', 'test']
-    : ['bun', 'run', '--filter=@lily/api', 'test', ...suite.files]
+  Match.value(suite).pipe(
+    Match.when({ package: 'mcp' }, () => [
+      'bun',
+      'run',
+      '--filter=@lily/mcp',
+      'test',
+    ]),
+    Match.when({ package: 'mcp-tsc' }, () => [
+      'bunx',
+      'turbo',
+      'run',
+      'tsc',
+      '--filter=@lily/mcp',
+    ]),
+    Match.when({ package: 'api' }, ({ files }) => [
+      'bun',
+      'run',
+      '--filter=@lily/api',
+      'test',
+      ...files,
+    ]),
+    Match.exhaustive
+  )
 
 const passes = async (suite: Suite) =>
   (await Bun.spawn([...testCommand(suite)], {
