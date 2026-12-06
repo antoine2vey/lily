@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { OrientationSchema } from '../common/orientation'
+import { StoredText } from '../common/string'
 
 export const ROOMS_PER_OWNER_MAX = 100
 
@@ -38,8 +39,8 @@ export const RoomRef = Schema.Struct({
 })
 
 export const RoomCreateRequest = Schema.Struct({
-  name: Schema.String,
-  icon: Schema.String.pipe(
+  name: StoredText,
+  icon: StoredText.pipe(
     Schema.withDecodingDefaultType(Effect.succeed('🏠')),
     Schema.withConstructorDefault(Effect.succeed('🏠'))
   ),
@@ -53,8 +54,8 @@ export const RoomCreateRequest = Schema.Struct({
 })
 
 export const RoomUpdateRequest = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  icon: Schema.optional(Schema.String),
+  name: Schema.optional(StoredText),
+  icon: Schema.optional(StoredText),
   order: Schema.optional(IntegerColumn),
   luminosity: Schema.optional(Schema.NullOr(IntegerColumn)),
   orientation: Schema.optional(Schema.NullOr(OrientationSchema)),

@@ -5,6 +5,7 @@ import { CareStatus } from '../care/status'
 import { CareType } from '../care/types'
 import { StoredZoneName } from '../common/date/zone-name'
 import { PaginatedResponse } from '../common/pagination'
+import { StoredText } from '../common/string'
 import { RoomRef } from '../room/schema'
 
 const RATING_RANGE = 'A rating is a whole number from 0 to 100'
@@ -80,7 +81,7 @@ export const PLANT_DEATH_NOTE_MAX_LENGTH = 500
 export const PlantDeathRequest = Schema.Struct({
   cause: PlantDeathCause,
   note: Schema.optional(
-    Schema.String.pipe(
+    StoredText.pipe(
       Schema.check(Schema.isMaxLength(PLANT_DEATH_NOTE_MAX_LENGTH))
     )
   ),
@@ -171,9 +172,9 @@ export const Plant = Schema.Struct(plantFields).check(
 )
 
 export const PlantUpdateRequest = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
+  name: Schema.optional(StoredText),
+  description: Schema.optional(StoredText),
+  category: Schema.optional(StoredText),
   wateringFrequencyDays: Schema.optional(CareFrequencyDays),
   fertilizationFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
   mistingFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
@@ -190,10 +191,10 @@ export const PlantUpdateRequest = Schema.Struct({
 })
 
 export const EnhancedPlantCreateRequest = Schema.Struct({
-  name: Schema.String,
-  description: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  imageUrl: Schema.optional(Schema.String),
+  name: StoredText,
+  description: Schema.optional(StoredText),
+  category: Schema.optional(StoredText),
+  imageUrl: Schema.optional(StoredText),
   wateringFrequencyDays: CareFrequencyDays,
   fertilizationFrequencyDays: Schema.optional(CareFrequencyDays),
   mistingFrequencyDays: Schema.optional(CareFrequencyDays),
@@ -276,7 +277,7 @@ export const PlantDetail = Schema.Struct({
 // Generic care request (for POST /plants/:id/care)
 export const PlantCareRequest = Schema.Struct({
   careType: CareType,
-  notes: Schema.optional(Schema.String),
+  notes: Schema.optional(StoredText),
   date: Schema.optional(Schema.DateFromString),
 })
 

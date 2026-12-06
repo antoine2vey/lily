@@ -1,4 +1,4 @@
-import { String as EffectString, Option, pipe } from 'effect'
+import { String as EffectString, Option, pipe, Schema } from 'effect'
 
 /**
  * Trim a string and collapse whitespace-only / empty / nullish values to
@@ -19,3 +19,16 @@ export const trimAndNullify = (
     Option.filter((s) => s.length > 0),
     Option.getOrElse<string | null>(() => null)
   )
+
+/**
+ * Free text a Postgres `text` column stores. Postgres refuses U+0000 in text,
+ * so a write that carried it failed in the database with a 500. Every caller
+ * gets this bound; it holds only what the database needs.
+ */
+export const StoredText = Schema.String.check(
+  Schema.makeFilter(
+    (text: string) =>
+      !EffectString.includes('\u0000')(text) ||
+      'Text cannot contain the NUL character (U+0000)'
+  )
+)

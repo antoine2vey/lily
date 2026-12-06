@@ -1,8 +1,14 @@
 import { Exit, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import {
+  CareLogCreateRequest,
+  CareLogUpdateRequest,
+} from '../domains/care-log/schema'
+import {
   CARE_FREQUENCY_MAX_DAYS,
   EnhancedPlantCreateRequest,
+  PlantCareRequest,
+  PlantDeathRequest,
   PlantUpdateRequest,
 } from '../domains/plant/schema'
 import { RoomCreateRequest, RoomUpdateRequest } from '../domains/room/schema'
@@ -144,5 +150,51 @@ describe('the bounds a room request keeps for every caller', () => {
     expect(updateRoom({ order: 3, luminosity: null })).toBe(true)
     expect(updateRoom({ order: 1e12 })).toBe(false)
     expect(updateRoom({ luminosity: -1e12 })).toBe(false)
+  })
+})
+
+const NUL = 'Fern\u0000'
+
+describe('the NUL character, which Postgres text refuses, for every caller', () => {
+  it.each([
+    ['a new plant name', () => create({ name: NUL })],
+    ['a new plant description', () => create({ description: NUL })],
+    ['a new plant category', () => create({ category: NUL })],
+    ['a new plant image URL', () => create({ imageUrl: NUL })],
+    ['an edited plant name', () => update({ name: NUL })],
+    ['an edited plant description', () => update({ description: NUL })],
+    ['an edited plant category', () => update({ category: NUL })],
+    ['a new room name', () => createRoom({ name: NUL })],
+    ['a new room icon', () => createRoom({ icon: NUL })],
+    ['an edited room name', () => updateRoom({ name: NUL })],
+    ['an edited room icon', () => updateRoom({ icon: NUL })],
+    [
+      'a care note',
+      () => decodes(PlantCareRequest)({ careType: 'watering', notes: NUL }),
+    ],
+    [
+      'a care log note',
+      () => decodes(CareLogCreateRequest)({ type: 'watering', notes: NUL }),
+    ],
+    [
+      'an edited care log note',
+      () => decodes(CareLogUpdateRequest)({ notes: NUL }),
+    ],
+    [
+      'a death note',
+      () => decodes(PlantDeathRequest)({ cause: 'unknown', note: NUL }),
+    ],
+  ])('refuses it in %s', (_, decoded) => {
+    expect(decoded()).toBe(false)
+  })
+
+  it('lets the same text through without it', () => {
+    expect(create({ name: 'Fern', description: 'Line one\nline two' })).toBe(
+      true
+    )
+    expect(createRoom({ name: 'Den', icon: '🌿' })).toBe(true)
+    expect(
+      decodes(PlantCareRequest)({ careType: 'watering', notes: 'Fine \t' })
+    ).toBe(true)
   })
 })

@@ -563,6 +563,27 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: shared(USER_SCHEMA_TEST),
   },
   {
+    name: 'free text lets the NUL character through for every caller',
+    file: 'packages/shared/src/domains/common/string.ts',
+    from: "      !EffectString.includes('\\u0000')(text) ||",
+    to: '      true ||',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a new room name takes the NUL character',
+    file: 'packages/shared/src/domains/room/schema.ts',
+    from: '  name: StoredText,\n  icon: StoredText.pipe(',
+    to: '  name: Schema.String,\n  icon: StoredText.pipe(',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
+    name: 'a care note takes the NUL character',
+    file: 'packages/shared/src/domains/plant/schema.ts',
+    from: '  careType: CareType,\n  notes: Schema.optional(StoredText),',
+    to: '  careType: CareType,\n  notes: Schema.optional(Schema.String),',
+    suite: shared(REQUEST_BOUNDS_TEST),
+  },
+  {
     name: 'a care interval has no ceiling for any caller',
     file: 'packages/shared/src/domains/plant/schema.ts',
     from: '  Schema.isLessThanOrEqualTo(CARE_FREQUENCY_MAX_DAYS, {',

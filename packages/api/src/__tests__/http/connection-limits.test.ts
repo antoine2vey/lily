@@ -264,6 +264,13 @@ const SAFETY_LIMITS: ReadonlyArray<readonly [string, Call]> = [
     createPlant({ roomId: 'kitchen' }),
   ],
   ['a luminosity of 1e12', createRoom({ luminosity: 1e12 })],
+  ['a NUL character in a room name', createRoom({ name: 'Den\u0000' })],
+  ['a NUL character in a plant name', createPlant({ name: 'Fern\u0000' })],
+  [
+    'a NUL character in an edited description',
+    updatePlant({ description: 'Shade\u0000' }),
+  ],
+  ['a NUL character in a care note', care({ notes: 'Watered\u0000' })],
 ]
 
 describe('the limits a write keeps, through Authentication', () => {
