@@ -1265,7 +1265,7 @@ export const en = {
         {
           tool: 'get_care_history',
           scope: 'plants:read',
-          does: 'Lists the care you logged, newest first, for one plant or for all of them.',
+          does: 'Lists the care logged on one plant, newest first, or the recent care on your own plants. A plant shared in a Canopy needs its ID.',
         },
         {
           tool: 'search_plant_catalog',
