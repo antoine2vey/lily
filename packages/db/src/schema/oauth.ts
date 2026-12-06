@@ -88,6 +88,11 @@ export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
   scopes: text('scopes').array().notNull(),
   state: text('state'),
   resource: text('resource'),
+  // The API session the sign-in obtained. The code exchange makes it the
+  // connection's, so an authorization never redeemed changes nothing. A code
+  // issued before these columns has none.
+  apiJwt: text('api_jwt'),
+  apiRefreshToken: text('api_refresh_token'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
@@ -97,8 +102,8 @@ export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
 /**
  * The MCP server's API session for one connection, a user signed in through
  * one OAuth client. Its API JWT carries the scopes that connection was
- * granted, so the API refuses what the connection may not do. A new
- * authorization of the same client replaces the row.
+ * granted, so the API refuses what the connection may not do. The code
+ * exchange of a new authorization of the same client replaces the row.
  */
 export const oauthConnectionApiCredentials = pgTable(
   'oauth_connection_api_credentials',
