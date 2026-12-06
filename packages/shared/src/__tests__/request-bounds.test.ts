@@ -102,6 +102,21 @@ describe('the bounds a plant request keeps for every caller', () => {
   ])('refuses a new plant with %s', (_, fields) => {
     expect(create(fields)).toBe(false)
   })
+
+  it.each([
+    'wateringFrequencyDays',
+    'fertilizationFrequencyDays',
+    'mistingFrequencyDays',
+    'repottingFrequencyDays',
+  ])(
+    'keeps %s at most at the ceiling on an update and on a new plant',
+    (field) => {
+      expect(update({ [field]: CARE_FREQUENCY_MAX_DAYS })).toBe(true)
+      expect(create({ [field]: CARE_FREQUENCY_MAX_DAYS })).toBe(true)
+      expect(update({ [field]: CARE_FREQUENCY_MAX_DAYS + 1 })).toBe(false)
+      expect(create({ [field]: CARE_FREQUENCY_MAX_DAYS + 1 })).toBe(false)
+    }
+  )
 })
 
 describe('the bounds a room request keeps for every caller', () => {
