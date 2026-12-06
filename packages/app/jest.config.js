@@ -11,6 +11,10 @@ module.exports = {
   // prints the seed; rerun with `--seed=<n>` to get the same order.
   randomize: true,
   showSeed: true,
+  // In the package, where CI can save it from one run to the next. Jest
+  // otherwise writes the transforms of React Native and Expo to the temp dir,
+  // and a cold run spends a third of its time on them.
+  cacheDirectory: '<rootDir>/node_modules/.cache/jest',
   // Call counts start at zero in every test. Implementations are kept.
   clearMocks: true,
   // Reanimated 4.7 / worklets 0.13 ship `.native.ts` files that need the

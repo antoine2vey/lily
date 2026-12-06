@@ -90,6 +90,14 @@ jobs:
         run: bash scripts/check-migrations.sh && bash scripts/test-check-migrations.sh
       - name: Check the AASA and assetlinks.json
         run: bun packages/web/scripts/check-well-known.ts
+      # Jest keys each transform by the file's content and the Babel config,
+      # so an entry from an older tree is either still right or never read.
+      - name: Restore the Jest transform cache
+        uses: actions/cache@v6
+        with:
+          path: packages/app/node_modules/.cache/jest
+          key: jest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'packages/app/babel.config.js', 'packages/app/jest.config.js') }}
+          restore-keys: jest-${{ runner.os }}-${{ runner.arch }}-
       - name: Run Turbo pipeline
         run: bun x turbo run lint tsc test build
       - name: Check no tsc task writes a file another task reads
