@@ -104,6 +104,11 @@ describe('tools/list annotations', () => {
       care_plant: add('Log plant care'),
       create_plant: add('Add a plant'),
       ask_plant_question: read('Ask a plant care question'),
+      list_rooms: read('List rooms'),
+      get_care_history: read('Get care history'),
+      search_plant_catalog: read('Search the plant catalog'),
+      get_vacation: read('Get vacation'),
+      get_account: read('Get account'),
     })
   })
 

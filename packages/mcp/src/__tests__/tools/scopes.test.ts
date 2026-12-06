@@ -1,13 +1,12 @@
-import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
-import { Connection } from '@lily/mcp/auth/resolve-user'
-import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import {
+  callTool as callThroughTools,
+  connectionWith,
+} from '@lily/mcp/__tests__/mocks/call-tool'
+import type { Connection } from '@lily/mcp/auth/resolve-user'
 import { API_PREFIX, ExternalServiceError } from '@lily/shared'
-import type { Scope } from '@lily/shared/auth'
-import { Effect, Layer, Option, Result } from 'effect'
-import { McpSchema, McpServer } from 'effect/ai'
+import { Effect, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-const clientInfo = { name: 'scope-test', version: '1.0.0' }
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 
 const INTERNAL_URL = `http://api-withlily.railway.internal:3000${API_PREFIX}/plants/someone-elses`
@@ -15,69 +14,23 @@ const INTERNAL_URL = `http://api-withlily.railway.internal:3000${API_PREFIX}/pla
 const NEEDS_WRITE =
   'The care_plant tool needs the plants:write scope, which this connection was not granted. Reconnect Lily to grant it.'
 
-const connectionWith = (scopes: readonly Scope[]) =>
-  Option.some<Connection['Service']>({
-    userId: 'user-1',
-    scopes,
-    usable: scopes,
-    clientKind: 'standard',
-    apiJwt: Option.some(Result.succeed('api-jwt')),
-  })
-
 const callTool = (
   name: string,
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>
 ) =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer
-    const result = yield* server.callTool({ name, arguments: args })
-    return {
-      isError: result.isError === true,
-      text: result.content
-        .map((part) => (part.type === 'text' ? part.text : ''))
-        .join(''),
-    }
-  }).pipe(
-    (call) =>
-      Option.match(connection, {
-        onNone: () => call,
-        onSome: (value) => Effect.provideService(call, Connection, value),
-      }),
-    Effect.provide(
-      ToolsLayer.pipe(
-        Layer.merge(
-          Layer.mock(McpSchema.McpServerClient)({
-            clientId: 1,
-            protocolVersion: '2025-06-18',
-            clientCapabilities: {},
-            clientInfo,
-            initializePayload: {
-              protocolVersion: '2025-06-18',
-              capabilities: {},
-              clientInfo,
-            },
-          })
-        ),
-        Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(
-          createMockApiClient({
-            getPlant: (plantId) =>
-              Effect.fail(
-                new ExternalServiceError({
-                  service: 'lily-api',
-                  method: 'GET',
-                  url: INTERNAL_URL,
-                  statusCode: 403,
-                  message: `StatusCode: non 2xx status code (403 GET ${INTERNAL_URL.replace('someone-elses', plantId)})`,
-                })
-              ),
-          })
-        )
-      )
-    ),
-    Effect.runPromise
-  )
+  callThroughTools(name, args, connection, {
+    getPlant: (plantId) =>
+      Effect.fail(
+        new ExternalServiceError({
+          service: 'lily-api',
+          method: 'GET',
+          url: INTERNAL_URL,
+          statusCode: 403,
+          message: `StatusCode: non 2xx status code (403 GET ${INTERNAL_URL.replace('someone-elses', plantId)})`,
+        })
+      ),
+  })
 
 describe('tool scopes', () => {
   it('runs a read tool for a connection granted plants:read', async () => {

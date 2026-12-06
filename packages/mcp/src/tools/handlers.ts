@@ -17,20 +17,30 @@ import {
   askPlantQuestionEffect,
   carePlantEffect,
   createPlantEffect,
+  getAccountEffect,
+  getCareHistoryEffect,
   getCareTasksEffect,
   getOverduePlantsEffect,
   getPlantDetailsEffect,
+  getVacationEffect,
   listPlantsEffect,
+  listRoomsEffect,
+  searchPlantCatalogEffect,
 } from '@lily/mcp/tools'
 import type { CreatePlantRefusedError } from '@lily/mcp/tools/create-plant'
 import {
   AskPlantQuestion,
   CarePlant,
   CreatePlant,
+  GetAccount,
+  GetCareHistory,
   GetCareTasks,
   GetOverduePlants,
   GetPlantDetails,
+  GetVacation,
   ListPlants,
+  ListRooms,
+  SearchPlantCatalog,
 } from '@lily/mcp/tools/definitions'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
@@ -253,5 +263,10 @@ export const ToolsLayer = Layer.effectDiscard(
     yield* register(AskPlantQuestion, (params) =>
       Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
     )
+    yield* register(ListRooms, () => listRoomsEffect())
+    yield* register(GetCareHistory, getCareHistoryEffect)
+    yield* register(SearchPlantCatalog, searchPlantCatalogEffect)
+    yield* register(GetVacation, () => getVacationEffect())
+    yield* register(GetAccount, () => getAccountEffect())
   })
 )

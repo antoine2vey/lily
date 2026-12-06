@@ -2,20 +2,29 @@ import type { CareType, LanguageCode } from '@lily/shared'
 import {
   API_PREFIX,
   CareTasksResponse,
+  CatalogPlantListResponse,
   ExternalServiceError,
+  RoomListWithCountsResponse,
+  SubscriptionInfo,
+  VacationState,
 } from '@lily/shared'
 import {
   AuthResponse,
   RefreshTokenResponse,
   type Scope,
+  UserProfile,
 } from '@lily/shared/auth'
-import { CareLogsListResponse } from '@lily/shared/care-log'
+import {
+  CareLogsListResponse,
+  RecentActivitiesListResponse,
+} from '@lily/shared/care-log'
 import {
   type EnhancedPlantCreateRequest,
   Plant,
   PlantDetail,
   PlantsListResponse,
 } from '@lily/shared/plant'
+import { UserSettings } from '@lily/shared/user'
 import {
   type Array,
   Config,
@@ -113,6 +122,48 @@ export interface IApiClient {
     question: string,
     plantName?: string | undefined
   ) => Effect.Effect<KnowledgeQueryResult, ExternalServiceError, CurrentJwt>
+
+  readonly getRecentActivities: (params: {
+    readonly limit: string
+  }) => Effect.Effect<
+    RecentActivitiesListResponse,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getRooms: Effect.Effect<
+    RoomListWithCountsResponse,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly searchPlantCatalog: (
+    query: string
+  ) => Effect.Effect<CatalogPlantListResponse, ExternalServiceError, CurrentJwt>
+
+  readonly getVacation: Effect.Effect<
+    VacationState,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getUserSettings: Effect.Effect<
+    UserSettings,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getCurrentUser: Effect.Effect<
+    UserProfile,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getSubscription: Effect.Effect<
+    SubscriptionInfo,
+    ExternalServiceError,
+    CurrentJwt
+  >
 
   readonly refreshToken: (
     refreshToken: string
@@ -330,6 +381,57 @@ export const ApiClientLive = Layer.unwrap(
               Effect.withSpan('ApiClient.queryKnowledge')
             )
           },
+
+          getRecentActivities: ({ limit }) =>
+            HttpClientRequest.get(
+              `${baseUrl}${API_PREFIX}/care-logs/recent?${new URLSearchParams({ limit })}`
+            ).pipe(
+              authed(RecentActivitiesListResponse),
+              Effect.withSpan('ApiClient.getRecentActivities')
+            ),
+
+          getRooms: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/rooms?includeCanopy=true`
+          ).pipe(
+            authed(RoomListWithCountsResponse),
+            Effect.withSpan('ApiClient.getRooms')
+          ),
+
+          searchPlantCatalog: (query) =>
+            HttpClientRequest.get(
+              `${baseUrl}${API_PREFIX}/plant-catalog?${new URLSearchParams({ q: query })}`
+            ).pipe(
+              authed(CatalogPlantListResponse),
+              Effect.withSpan('ApiClient.searchPlantCatalog')
+            ),
+
+          getVacation: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/vacation`
+          ).pipe(
+            authed(VacationState),
+            Effect.withSpan('ApiClient.getVacation')
+          ),
+
+          getUserSettings: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/users/settings`
+          ).pipe(
+            authed(UserSettings),
+            Effect.withSpan('ApiClient.getUserSettings')
+          ),
+
+          getCurrentUser: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/auth/me`
+          ).pipe(
+            authed(UserProfile),
+            Effect.withSpan('ApiClient.getCurrentUser')
+          ),
+
+          getSubscription: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/subscriptions/current`
+          ).pipe(
+            authed(SubscriptionInfo),
+            Effect.withSpan('ApiClient.getSubscription')
+          ),
 
           refreshToken: (refreshTokenValue) =>
             HttpClientRequest.post(`${baseUrl}${API_PREFIX}/auth/refresh`).pipe(
