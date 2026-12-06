@@ -14,6 +14,7 @@ import {
   type OAuthService,
   OAuthServiceLive,
 } from '@lily/mcp/auth/oauth-service'
+import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { defectOf, failureOf } from '@lily/shared/testing'
 import {
   ConfigProvider,
@@ -582,7 +583,7 @@ describe('authorization request with a metadata document client_id', () => {
         clientId: CLIENT_ID,
         redirectUri: REDIRECT_URI,
         codeChallenge: 'challenge',
-        scopes: ['plants:read', 'plants:write', 'knowledge:read'],
+        scopes: [...SCOPES_SUPPORTED],
       })
     )
   })
