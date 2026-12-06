@@ -1,3 +1,4 @@
+import { MCP_URL, SERVER_URL, startApp } from '@lily/mcp/__tests__/app'
 import {
   type ClientKind,
   clientKindOf,
@@ -10,10 +11,11 @@ import {
   wwwAuthenticate,
 } from '@lily/mcp/auth/challenge'
 import { Option } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const METADATA = 'https://mcp.test/.well-known/oauth-protected-resource'
-const PLANT_URI = 'plant://3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
+const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
+const PLANT_URI = `plant://${PLANT_ID}`
 
 const TARGETS = {
   open: Target.Open(),
@@ -248,5 +250,354 @@ describe('clientKindOf', () => {
     [[], 'standard'],
   ] as const)('reads %j as %s', (redirectUris, kind) => {
     expect(clientKindOf(redirectUris)).toBe(kind)
+  })
+})
+
+const SERVER_METADATA = `${SERVER_URL}/.well-known/oauth-protected-resource`
+const NEEDS_WRITE =
+  'The care_plant tool needs the plants:write scope, which this connection was not granted.'
+const WRITE_CHALLENGE = `Bearer error="insufficient_scope", error_description="${NEEDS_WRITE}", scope="plants:read plants:write", resource_metadata="${SERVER_METADATA}"`
+
+const callTool = (
+  name: string,
+  args: Record<string, unknown> = {},
+  id = 1
+) => ({
+  jsonrpc: '2.0',
+  id,
+  method: 'tools/call',
+  params: { name, arguments: args },
+})
+const readResource = (uri: string) => ({
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'resources/read',
+  params: { uri },
+})
+const LIST_TOOLS = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+
+describe('the MCP endpoint', () => {
+  let app: ReturnType<typeof startApp>
+  let session: Record<string, string>
+
+  beforeEach(async () => {
+    app = startApp()
+    session = await app.openSession('token-all')
+  })
+
+  afterEach(() => app.dispose())
+
+  const expectChallenge = async (
+    response: Response,
+    status: number,
+    code: string,
+    challenge: string
+  ) => {
+    expect({
+      status: response.status,
+      challenge: response.headers.get('www-authenticate'),
+      type: response.headers.get('content-type'),
+    }).toEqual({ status, challenge, type: 'application/problem+json' })
+    expect(await response.json()).toMatchObject({ status, code })
+  }
+
+  describe('answers 401', () => {
+    it.each([
+      ['no Authorization header', null],
+      ['a scheme that is not Bearer', 'Basic dXNlcjpwYXNz'],
+    ])('to tools/list with %s', async (_label, authorization) => {
+      const response = await app.handler(
+        new Request(MCP_URL, {
+          method: 'POST',
+          headers: {
+            ...(authorization === null ? {} : { authorization }),
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify(LIST_TOOLS),
+        })
+      )
+
+      await expectChallenge(
+        response,
+        401,
+        'unauthorized',
+        `Bearer resource_metadata="${SERVER_METADATA}"`
+      )
+    })
+
+    it.each([
+      [
+        'a token the server never issued, or revoked',
+        'not-a-token',
+        'The access token is unknown or was revoked.',
+      ],
+      ['an expired token', 'token-expired', 'The access token expired.'],
+    ])('to tools/list with %s', async (_label, token, description) => {
+      await expectChallenge(
+        await app.post(token, LIST_TOOLS, session),
+        401,
+        'invalid_token',
+        `Bearer error="invalid_token", error_description="${description}", resource_metadata="${SERVER_METADATA}"`
+      )
+    })
+
+    it.each([
+      [
+        'has no API credentials',
+        'token-no-session',
+        'This connection has no Lily session. Sign in again.',
+        [],
+      ],
+      [
+        'has API credentials the API no longer renews',
+        'token-session-ended',
+        'The Lily session behind this connection ended. Sign in again.',
+        ['refreshToken'],
+      ],
+    ])(
+      'to a tool call whose user %s',
+      async (_label, token, description, apiCalls) => {
+        await expectChallenge(
+          await app.post(token, callTool('list_plants'), session),
+          401,
+          'invalid_token',
+          `Bearer error="invalid_token", error_description="${description}", resource_metadata="${SERVER_METADATA}"`
+        )
+        expect(app.apiCalls).toEqual(apiCalls)
+      }
+    )
+
+    it.each(['/MCP', '/mcp/', '/%6dcp', '/mcp?x=1', '/mcp/anything'])(
+      'to %s, every spelling the router serves as the endpoint',
+      async (path) => {
+        const response = await app.handler(
+          new Request(`${SERVER_URL}${path}`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+            },
+            body: JSON.stringify(LIST_TOOLS),
+          })
+        )
+
+        expect(response.status).toBe(401)
+      }
+    )
+
+    it('to the GET probe with a token the server does not know', async () => {
+      const probe = (token: string) =>
+        app.handler(
+          new Request(MCP_URL, {
+            headers: { authorization: `Bearer ${token}` },
+          })
+        )
+
+      expect((await probe('not-a-token')).status).toBe(401)
+      expect((await probe('token-read')).status).toBe(200)
+    })
+  })
+
+  describe('answers 403', () => {
+    it('to a tool call the scopes do not cover, before it reads the arguments', async () => {
+      const response = await app.post(
+        'token-read',
+        callTool('care_plant', { plantId: 'not-a-uuid', type: 'singing' }),
+        session
+      )
+
+      await expectChallenge(
+        response,
+        403,
+        'insufficient_scope',
+        WRITE_CHALLENGE
+      )
+      expect(app.apiCalls).toEqual([])
+    })
+
+    it.each(['token-knowledge', 'token-knowledge-chatgpt'] as const)(
+      'to a resource read the scopes do not cover (%s)',
+      async (token) => {
+        const uri = PLANT_URI
+        await expectChallenge(
+          await app.post(token, readResource(uri), session),
+          403,
+          'insufficient_scope',
+          `Bearer error="insufficient_scope", error_description="The resource ${uri} needs the plants:read scope, which this connection was not granted.", scope="plants:read knowledge:read", resource_metadata="${SERVER_METADATA}"`
+        )
+        expect(app.apiCalls).toEqual([])
+      }
+    )
+
+    it('to a whole batch when one of its calls is refused, and runs none', async () => {
+      const batchSession = await app.openSession('token-all', '2025-03-26')
+
+      const response = await app.post(
+        'token-read',
+        [
+          callTool('list_plants', {}, 1),
+          callTool('care_plant', { plantId: PLANT_ID, type: 'watering' }, 2),
+        ],
+        batchSession
+      )
+
+      await expectChallenge(
+        response,
+        403,
+        'insufficient_scope',
+        WRITE_CHALLENGE
+      )
+      expect(app.apiCalls).toEqual([])
+    })
+  })
+
+  describe('answers a ChatGPT connection in the tool result', () => {
+    it('with the 403 challenge in _meta and a sentence for the model', async () => {
+      const response = await app.post(
+        'token-read-chatgpt',
+        callTool('care_plant', { plantId: 'not-a-uuid', type: 'singing' }),
+        session
+      )
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('www-authenticate')).toBeNull()
+      expect((await response.json()).result).toEqual({
+        isError: true,
+        content: [
+          { type: 'text', text: `${NEEDS_WRITE} Reconnect Lily to grant it.` },
+        ],
+        _meta: { 'mcp/www_authenticate': [WRITE_CHALLENGE] },
+      })
+      expect(app.apiCalls).toEqual([])
+    })
+
+    it('and still runs the calls its scopes cover', async () => {
+      const response = await app.post(
+        'token-read-chatgpt',
+        callTool('list_plants'),
+        session
+      )
+
+      expect((await response.json()).result.isError).toBeUndefined()
+      expect(app.apiCalls).toEqual(['listPlants'])
+    })
+  })
+
+  describe('lets through', () => {
+    it('initialize and a notification', async () => {
+      const opened = await app.openSession('token-knowledge')
+      const notified = await app.post(
+        'token-knowledge',
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        opened
+      )
+
+      expect(opened['mcp-session-id']).not.toBe('')
+      expect(notified.status).toBe(202)
+    })
+
+    it('tools/list for any scope, with the scope of every tool in securitySchemes', async () => {
+      const response = await app.post('token-knowledge', LIST_TOOLS, session)
+
+      expect(response.status).toBe(200)
+      const { tools } = (await response.json()).result
+      expect(
+        Object.fromEntries(
+          tools.map(
+            (tool: { name: string; _meta: Record<string, unknown> }) => [
+              tool.name,
+              tool._meta.securitySchemes,
+            ]
+          )
+        )
+      ).toEqual({
+        list_plants: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        get_plant_details: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        get_care_tasks: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        get_overdue_plants: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        care_plant: [{ type: 'oauth2', scopes: ['plants:write'] }],
+        create_plant: [{ type: 'oauth2', scopes: ['plants:write'] }],
+        ask_plant_question: [{ type: 'oauth2', scopes: ['knowledge:read'] }],
+      })
+    })
+
+    it('tools/list for a user without API credentials', async () => {
+      const response = await app.post('token-no-session', LIST_TOOLS, session)
+
+      expect(response.status).toBe(200)
+    })
+
+    it('a tool call and a resource read the scopes cover', async () => {
+      const call = await app.post(
+        'token-read',
+        callTool('list_plants'),
+        session
+      )
+      const read = await app.post(
+        'token-read',
+        readResource('care-schedule://today'),
+        session
+      )
+
+      expect((await call.json()).result.isError).toBeUndefined()
+      expect((await read.json()).result.contents).toHaveLength(1)
+      expect(app.apiCalls).toEqual(['listPlants', 'getCareTasks'])
+    })
+
+    it('a batch whose calls the scopes all cover', async () => {
+      const batchSession = await app.openSession('token-all', '2025-03-26')
+
+      const response = await app.post(
+        'token-read',
+        [callTool('list_plants', {}, 1), { ...LIST_TOOLS, id: 2 }],
+        batchSession
+      )
+
+      expect(response.status).toBe(200)
+      expect(
+        (await response.json()).map((message: { id: number }) => message.id)
+      ).toEqual([1, 2])
+    })
+
+    it('a widget template for a connection without plants:read', async () => {
+      const response = await app.post(
+        'token-knowledge',
+        readResource('ui://widget/plant-list'),
+        session
+      )
+
+      expect(response.status).toBe(200)
+    })
+
+    it('a call whose user lost the race to renew the API credentials', async () => {
+      const response = await app.post(
+        'token-refresh-raced',
+        callTool('list_plants'),
+        session
+      )
+
+      expect((await response.json()).result.isError).toBeUndefined()
+      expect(app.apiCalls).toEqual(['refreshToken', 'listPlants'])
+    })
+  })
+
+  it('reports an API that is down in the tool result, not as a sign-in challenge', async () => {
+    const response = await app.post(
+      'token-api-down',
+      callTool('list_plants'),
+      session
+    )
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).result).toEqual({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: 'The Lily service could not complete this request. Try again later.',
+        },
+      ],
+    })
   })
 })

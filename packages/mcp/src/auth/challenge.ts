@@ -202,7 +202,9 @@ export const decide = (
     Match.exhaustive
   )
 
-type HttpChallenge = Extract<
+export type Refusal = Exclude<Decision, { readonly _tag: 'Allow' }>
+
+export type HttpChallenge = Extract<
   Decision,
   { readonly _tag: 'Challenge401' | 'Challenge403' }
 >
@@ -239,7 +241,7 @@ const quoted = (name: string, value: string) => `${name}="${value}"`
 
 /** The `WWW-Authenticate` value of a challenge (RFC 6750 §3, RFC 9728 §5.1). */
 export const wwwAuthenticate = (
-  challenge: Exclude<Decision, { readonly _tag: 'Allow' }>,
+  challenge: Refusal,
   resourceMetadataUrl: string
 ): string => {
   const params = Match.value(challenge).pipe(
@@ -264,3 +266,20 @@ export const wwwAuthenticate = (
     ', '
   )}`
 }
+
+/** What the model reads when a call is refused inside a tool result. */
+export const refusalText = (refusal: Refusal): string =>
+  Match.value(refusal).pipe(
+    Match.tag('Challenge401', ({ description }) =>
+      Option.getOrElse(description, () => 'Authentication required.')
+    ),
+    Match.tag(
+      'Challenge403',
+      'MetaChallenge',
+      ({ description }) => `${description} Reconnect Lily to grant it.`
+    ),
+    Match.exhaustive
+  )
+
+export const protectedResourceMetadataUrl = (serverUrl: string) =>
+  `${serverUrl}/.well-known/oauth-protected-resource`

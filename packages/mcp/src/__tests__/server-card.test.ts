@@ -1,3 +1,6 @@
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
+import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { MiddlewareLayer } from '@lily/mcp/middleware'
 import { ConfigProvider, Layer } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
@@ -14,6 +17,13 @@ const { handler, dispose } = HttpRouter.toWebHandler(
     HttpRouter.add('*', '/mcp/*', HttpServerResponse.empty({ status: 200 })),
     MiddlewareLayer
   ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.mock(OAuthService)({}),
+        Layer.mock(OAuthRepository)({}),
+        createMockApiClient()
+      )
+    ),
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({

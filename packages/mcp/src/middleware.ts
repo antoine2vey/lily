@@ -1,13 +1,28 @@
+import type { ApiClient } from '@lily/mcp/api-client'
+import {
+  type HttpChallenge,
+  protectedResourceMetadataUrl,
+  targetsOf,
+  wwwAuthenticate,
+} from '@lily/mcp/auth/challenge'
+import type { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
+import type { OAuthService } from '@lily/mcp/auth/oauth-service'
+import { Admission, admit, Connection } from '@lily/mcp/auth/resolve-user'
 import { McpAllowedOrigins, McpServerUrl } from '@lily/mcp/config'
-import { makeProblemDetailsMiddleware } from '@lily/mcp/problem'
+import {
+  makeProblemDetailsMiddleware,
+  type ProblemCode,
+  problemResponse,
+} from '@lily/mcp/problem'
 import {
   makeDiscoveryRateLimit,
   RATE_LIMIT_HEADER_NAMES,
 } from '@lily/mcp/rate-limit'
 import { SecurityHeadersMiddleware } from '@lily/mcp/security-headers'
 import { makeServerCardMiddleware } from '@lily/mcp/server-card'
-import { Effect, String as EffectString, Layer, pipe } from 'effect'
+import { type Context, Effect, Layer, Option, pipe } from 'effect'
 import {
+  FindMyWay,
   HttpMiddleware,
   HttpRouter,
   HttpServerRequest,
@@ -16,44 +31,98 @@ import {
 
 export const MCP_PATH = '/mcp'
 
+type GuardDeps = OAuthService | OAuthRepository | ApiClient
+
+const problemCodeOf = (challenge: HttpChallenge): ProblemCode =>
+  challenge._tag === 'Challenge403'
+    ? 'insufficient_scope'
+    : Option.isSome(challenge.description)
+      ? 'invalid_token'
+      : 'unauthorized'
+
+const challengeResponse = (serverUrl: string, challenge: HttpChallenge) =>
+  problemResponse(serverUrl, problemCodeOf(challenge), {
+    'WWW-Authenticate': wwwAuthenticate(
+      challenge,
+      protectedResourceMetadataUrl(serverUrl)
+    ),
+  })
+
+type GuardedPath = 'endpoint' | 'below'
+
+// Matches a path the way HttpRouter does. The router also serves the endpoint
+// as `/MCP`, `/mcp/` and `/%6dcp`, which a string comparison lets through.
+const makeGuardedPathMatcher = Effect.gen(function* () {
+  const matcher = FindMyWay.make<GuardedPath>(yield* HttpRouter.RouterConfig)
+  matcher.on('GET', MCP_PATH, 'endpoint')
+  matcher.on('GET', `${MCP_PATH}/*`, 'below')
+  return (url: string): Option.Option<GuardedPath> =>
+    pipe(
+      Option.fromNullishOr(matcher.find('GET', url)),
+      Option.map((match) => match.handler)
+    )
+})
+
 /**
- * Guards the MCP endpoint before routing:
- * - every non-preflight request needs a bearer token, else 401 pointing at
- *   the protected-resource metadata (starts the OAuth flow);
+ * Guards the MCP endpoint before the transport dispatches a message:
+ * - a request without a valid access token gets a 401 whose challenge names
+ *   the protected-resource metadata, which starts the OAuth flow;
+ * - a `tools/call` or `resources/read` that the token's scopes do not cover
+ *   gets a 403 whose challenge lists the scopes to ask for. Claude acts on
+ *   the HTTP status only, never on a tool result;
  * - `GET /mcp` answers 200. ChatGPT probes it before `tools/call` and stops
  *   dispatching on the 405 that `McpServer.layerHttp` registers for GET.
+ *
+ * `auth/challenge.ts` decides. This adapts the decision to HTTP.
  */
-const makeMcpEndpointMiddleware = (resourceMetadataUrl: string) =>
+const makeMcpEndpointMiddleware = (
+  serverUrl: string,
+  guardedPath: (url: string) => Option.Option<GuardedPath>,
+  deps: Context.Context<GuardDeps>
+) =>
   HttpMiddleware.make((app) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+      const path = guardedPath(request.url)
 
-      if (
-        !pipe(request.url, EffectString.startsWith(MCP_PATH)) ||
-        request.method === 'OPTIONS'
-      ) {
+      if (Option.isNone(path) || request.method === 'OPTIONS') {
         return yield* app
       }
+      const isEndpoint = path.value === 'endpoint'
 
-      const authHeader = request.headers.authorization
-      if (
-        !authHeader ||
-        !pipe(authHeader, EffectString.startsWith('Bearer '))
-      ) {
-        return HttpServerResponse.empty({
-          status: 401,
-          headers: {
-            'WWW-Authenticate': `Bearer resource_metadata="${resourceMetadataUrl}"`,
-          },
-        })
-      }
+      // A body that is not JSON has no target. The transport answers it.
+      const readTargets =
+        request.method === 'POST' && isEndpoint
+          ? pipe(
+              Effect.option(request.json),
+              Effect.map(Option.match({ onNone: () => [], onSome: targetsOf }))
+            )
+          : Effect.succeed([])
 
-      if (request.method === 'GET' && request.url === MCP_PATH) {
-        return HttpServerResponse.empty({ status: 200 })
-      }
+      const admission = yield* admit(
+        request.headers.authorization,
+        readTargets
+      ).pipe(Effect.provide(deps))
 
-      return yield* app
-    })
+      return yield* Admission.$match(admission, {
+        Refused: ({ challenge }) =>
+          Effect.as(
+            Effect.logInfo(`mcp refused=${challenge._tag}`),
+            challengeResponse(serverUrl, challenge)
+          ),
+        Admitted: ({ connection }) =>
+          request.method === 'GET' && isEndpoint
+            ? Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+            : Effect.provideService(app, Connection, connection),
+      })
+    }).pipe(
+      Effect.catchTag('SqlError', (error) =>
+        Effect.as(
+          Effect.logError('MCP guard could not check the access token', error),
+          problemResponse(serverUrl, 'server_error')
+        )
+      )
+    )
   )
 
 // Separately registered global middlewares have no build order:
@@ -63,7 +132,9 @@ export const MiddlewareLayer = Layer.unwrap(
     const serverUrl = yield* McpServerUrl
     const origins = yield* McpAllowedOrigins
     const guard = makeMcpEndpointMiddleware(
-      `${serverUrl}/.well-known/oauth-protected-resource`
+      serverUrl,
+      yield* makeGuardedPathMatcher,
+      yield* Effect.context<GuardDeps>()
     )
     const cors = HttpMiddleware.cors({
       allowedOrigins: origins,
@@ -76,6 +147,7 @@ export const MiddlewareLayer = Layer.unwrap(
       exposedHeaders: [
         'Mcp-Session-Id',
         'MCP-Protocol-Version',
+        'WWW-Authenticate',
         ...RATE_LIMIT_HEADER_NAMES,
       ],
       allowedMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
