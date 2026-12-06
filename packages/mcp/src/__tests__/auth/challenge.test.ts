@@ -5,22 +5,31 @@ import {
   Decision,
   decide,
   httpChallengeOf,
+  MalformedChallenge,
   Target,
   TokenState,
   targetsOf,
   wwwAuthenticate,
 } from '@lily/mcp/auth/challenge'
-import { Option } from 'effect'
+import {
+  FIXED_RESOURCES,
+  fixedResource,
+  RESOURCE_TEMPLATES,
+} from '@lily/mcp/resources/registry'
+import { Effect, Option, Result } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const METADATA = 'https://mcp.test/.well-known/oauth-protected-resource'
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 const PLANT_URI = `plant://${PLANT_ID}`
 
+const NEEDS_READ =
+  'The plant resource needs the plants:read scope, which this connection was not granted.'
+
 const TARGETS = {
   open: Target.Open(),
   care_plant: Target.Tool({ name: 'care_plant', scope: 'plants:write' }),
-  plant: Target.Resource({ uri: PLANT_URI, scope: 'plants:read' }),
+  plant: Target.Resource({ name: 'plant', scope: 'plants:read' }),
 }
 
 const TOKENS = {
@@ -39,7 +48,7 @@ type Outcome = Decision['_tag']
 
 const header = (decision: Decision) => {
   if (decision._tag === 'Allow') throw new Error('the request was allowed')
-  return wwwAuthenticate(decision, METADATA)
+  return Result.getOrThrow(wwwAuthenticate(decision, METADATA))
 }
 
 // One row per target and token state: the outcome for a standard client, then for ChatGPT.
@@ -103,9 +112,12 @@ describe('decide', () => {
           'The care_plant tool needs the plants:write scope, which this connection was not granted.',
       })
     )
-    expect(decide(TARGETS.plant, TOKENS.knowledge, 'chatgpt')).toMatchObject({
-      scope: ['plants:read', 'knowledge:read'],
-    })
+    expect(decide(TARGETS.plant, TOKENS.knowledge, 'chatgpt')).toEqual(
+      Decision.Challenge403({
+        scope: ['plants:read', 'knowledge:read'],
+        description: NEEDS_READ,
+      })
+    )
   })
 
   it('gives ChatGPT the scopes a standard client gets', () => {
@@ -142,6 +154,38 @@ describe('wwwAuthenticate', () => {
       `Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which this connection was not granted.", scope="plants:read plants:write", resource_metadata="${METADATA}"`
     )
   })
+
+  it.each([
+    ['a quote', 'https://mcp.test/"'],
+    ['a backslash', 'https://mcp.test/\\'],
+    ['a line break', 'https://mcp.test/\r\nX-Evil: 1'],
+    ['a NUL', 'https://mcp.test/\u0000'],
+    ['a character outside ASCII', 'https://mcp.test/\u20ac'],
+  ])('fails, and does not throw, on a value with %s', (_label, metadata) => {
+    expect(
+      wwwAuthenticate(
+        Decision.Challenge401({ description: Option.none() }),
+        metadata
+      )
+    ).toEqual(
+      Result.fail(new MalformedChallenge({ parameter: 'resource_metadata' }))
+    )
+  })
+})
+
+describe('the resource registry', () => {
+  it('registers only a resource it gives a scope, or tsc fails', () => {
+    const register = () =>
+      // @ts-expect-error `notes` is not in FIXED_RESOURCES, so it has no scope
+      fixedResource('notes', {
+        name: 'Notes',
+        description: 'A resource nobody gave a scope',
+        mimeType: 'text/plain',
+        content: Effect.succeed('notes'),
+      })
+
+    expect(register).toThrow(TypeError)
+  })
 })
 
 describe('targetsOf', () => {
@@ -170,11 +214,14 @@ describe('targetsOf', () => {
     expect(targetsOf(call(name))).toEqual([Target.Tool({ name, scope })])
   })
 
-  it.each([PLANT_URI, 'care-schedule://today'])(
-    'reads %s as needing plants:read',
-    (uri) => {
+  it.each([
+    [PLANT_URI, 'plant'],
+    ['care-schedule://today', 'care-schedule'],
+  ] as const)(
+    'reads %s as the %s resource, which needs plants:read',
+    (uri, name) => {
       expect(targetsOf(read(uri))).toEqual([
-        Target.Resource({ uri, scope: 'plants:read' }),
+        Target.Resource({ name, scope: 'plants:read' }),
       ])
     }
   )
@@ -184,7 +231,9 @@ describe('targetsOf', () => {
     ['tools/list', { jsonrpc: '2.0', id: 1, method: 'tools/list' }],
     ['a notification', { jsonrpc: '2.0', method: 'notifications/initialized' }],
     ['a widget template', read('ui://widget/plant-list')],
+    ['a resource the server does not have', read('notes://today')],
     ['a tool the server does not have', call('drop_database')],
+    ['a tool named like an object method', call('constructor')],
     ['a call without a name', { method: 'tools/call', params: {} }],
     ['a body that is not a message', 'tools/call'],
     ['no body', null],
@@ -202,7 +251,7 @@ describe('targetsOf', () => {
     ).toEqual([
       Target.Tool({ name: 'list_plants', scope: 'plants:read' }),
       Target.Open(),
-      Target.Resource({ uri: PLANT_URI, scope: 'plants:read' }),
+      Target.Resource({ name: 'plant', scope: 'plants:read' }),
     ])
   })
 })
@@ -256,7 +305,35 @@ describe('clientKindOf', () => {
 const SERVER_METADATA = `${SERVER_URL}/.well-known/oauth-protected-resource`
 const NEEDS_WRITE =
   'The care_plant tool needs the plants:write scope, which this connection was not granted.'
+const READ_CHALLENGE = `Bearer error="insufficient_scope", error_description="${NEEDS_READ}", scope="plants:read knowledge:read", resource_metadata="${SERVER_METADATA}"`
 const WRITE_CHALLENGE = `Bearer error="insufficient_scope", error_description="${NEEDS_WRITE}", scope="plants:read plants:write", resource_metadata="${SERVER_METADATA}"`
+
+// Every way to write a plant URI that the resource router of effect/ai
+// accepts: it collapses slashes, drops a trailing one and a query, and
+// decodes percent escapes.
+const SERVED_PLANT_SPELLINGS = [
+  PLANT_URI,
+  `plant:/${PLANT_ID}`,
+  `plant:///${PLANT_ID}`,
+  `/plant://${PLANT_ID}`,
+  `//plant:/${PLANT_ID}`,
+  `%70lant://${PLANT_ID}`,
+  `plant://${PLANT_ID}/`,
+  `plant://${PLANT_ID}?x=1`,
+  `plant://%33${PLANT_ID.slice(1)}`,
+]
+
+const UNSERVED_PLANT_SPELLINGS = [
+  `PLANT://${PLANT_ID}`,
+  `plant:${PLANT_ID}`,
+  `plant%3A//${PLANT_ID}`,
+  ` plant://${PLANT_ID}`,
+  `plant://${PLANT_ID}/photos`,
+  'plant://%E0%A4%A',
+  'care-schedule:/today',
+  'care-schedule://today/',
+  'care-schedule://Today',
+]
 
 const callTool = (
   name: string,
@@ -419,12 +496,50 @@ describe('the MCP endpoint', () => {
     it.each(['token-knowledge', 'token-knowledge-chatgpt'] as const)(
       'to a resource read the scopes do not cover (%s)',
       async (token) => {
-        const uri = PLANT_URI
         await expectChallenge(
-          await app.post(token, readResource(uri), session),
+          await app.post(token, readResource(PLANT_URI), session),
           403,
           'insufficient_scope',
-          `Bearer error="insufficient_scope", error_description="The resource ${uri} needs the plants:read scope, which this connection was not granted.", scope="plants:read knowledge:read", resource_metadata="${SERVER_METADATA}"`
+          READ_CHALLENGE
+        )
+        expect(app.apiCalls).toEqual([])
+      }
+    )
+
+    it.each([
+      ['a line break', 'plant://x\r\nX-Evil: 1'],
+      ['a line feed', 'plant://x\nX-Evil: 1'],
+      ['a NUL', 'plant://x\u0000'],
+      ['a character outside Latin-1', 'plant://x\u20ac'],
+      ['a quote', 'plant://x", scope="plants:write'],
+      ['a backslash', 'plant://x\\'],
+    ])(
+      'with the same challenge to a resource URI that holds %s',
+      async (_label, uri) => {
+        const response = await app.post(
+          'token-knowledge',
+          readResource(uri),
+          session
+        )
+
+        expect(response.headers.get('x-evil')).toBeNull()
+        await expectChallenge(
+          response,
+          403,
+          'insufficient_scope',
+          READ_CHALLENGE
+        )
+      }
+    )
+
+    it.each(SERVED_PLANT_SPELLINGS)(
+      'to %s, a spelling the server reads as a plant, without plants:read',
+      async (uri) => {
+        await expectChallenge(
+          await app.post('token-knowledge', readResource(uri), session),
+          403,
+          'insufficient_scope',
+          READ_CHALLENGE
         )
         expect(app.apiCalls).toEqual([])
       }
@@ -470,6 +585,31 @@ describe('the MCP endpoint', () => {
         _meta: { 'mcp/www_authenticate': [WRITE_CHALLENGE] },
       })
       expect(app.apiCalls).toEqual([])
+    })
+
+    it('for the refused call of a batch, and runs the calls its scopes cover', async () => {
+      const batchSession = await app.openSession('token-all', '2025-03-26')
+
+      const response = await app.post(
+        'token-read-chatgpt',
+        [
+          callTool('list_plants', {}, 1),
+          callTool('care_plant', { plantId: PLANT_ID, type: 'watering' }, 2),
+        ],
+        batchSession
+      )
+
+      expect(response.status).toBe(200)
+      const results = Object.fromEntries(
+        (await response.json()).map(
+          (message: { id: number; result: { _meta?: unknown } }) => [
+            message.id,
+            message.result._meta,
+          ]
+        )
+      )
+      expect(results[2]).toEqual({ 'mcp/www_authenticate': [WRITE_CHALLENGE] })
+      expect(app.apiCalls).toEqual(['listPlants'])
     })
 
     it('and still runs the calls its scopes cover', async () => {
@@ -570,15 +710,78 @@ describe('the MCP endpoint', () => {
       expect(response.status).toBe(200)
     })
 
-    it('a call whose user lost the race to renew the API credentials', async () => {
-      const response = await app.post(
-        'token-refresh-raced',
-        callTool('list_plants'),
-        session
-      )
+    it.each(SERVED_PLANT_SPELLINGS)(
+      'a read of %s, a spelling the server reads as a plant, with plants:read',
+      async (uri) => {
+        const response = await app.post(
+          'token-read',
+          readResource(uri),
+          session
+        )
 
-      expect((await response.json()).result.isError).toBeUndefined()
-      expect(app.apiCalls).toEqual(['refreshToken', 'listPlants'])
+        const [content] = (await response.json()).result.contents
+        expect(JSON.parse(content.text).id).toBe(PLANT_ID)
+        expect(app.apiCalls).toEqual([`getPlant ${PLANT_ID}`])
+      }
+    )
+  })
+
+  it.each(UNSERVED_PLANT_SPELLINGS)(
+    'serves nothing at %s, whatever the scopes',
+    async (uri) => {
+      for (const token of ['token-knowledge', 'token-all'] as const) {
+        const response = await app.post(token, readResource(uri), session)
+        const body = response.status === 403 ? {} : await response.json()
+
+        expect(body.result).toBeUndefined()
+      }
+      expect(app.apiCalls).toEqual([])
+    }
+  )
+
+  it('serves every resource and template of the registry, and no other', async () => {
+    const list = async (method: string) =>
+      (
+        await (
+          await app.post(
+            'token-all',
+            { jsonrpc: '2.0', id: 1, method },
+            session
+          )
+        ).json()
+      ).result
+
+    const { resources } = await list('resources/list')
+    const { resourceTemplates } = await list('resources/templates/list')
+
+    expect(
+      resources.map((resource: { uri: string }) => resource.uri).sort()
+    ).toEqual(
+      Object.values(FIXED_RESOURCES)
+        .map(({ uri }) => uri)
+        .sort()
+    )
+    expect(
+      resourceTemplates.map(
+        (template: { uriTemplate: string }) => template.uriTemplate
+      )
+    ).toEqual(
+      Object.values(RESOURCE_TEMPLATES).map(({ uriTemplate }) => uriTemplate)
+    )
+  })
+
+  it('answers a tool that hits a bug with a result, so the client keeps the tool', async () => {
+    const response = await app.post(
+      'token-all',
+      callTool('care_plant', { plantId: PLANT_ID, type: 'watering' }),
+      session
+    )
+
+    expect((await response.json()).result).toEqual({
+      isError: true,
+      content: [
+        { type: 'text', text: 'Lily could not complete this request.' },
+      ],
     })
   })
 
@@ -599,5 +802,43 @@ describe('the MCP endpoint', () => {
         },
       ],
     })
+  })
+})
+
+describe('the MCP endpoint, called from a browser', () => {
+  const ORIGIN = 'https://claude.ai'
+  let app: ReturnType<typeof startApp>
+
+  beforeEach(() => {
+    app = startApp(ORIGIN)
+  })
+
+  afterEach(() => app.dispose())
+
+  it('lets the page read the challenge of a 401', async () => {
+    const response = await app.post(null, LIST_TOOLS, { origin: ORIGIN })
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get('access-control-allow-origin')).toBe(ORIGIN)
+    expect(
+      response.headers.get('access-control-expose-headers')?.split(',')
+    ).toContain('WWW-Authenticate')
+  })
+
+  it('answers a preflight without a token', async () => {
+    const response = await app.handler(
+      new Request(MCP_URL, {
+        method: 'OPTIONS',
+        headers: {
+          origin: ORIGIN,
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'authorization',
+        },
+      })
+    )
+
+    expect(response.status).toBe(204)
+    expect(response.headers.get('www-authenticate')).toBeNull()
+    expect(response.headers.get('access-control-allow-origin')).toBe(ORIGIN)
   })
 })

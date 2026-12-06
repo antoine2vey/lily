@@ -16,7 +16,10 @@ import {
   RATE_LIMITED_ROUTES,
   type RateLimitPolicy,
 } from '@lily/mcp/rate-limit'
-import { RESOURCE_SCOPES } from '@lily/mcp/resources/scopes'
+import {
+  FIXED_RESOURCES,
+  RESOURCE_TEMPLATES,
+} from '@lily/mcp/resources/registry'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/shared/auth'
@@ -249,9 +252,9 @@ Versions and deprecation: the MCP protocol version is agreed at \`initialize\` a
 
 Every message needs a valid access token from this server's OAuth flow, \`initialize\` and \`tools/list\` included. A token that is unknown, expired or revoked, or whose Lily session ended, gets a 401 whose challenge says \`error="invalid_token"\`.
 
-The scope a call needs depends on the tool, and the server checks it before the tool runs. A \`tools/call\` or \`resources/read\` that the token's scopes do not cover gets a 403 whose challenge says \`error="insufficient_scope"\` and lists in \`scope\` every scope the connection needs: the ones it holds and the missing one. Authorize again with that list, then send the call again. A client that registered a redirect URI on \`chatgpt.com\` gets the same challenge for a tool in the 200 result instead, as \`_meta["mcp/www_authenticate"]\` next to \`isError: true\`. In a batch, one refused message refuses the whole batch and no message runs.
+The scope a call needs depends on the tool, and the server checks it before the tool runs. A \`tools/call\` or \`resources/read\` that the token's scopes do not cover gets a 403 whose challenge says \`error="insufficient_scope"\` and lists in \`scope\` every scope the connection needs: the ones it holds and the missing one. Authorize again with that list, then send the call again. A client that registered a redirect URI on \`chatgpt.com\` gets the same challenge for a tool in the 200 result instead, as \`_meta["mcp/www_authenticate"]\` next to \`isError: true\`. In a batch, one message refused with a 401 or 403 refuses the whole batch and no message runs. A refusal that travels in a tool result leaves the other messages of the batch to run.
 
-Reading the plant and care schedule resources needs \`${RESOURCE_SCOPES['plant:']}\`. \`tools/list\` returns every tool whatever the scopes, each with its scope in \`_meta.securitySchemes\`. \`x-mcp-tool-scopes\` holds the same table as this one.
+Reading a plant resource needs \`${RESOURCE_TEMPLATES.plant.scope}\`, and the care schedule resource needs \`${FIXED_RESOURCES['care-schedule'].scope}\`. \`tools/list\` returns every tool whatever the scopes, each with its scope in \`_meta.securitySchemes\`. \`x-mcp-tool-scopes\` holds the same table as this one.
 
 | Tool | Scope |
 |---|---|
