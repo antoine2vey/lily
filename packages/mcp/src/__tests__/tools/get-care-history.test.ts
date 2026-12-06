@@ -100,10 +100,10 @@ describe('get_care_history for one plant', () => {
       text: [
         '## Care History (4 of 12)',
         '',
-        '- 2026-12-04: misting — leaves dusty',
-        '- 2026-12-03: fertilization by `sam_b`',
-        '- 2026-12-02: repotting',
-        '- 2026-12-01: watering',
+        '- 2026-12-04: misting — leaves dusty (log ID: log-2026-12-04)',
+        '- 2026-12-03: fertilization by `sam_b` (log ID: log-2026-12-03)',
+        '- 2026-12-02: repotting (log ID: log-2026-12-02)',
+        '- 2026-12-01: watering (log ID: log-2026-12-01)',
       ].join('\n'),
     })
   })
@@ -144,7 +144,7 @@ describe('get_care_history for one plant', () => {
     )
 
     expect(result.text).toBe(
-      '## Care History (1 of 1)\n\n- 2026-12-04: watering'
+      '## Care History (1 of 1)\n\n- 2026-12-04: watering (log ID: log-2026-12-04)'
     )
   })
 
@@ -224,8 +224,8 @@ describe('get_care_history across plants', () => {
       text: [
         '## Recent Care on Your Own Plants (2)',
         '',
-        `- 2026-12-04: watering · **Monstera** (ID: ${PLANT_ID}) — top shelf`,
-        '- 2026-12-03: misting · **Fern** (ID: plant-2)',
+        `- 2026-12-04: watering · **Monstera** (ID: ${PLANT_ID}) — top shelf (log ID: activity-2026-12-04)`,
+        '- 2026-12-03: misting · **Fern** (ID: plant-2) (log ID: activity-2026-12-03)',
         '',
         'Care on a plant shared in a Canopy is listed only when you ask with its plantId.',
       ].join('\n'),
