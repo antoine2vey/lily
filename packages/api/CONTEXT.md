@@ -256,6 +256,25 @@ Social lets users follow each other, open each other's profiles and nudge the pe
 6. **A nudge commits with its notification.** `recordNudge` and the `nudge_to_water` notification are written in one transaction. The push goes out after the commit, through `dispatchNow`.
 7. **Your own id is not exempt.** The by-id lists, `getUserFollowers` and `getUserFollowing`, check privacy even when the id is yours. A private user who asks for their own list by id gets `UserNotPublicError`. The own lists, `getFollowers` and `getFollowing`, have no privacy check, and the app reads its own lists through them.
 
+## Access
+
+What a bearer token may reach on the endpoints behind the `Authentication` middleware (`src/services/auth/middleware.impl.ts`).
+
+| Term | Meaning | Avoid |
+|---|---|---|
+| **Grant** | What an access token may reach, read from its `scope` claim. It is the **App** grant or a **Connection** grant, the `Grant` union in `src/services/auth/middleware.types.ts`. A handler reads it from `CurrentGrant`. | "permission", "role", which is `user` or `admin` |
+| **App grant** | The grant of a token with no `scope` claim, which is the app's own session. It passes every endpoint. | |
+| **Connection grant** | The grant of a token whose `scope` claim names scopes. It stands for a signed-in AI client, the [mcp Connection](../mcp/CONTEXT.md#connection), and reaches only the endpoints whose endpoint scope it holds. | "Delegated", "Delegation", which is plant-sitting |
+| **Scope** | One of `SCOPES_SUPPORTED` from `@lily/shared/auth`, such as `plants:read`. The claim lists them separated by one space. | |
+| **Endpoint scope** | The row of an endpoint in `ENDPOINT_SCOPES` (`src/services/auth/endpoint-scopes.ts`), keyed by group and then endpoint. It is the one scope a connection needs, or `'app-only'` when no scope opens the endpoint. | |
+
+### Rules
+
+1. **Only an absent claim is the app.** A `scope` claim that is not a list of scopes separated by one space, such as a number, an empty string or an unknown name, makes the token invalid, and the request answers 401.
+2. **A connection without the endpoint scope gets 403.** The answer is `InsufficientScopeError` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the endpoint scope>"`. An `'app-only'` endpoint answers the same without the `scope` part.
+3. **An endpoint the scopes do not name is `'app-only'`.** That holds for every Canopy, delegation, social, care plan, chat and device endpoint, and for account deletion.
+4. **No connection reaches an admin endpoint.** `AdminAuth` refuses every token with a `scope` claim, whatever the role of its user.
+
 ## Infrastructure services
 
 The services in `src/services/email/`, `src/services/event-bus/`, `src/services/message-queue/` and `src/services/push/`.

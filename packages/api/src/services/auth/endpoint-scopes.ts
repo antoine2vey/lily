@@ -4,7 +4,7 @@ import {
   type EndpointScope,
   Grant,
 } from '@lily/api/services/auth/middleware.types'
-import { Option } from 'effect'
+import { Option, pipe, Record } from 'effect'
 import type { HttpApi, HttpApiGroup } from 'effect/http-api'
 
 type ApiGroup =
@@ -38,7 +38,9 @@ type EndpointScopes = {
  * scope opens the endpoint, which is the answer for every endpoint the scope
  * taxonomy does not name. The app's own token passes every row.
  */
-export const ENDPOINT_SCOPES: EndpointScopes = {
+export const ENDPOINT_SCOPES: Readonly<
+  Record<string, Readonly<Record<string, EndpointScope>>>
+> = {
   auth: {
     getCurrentUser: 'account:read',
     logout: 'app-only',
@@ -199,11 +201,7 @@ export const ENDPOINT_SCOPES: EndpointScopes = {
   knowledge: {
     queryKnowledge: 'knowledge:read',
   },
-}
-
-const rows: Readonly<
-  Record<string, Readonly<Record<string, EndpointScope>> | undefined>
-> = ENDPOINT_SCOPES
+} satisfies EndpointScopes
 
 /**
  * The scope the grant lacks for this endpoint, or none when the grant covers
@@ -217,9 +215,10 @@ export const missingScope = (
   Grant.$match(grant, {
     App: () => Option.none(),
     Connection: ({ scopes }) => {
-      const required = Option.getOrElse(
-        Option.fromNullishOr(rows[groupIdentifier]?.[endpointIdentifier]),
-        (): EndpointScope => 'app-only'
+      const required = pipe(
+        Record.get(ENDPOINT_SCOPES, groupIdentifier),
+        Option.flatMap(Record.get(endpointIdentifier)),
+        Option.getOrElse((): EndpointScope => 'app-only')
       )
       return required !== 'app-only' && scopes.has(required)
         ? Option.none()
