@@ -22,7 +22,7 @@ This package holds the Effect schemas, typed errors and domain helpers that the 
 - `src/domains/common/api.ts` holds `API_PREFIX`, the versioned path every client calls. Build API URLs from it.
 - `src/domains/notification/topics.ts` holds the notification topics, `NOTIFICATION_TOPICS` and their categories. The app, the db enum and the api read them.
 - `@lily/shared/testing` (`src/testing/exit.ts`) holds `failureOf` and `defectOf`, which every package's tests use to read the error of an `Exit`. `failureOf` also reads the failure of a `Result`. Only tests import it.
-- `src/__tests__/` holds every test. Vitest collects only `src/__tests__/**/*.test.ts`.
+- `src/__tests__/` holds every test. Vitest collects only `src/__tests__/**/*.test.ts`. The files of a zone run in the same worker (`isolate: false`). `src/__tests__/setup.ts` gives each file its own copy of the source modules and real timers. Nothing resets a global, so a test that replaces one restores it.
 
 ## Rules
 
