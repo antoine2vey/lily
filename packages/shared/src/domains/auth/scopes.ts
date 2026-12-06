@@ -2,7 +2,7 @@ import { Record, Schema } from 'effect'
 
 export const SCOPE_DESCRIPTIONS = {
   'plants:read':
-    'Read your plants and rooms, their care schedules and care history, what is due or overdue, and search the plant catalog',
+    'Read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
   'plants:write': 'Log a care action and add a plant',
   'plants:delete':
     'Delete a plant, mark a plant as dead, and delete a care log or a photo',

@@ -1227,7 +1227,7 @@ export const fr = {
         {
           title: 'Portées',
           list: [
-            'plants:read : lire vos plantes et vos pièces, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
+            'plants:read : lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
             'plants:write : noter un soin et ajouter une plante',
             'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté ou une photo',
             'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
