@@ -13,6 +13,14 @@ import { describe, expect, it } from 'vitest'
 const daysFromNow = (days: number): Date =>
   new Date(Date.now() + days * 24 * 60 * 60 * 1000)
 
+/** Today as the app sends a picked day: its UTC midnight. */
+const today = (): Date => {
+  const now = new Date()
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  )
+}
+
 const plant = createTestPlant({ id: 'plant-1', userId: 'user-1' })
 
 const worldOf = (
@@ -56,6 +64,26 @@ describe('setVacation', () => {
       )
 
       expect(error._tag).toBe('VacationDateError')
+    })
+
+    it('refuses a new vacation that starts before today, and writes nothing', async () => {
+      const users = [createTestUser({ id: 'user-1' })]
+      const world = worldOf(users)
+
+      const error = await run(
+        setVacation({
+          startDate: daysFromNow(-300),
+          endDate: daysFromNow(2),
+        }).pipe(Effect.flip, Effect.provide(world.layer))
+      )
+
+      expect(error).toMatchObject({
+        _tag: 'VacationDateError',
+        message: 'Start date must be today or later',
+      })
+      expect(users[0]?.vacationStatus).toBe('none')
+      expect(world.writes).toEqual([])
+      expect(world.events).toEqual([])
     })
 
     it('should reject end date in the past', async () => {
@@ -116,12 +144,12 @@ describe('setVacation', () => {
       expect(state.endDate).toEqual(end)
     })
 
-    it('should activate immediately when the start date has passed', async () => {
+    it('should activate immediately when the start date is today', async () => {
       const user = createTestUser({ id: 'user-1' })
 
       const state = await run(
         setVacation({
-          startDate: daysFromNow(-1),
+          startDate: today(),
           endDate: daysFromNow(7),
         }).pipe(Effect.provide(createLayer([user])))
       )
@@ -161,7 +189,7 @@ describe('setVacation', () => {
 
       await run(
         setVacation({
-          startDate: daysFromNow(-1),
+          startDate: today(),
           endDate: daysFromNow(7),
         }).pipe(Effect.provide(createLayer([user], notifications)))
       )
@@ -199,10 +227,9 @@ describe('setVacation', () => {
       expect(state.startDate).toEqual(start)
     })
 
-    it('should start a new vacation when the scheduler ends the active one just before the extend takes the account', async () => {
+    it('refuses the start of a vacation the scheduler ended just before the extend takes the account', async () => {
       const start = daysFromNow(-2)
       const user = activeUser(start, daysFromNow(5))
-      const newEnd = daysFromNow(10)
       const users = [user]
       const endOnce = Effect.sync(() => {
         if (users[0]?.vacationStatus === 'active') {
@@ -220,19 +247,19 @@ describe('setVacation', () => {
           Effect.andThen(endOnce, store.lockVacation(userId, now)),
       }))
 
-      const state = await run(
-        setVacation({ startDate: start, endDate: newEnd }).pipe(
+      const error = await run(
+        setVacation({ startDate: start, endDate: daysFromNow(10) }).pipe(
+          Effect.flip,
           Effect.provide(world.layer)
         )
       )
 
-      expect(state).toEqual({
-        status: 'active',
-        startDate: start,
-        endDate: newEnd,
+      expect(error).toMatchObject({
+        _tag: 'VacationDateError',
+        message: 'Start date must be today or later',
       })
-      expect(users[0]?.vacationStatus).toBe('active')
-      expect(users[0]?.vacationEnd).toEqual(newEnd)
+      expect(users[0]?.vacationStatus).toBe('none')
+      expect(world.events).toEqual([])
     })
 
     it('should reject changing the start date of an active vacation', async () => {
@@ -258,7 +285,7 @@ describe('setVacation', () => {
 
         const error = await run(
           setVacation({
-            startDate: daysFromNow(-1),
+            startDate: today(),
             endDate: daysFromNow(7),
           }).pipe(Effect.flip, Effect.provide(world.layer))
         )
@@ -277,7 +304,7 @@ describe('setVacation', () => {
 
       await run(
         setVacation({
-          startDate: daysFromNow(-1),
+          startDate: today(),
           endDate: daysFromNow(7),
         }).pipe(Effect.provide(world.layer))
       )
@@ -321,7 +348,7 @@ describe('setVacation', () => {
     })
   })
 
-  it('starts at once a scheduled vacation moved to a start that already passed', async () => {
+  it('starts at once a scheduled vacation moved to today', async () => {
     const users = [
       createTestUser({
         id: 'user-1',
@@ -330,7 +357,7 @@ describe('setVacation', () => {
         vacationEnd: daysFromNow(9),
       }),
     ]
-    const start = daysFromNow(-1)
+    const start = today()
     const end = daysFromNow(4)
     const world = worldOf(users)
 

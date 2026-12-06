@@ -43,6 +43,7 @@ const today = DateTime.makeUnsafe('2026-08-17T00:00:00Z')
 const daysFromNow = (days: number) => DateTime.add(today, { days })
 
 const ahead: Away = { start: daysFromNow(2), end: daysFromNow(9) }
+const fromToday: Away = { start: today, end: daysFromNow(7) }
 const startedAlready: Away = { start: daysFromNow(-3), end: daysFromNow(4) }
 const over: Away = { start: daysFromNow(-9), end: daysFromNow(-2) }
 
@@ -142,10 +143,16 @@ const EXPECTED = {
         sees: SCHEDULED,
       },
       {
-        when: 'asked for a start that passed',
+        when: 'asked for a start of today',
+        held: nothing,
+        asked: fromToday,
+        sees: STARTED,
+      },
+      {
+        when: 'asked for a start before today',
         held: nothing,
         asked: startedAlready,
-        sees: STARTED,
+        sees: { refused: 'BadRange' },
       },
     ],
     Scheduled: [
@@ -156,8 +163,20 @@ const EXPECTED = {
         sees: SCHEDULED,
       },
       {
-        when: 'asked for a start that passed',
+        when: 'asked for a start of today',
         held: scheduledAhead,
+        asked: fromToday,
+        sees: STARTED,
+      },
+      {
+        when: 'asked for a start before today',
+        held: scheduledAhead,
+        asked: startedAlready,
+        sees: { refused: 'BadRange' },
+      },
+      {
+        when: 'asked for the start it has, which passed before the scheduler started it',
+        held: scheduledDue,
         asked: startedAlready,
         sees: STARTED,
       },
@@ -298,20 +317,20 @@ describe('the vacation rules', () => {
 
 describe('what a vacation decision writes', () => {
   it('starts with the range asked for, against the row it read', () => {
-    const decided = Result.getOrThrow(request(nothing, startedAlready, now))
+    const decided = Result.getOrThrow(request(nothing, fromToday, now))
 
     expect(decided.writes).toEqual([
       VacationWrite.SetVacation({
         userId: 'alex',
         expected: nothing.stored,
-        next: Vacation.Active(startedAlready),
+        next: Vacation.Active(fromToday),
       }),
       VacationWrite.SweepMuted({ userId: 'alex' }),
     ])
     expect(decided.events).toEqual([
       { _tag: 'VacationStarted', userId: 'alex' },
     ])
-    expect(decided.outcome.vacation).toEqual(Vacation.Active(startedAlready))
+    expect(decided.outcome.vacation).toEqual(Vacation.Active(fromToday))
   })
 
   it('starts at once a vacation asked to start at this instant', () => {
@@ -493,6 +512,33 @@ describe('a range asked for', () => {
       request(running, { start: daysFromNow(-1), end: daysFromNow(20) }, now)
     ).toEqual(
       Result.fail(VacationRefusal.BadRange({ why: 'StartOfActiveChanged' }))
+    )
+  })
+
+  it.each<readonly [string, Away]>([
+    ['the day before today', { start: daysFromNow(-1), end: daysFromNow(6) }],
+    [
+      'a year ago, ending after today',
+      {
+        start: DateTime.subtract(today, { days: 360 }),
+        end: daysFromNow(2),
+      },
+    ],
+  ])('is refused for a start on %s', (_what, asked) => {
+    expect(request(nothing, asked, now)).toEqual(
+      Result.fail(VacationRefusal.BadRange({ why: 'StartInPast' }))
+    )
+  })
+
+  it("counts today in the account's zone, so a day that is over in UTC is still today in Los Angeles", () => {
+    const yesterdayInUtc = { start: daysFromNow(-1), end: daysFromNow(6) }
+    const losAngeles = ZoneName.make('America/Los_Angeles')
+
+    expect(
+      seen(request(holding(Vacation.None(), losAngeles), yesterdayInUtc, now))
+    ).toEqual(STARTED)
+    expect(request(nothing, yesterdayInUtc, now)).toEqual(
+      Result.fail(VacationRefusal.BadRange({ why: 'StartInPast' }))
     )
   })
 })
@@ -712,6 +758,7 @@ describe('the errors a vacation refusal answers with', () => {
     EndNotAfterStart: 'End date must be after start date',
     EndInPast: 'End date must be in the future',
     TooLong: 'Vacation cannot be longer than 365 days',
+    StartInPast: 'Start date must be today or later',
     StartOfActiveChanged: 'Cannot change the start date of an active vacation',
   } satisfies Record<BadRange, string>
 

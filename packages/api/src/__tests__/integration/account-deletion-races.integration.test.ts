@@ -2,6 +2,7 @@ import {
   absenceOverStore,
   leaveOnVacation,
   returnFromVacation,
+  todayInUtc,
 } from '@lily/api/__tests__/integration/absence-layers'
 import {
   CanopyOnPostgresLive,
@@ -446,7 +447,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       const setting = as(
         userId,
         leaveOnVacation(userId, {
-          start: new Date(Date.now() - DAY),
+          start: todayInUtc(),
           end: new Date(Date.now() + 7 * DAY),
         })
       )

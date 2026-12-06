@@ -4,7 +4,7 @@ import {
   PLANT_DEATH_NOTE_MAX_LENGTH,
   PlantDeathCause,
 } from '@lily/shared/plant'
-import { Context, DateTime, Option, Record, Schema } from 'effect'
+import { Context, DateTime, Option, Schema } from 'effect'
 import { Tool } from 'effect/ai'
 
 export const PlantId = Schema.String.check(Schema.isGUID())
@@ -313,10 +313,11 @@ const PickedDay = CareDay.check(
 
 export const SetVacation = Tool.make('set_vacation', {
   description:
-    'Sets your vacation from startDate to endDate, or cancels it with cancel: true. Lily sends no care reminders while you are away, and moves the care that falls due to after your return. Setting a vacation replaces the one you had.',
+    'Sets your vacation from startDate to endDate, or cancels it with cancel: true. Lily sends no care reminders while you are away, and moves the care that falls due to after your return. New dates replace a vacation that has not started yet. Once a vacation has started, only its end can change.',
   parameters: Schema.Struct({
     startDate: Schema.optionalKey(PickedDay).annotate({
-      description: 'First day away, as YYYY-MM-DD',
+      description:
+        'First day away, as YYYY-MM-DD. A new vacation starts today or later in your timezone. To move the end of a vacation that has started, pass its start unchanged.',
     }),
     endDate: Schema.optionalKey(PickedDay).annotate({
       description: 'Last day of the vacation, as YYYY-MM-DD',

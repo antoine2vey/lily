@@ -220,6 +220,7 @@ const RANGE_ANSWERS = {
   EndNotAfterStart: 'End date must be after start date',
   EndInPast: 'End date must be in the future',
   TooLong: `Vacation cannot be longer than ${VACATION_MAX_DURATION_DAYS} days`,
+  StartInPast: 'Start date must be today or later',
   StartOfActiveChanged: 'Cannot change the start date of an active vacation',
 } satisfies Record<BadRange, string>
 
