@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import type { CareTaskGroups, CareTaskItem } from '@lily/mcp/widgets/schemas'
 import type { CareTask } from '@lily/shared'
@@ -27,7 +27,7 @@ const mapTask = (task: CareTask, actionable: boolean) => ({
  * Returns both markdown text and structured data for widget rendering.
  */
 export const getCareTasksEffect = Effect.fn('MCP.getCareTasks')(function* () {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('get_care_tasks')
   const tasks = yield* apiClient.getCareTasks
 
   const overdue = tasks.overdue

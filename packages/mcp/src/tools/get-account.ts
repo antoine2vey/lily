@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import { Array, Effect, Option, pipe } from 'effect'
 
@@ -11,7 +11,7 @@ const onOff = (on: boolean) => (on ? 'on' : 'off')
 
 /** Names the plan and its plant limit, never a price or another plan. */
 export const getAccountEffect = Effect.fn('MCP.getAccount')(function* () {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('get_account')
   const [settings, { tierConfig }] = yield* Effect.all(
     [apiClient.getUserSettings, apiClient.getSubscription],
     { concurrency: 'unbounded' }

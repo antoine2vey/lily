@@ -21,7 +21,11 @@ import {
 } from '@lily/api/services/jwt/service'
 import { API_PREFIX, PlantNotAuthorizedError } from '@lily/shared'
 import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
-import { MCP_ENDPOINTS, TOOL_ACCESS } from '@lily/shared/auth/tool-access'
+import {
+  MCP_ENDPOINTS,
+  RESOURCE_ACCESS,
+  TOOL_ACCESS,
+} from '@lily/shared/auth/tool-access'
 import { failureOf } from '@lily/shared/testing'
 import {
   Array,
@@ -213,9 +217,9 @@ describe('ENDPOINT_SCOPES', () => {
   })
 })
 
-describe('TOOL_ACCESS', () => {
+describe('TOOL_ACCESS and RESOURCE_ACCESS', () => {
   const toolCalls = Array.flatMap(
-    Record.toEntries(TOOL_ACCESS),
+    [...Record.toEntries(TOOL_ACCESS), ...Record.toEntries(RESOURCE_ACCESS)],
     ([tool, { scope, endpoints }]) =>
       Array.map(endpoints, (endpoint) => ({ tool, endpoint, scope }))
   )

@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { PickedDays, type VacationState } from '@lily/shared'
 import { DateTime, Effect, Match, Option } from 'effect'
 
@@ -33,6 +33,6 @@ const describeVacation = (state: VacationState) =>
   )
 
 export const getVacationEffect = Effect.fn('MCP.getVacation')(function* () {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('get_vacation')
   return { text: describeVacation(yield* apiClient.getVacation) }
 })

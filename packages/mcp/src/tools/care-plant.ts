@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import type { CareFeedback } from '@lily/mcp/widgets/schemas'
 import type { CareType } from '@lily/shared'
@@ -13,7 +13,7 @@ export const carePlantEffect = Effect.fn('MCP.carePlant')(function* (params: {
   type: CareType
   notes?: string
 }) {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('care_plant')
 
   const plant = yield* apiClient.carePlant(params.plantId, {
     careType: params.type,
