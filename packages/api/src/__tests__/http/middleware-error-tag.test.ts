@@ -31,6 +31,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
  * that middleware promises when it rejects the request: the `_tag` of its
  * declared error and that error's HTTP status. The 503 an outage produces is
  * not a credential rejection and is covered in auth-middleware-unavailable.
+ * Neither is the 403 a valid token gets for a scope it lacks, which is
+ * covered in endpoint-scopes.
  */
 type SecuredEndpoint = {
   readonly name: string
@@ -91,7 +93,11 @@ const securedEndpoints: ReadonlyArray<SecuredEndpoint> = pipe(
       Array.flatMap((security) =>
         pipe(
           Array.fromIterable(security.error),
-          Array.filter((schema) => statusOf(schema) !== 503),
+          Array.filter(
+            (schema) =>
+              statusOf(schema) !== 503 &&
+              tagOf(schema) !== 'InsufficientScopeError'
+          ),
           Array.map(
             (schema): SecuredEndpoint => ({
               name: `${group.identifier}.${endpoint.identifier}`,

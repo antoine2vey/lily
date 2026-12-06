@@ -1,6 +1,6 @@
 import { BunFileSystem, BunPath } from '@effect/platform-bun'
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
@@ -16,14 +16,10 @@ import { createMockScanRepository } from '@lily/api/__tests__/mocks/scan.reposit
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import type { plants } from '@lily/db/schema'
 import { API_PREFIX } from '@lily/shared'
-import { Effect, Layer, Redacted } from 'effect'
+import { Layer } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -31,17 +27,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 const alex = 'user-alex'
 
 const TestApi = HttpApi.make('Api').add(Api.groups.plants)
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const rows: Array<typeof plants.$inferSelect> = []
 const care = createInMemoryCare([], { plantRows: rows })
@@ -75,7 +60,7 @@ const makeHandler = () =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(PlantsApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(DependenciesLive),
       Layer.provide(PlatformLive)
     ),
