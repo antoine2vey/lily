@@ -193,31 +193,20 @@ describe('ENDPOINT_SCOPES', () => {
     ])
   })
 
-  it('asks plants:delete for every destructive plant endpoint', () => {
-    expect(
-      scopesOf([
-        'plants.deletePlant',
-        'plants.markPlantDead',
-        'plants.deletePlantPhoto',
-        'careLogs.deleteCareLog',
-      ])
-    ).toEqual([
-      'plants:delete',
-      'plants:delete',
-      'plants:delete',
-      'plants:delete',
-    ])
-  })
+  it('gives a scope to a write only where a tool of the MCP server calls it', () => {
+    const scopedWrites = pipe(
+      scopedRows,
+      Array.filter((row) => row.method !== 'GET'),
+      Array.map((row) => `${row.name}: ${row.scope}`)
+    )
 
-  it('asks photos:write for every endpoint that spends scan quota', () => {
-    expect(
-      scopesOf([
-        'plants.scanCard',
-        'plants.scanCardMultiple',
-        'plants.detect',
-        'plants.aiIdentify',
-      ])
-    ).toEqual(['photos:write', 'photos:write', 'photos:write', 'photos:write'])
+    expect(Array.sort(scopedWrites, Order.String)).toEqual([
+      'knowledge.queryKnowledge: knowledge:read',
+      'plants.carePlant: plants:write',
+      'plants.createPlant: plants:write',
+      'plants.deletePlant: plants:delete',
+      'users.updateUserSettings: account:write',
+    ])
   })
 })
 

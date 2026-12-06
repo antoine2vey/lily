@@ -49,7 +49,7 @@ export const validateUserFromToken = <E>(
     // Check admin role if required (early exit before DB hit)
     if (
       requireAdmin &&
-      (payload.role !== 'admin' || grant._tag === 'Connection')
+      (payload.role !== 'admin' || Grant.$is('Connection')(grant))
     ) {
       return yield* Effect.fail(createError('Insufficient permissions'))
     }
