@@ -58,7 +58,7 @@ export interface IRoomRepository {
     owner: PlantOwner
   ) => Effect.Effect<RoomRow | null, SqlError>
   readonly getMaxOrder: (owner: PlantOwner) => Effect.Effect<number, SqlError>
-  readonly countByUserId: (userId: string) => Effect.Effect<number, SqlError>
+  readonly countByOwner: (owner: PlantOwner) => Effect.Effect<number, SqlError>
 }
 
 export class RoomRepository extends Context.Service<
@@ -163,13 +163,13 @@ export const RoomRepositoryLive = Layer.effect(
         )
       }),
 
-      countByUserId: Effect.fn('RoomRepository.countByUserId')(function* (
-        userId: string
+      countByOwner: Effect.fn('RoomRepository.countByOwner')(function* (
+        owner: PlantOwner
       ) {
         const result = yield* db
           .select({ value: count() })
           .from(rooms)
-          .where(eq(rooms.userId, userId))
+          .where(ownedBy(rooms, owner))
         return extractCount(result)
       }),
     }

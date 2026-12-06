@@ -2,7 +2,7 @@ import {
   createTestMembership,
   mockCanopyId,
 } from '@lily/api/__tests__/fixtures/canopies'
-import { mockRooms } from '@lily/api/__tests__/fixtures/rooms'
+import { createTestRoom, mockRooms } from '@lily/api/__tests__/fixtures/rooms'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import {
   createCanopyStore,
@@ -14,9 +14,13 @@ import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.reposit
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { createRoom } from '@lily/api/services/rooms/endpoints/create-room'
-import { CanopyNotFoundError } from '@lily/shared'
+import {
+  CanopyNotFoundError,
+  ROOMS_PER_OWNER_MAX,
+  RoomLimitReachedError,
+} from '@lily/shared'
 import { failureOf } from '@lily/shared/testing'
-import { Effect, Layer } from 'effect'
+import { Array, Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const canopyRoom = {
@@ -166,5 +170,78 @@ describe('createRoom', () => {
     )
 
     expect(failureOf(exit)).toEqual(new CanopyNotFoundError())
+  })
+
+  describe('the most rooms an owner keeps', () => {
+    const roomsOf = (
+      count: number,
+      owner: { userId?: string | null; canopyId?: string | null }
+    ) => Array.makeBy(count, (order) => createTestRoom({ order, ...owner }))
+
+    const layerWith = (rooms: ReturnType<typeof createTestRoom>[]) => {
+      const home = createCanopyStore({
+        canopies: [createTestCanopyRow({ id: mockCanopyId })],
+        members: [createTestMembership({ userId: 'user-1' })],
+      })
+      return Layer.mergeAll(
+        createMockRoomRepository(rooms),
+        createMockCurrentUser({ id: 'user-1' }),
+        createMockCanopyRepository(home),
+        createInMemoryCanopy(home).layer,
+        MockSqlClientLive,
+        MockOutboxLive
+      )
+    }
+
+    it('creates the last room under the cap', async () => {
+      const result = await Effect.runPromise(
+        createRoom({ name: 'Attic', icon: '🏠', isOutdoor: false }).pipe(
+          Effect.provide(
+            layerWith(roomsOf(ROOMS_PER_OWNER_MAX - 1, { userId: 'user-1' }))
+          )
+        )
+      )
+
+      expect(result.name).toBe('Attic')
+    })
+
+    it('refuses a room past the cap and says why', async () => {
+      const exit = await Effect.runPromiseExit(
+        createRoom({ name: 'Attic', icon: '🏠', isOutdoor: false }).pipe(
+          Effect.provide(
+            layerWith(roomsOf(ROOMS_PER_OWNER_MAX, { userId: 'user-1' }))
+          )
+        )
+      )
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'RoomLimitReachedError',
+        limit: ROOMS_PER_OWNER_MAX,
+        message: `You already have ${ROOMS_PER_OWNER_MAX} rooms, the most Lily keeps. Delete a room before you create another.`,
+      })
+    })
+
+    it("counts the Canopy's rooms apart from the member's own", async () => {
+      const full = layerWith(
+        roomsOf(ROOMS_PER_OWNER_MAX, { userId: null, canopyId: mockCanopyId })
+      )
+
+      const own = await Effect.runPromise(
+        createRoom({ name: 'Mine', icon: '🏠', isOutdoor: false }).pipe(
+          Effect.provide(full)
+        )
+      )
+      const shared = await Effect.runPromiseExit(
+        createRoom({
+          name: 'Ours',
+          icon: '🏠',
+          isOutdoor: false,
+          owner: 'canopy',
+        }).pipe(Effect.provide(full))
+      )
+
+      expect(own.userId).toBe('user-1')
+      expect(failureOf(shared)).toBeInstanceOf(RoomLimitReachedError)
+    })
   })
 })

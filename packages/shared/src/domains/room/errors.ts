@@ -13,3 +13,15 @@ export class RoomNotFoundError extends Schema.TaggedError<
   },
   { httpApiStatus: 404 }
 ) {}
+
+export class RoomLimitReachedError extends Schema.TaggedError<
+  RoomLimitReachedError,
+  { readonly brand: unique symbol }
+>()(
+  'RoomLimitReachedError',
+  {
+    limit: Schema.Finite,
+    message: Schema.String,
+  },
+  { httpApiStatus: 409 }
+) {}
