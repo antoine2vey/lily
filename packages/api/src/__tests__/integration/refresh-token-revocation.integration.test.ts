@@ -8,7 +8,7 @@ import { DrizzleLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { ConfigProvider, Effect, Layer } from 'effect'
+import { ConfigProvider, Effect, Layer, Option } from 'effect'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -46,7 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expiresAt = new Date(Date.now() + 86_400_000)
     ) => {
       const token = await run((repo) =>
-        repo.create(userId, tokenHash, expiresAt)
+        repo.create(userId, tokenHash, expiresAt, Option.none())
       )
       return token!
     }

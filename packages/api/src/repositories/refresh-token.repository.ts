@@ -1,6 +1,7 @@
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { refreshTokens } from '@lily/db/schema/auth'
 import { nowAsDate } from '@lily/shared'
+import { Scope } from '@lily/shared/auth'
 import { eq, lt } from 'drizzle-orm'
 import {
   Array,
@@ -11,16 +12,40 @@ import {
   Layer,
   Option,
   pipe,
+  Schema,
 } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
-export type RefreshToken = typeof refreshTokens.$inferSelect
+/** The scopes of a connection's grant. `None` is the app's own session. */
+export type GrantScopes = Option.Option<Array.NonEmptyReadonlyArray<Scope>>
+
+type RefreshTokenRow = typeof refreshTokens.$inferSelect
+
+export interface RefreshToken extends Omit<RefreshTokenRow, 'scopes'> {
+  readonly scopes: GrantScopes
+}
+
+const StoredScopes = Schema.NullOr(Schema.NonEmptyArray(Scope))
+
+/**
+ * A row whose `scopes` are neither null nor a non-empty list of known scopes
+ * reads as no token, because reading it as the app would widen its grant.
+ */
+const fromRow = (row: RefreshTokenRow): Option.Option<RefreshToken> =>
+  pipe(
+    Schema.decodeUnknownOption(StoredScopes)(row.scopes),
+    Option.map((scopes) => ({ ...row, scopes: Option.fromNullishOr(scopes) }))
+  )
+
+const firstToken = (rows: ReadonlyArray<RefreshTokenRow>) =>
+  pipe(rows, Array.head, Option.flatMap(fromRow), Option.getOrNull)
 
 export interface IRefreshTokenRepository {
   readonly create: (
     userId: string,
     tokenHash: string,
-    expiresAt: Date
+    expiresAt: Date,
+    scopes: GrantScopes
   ) => Effect.Effect<RefreshToken | null, SqlError>
   readonly findValidByTokenHash: (
     tokenHash: string,
@@ -45,7 +70,8 @@ export const RefreshTokenRepositoryLive = Layer.effect(
       create: Effect.fn('RefreshTokenRepository.create')(function* (
         userId: string,
         tokenHash: string,
-        expiresAt: Date
+        expiresAt: Date,
+        scopes: GrantScopes
       ) {
         const results = yield* db
           .insert(refreshTokens)
@@ -53,10 +79,15 @@ export const RefreshTokenRepositoryLive = Layer.effect(
             userId,
             tokenHash,
             expiresAt,
+            scopes: pipe(
+              scopes,
+              Option.map((names): string[] => Array.copy(names)),
+              Option.getOrNull
+            ),
           })
           .returning()
 
-        return pipe(results, Array.head, Option.getOrNull)
+        return firstToken(results)
       }),
 
       findValidByTokenHash: Effect.fn(
@@ -68,7 +99,7 @@ export const RefreshTokenRepositoryLive = Layer.effect(
           .from(refreshTokens)
           .where(eq(refreshTokens.tokenHash, tokenHash))
 
-        const record = pipe(results, Array.head, Option.getOrNull)
+        const record = firstToken(results)
 
         if (!record) {
           return null
@@ -110,7 +141,7 @@ export const RefreshTokenRepositoryLive = Layer.effect(
           .where(eq(refreshTokens.id, id))
           .returning()
 
-        return pipe(results, Array.head, Option.getOrNull)
+        return firstToken(results)
       }),
 
       // Deletes rather than stamping `revokedAt`: a revoked row stays usable

@@ -276,6 +276,7 @@ What a bearer token may reach on the endpoints behind the `Authentication` middl
 4. **Two scoped endpoints reach Canopy data.** `GET /care-tasks?includeCanopy=true` under `plants:read` returns the tasks of the Canopy's plants. `createPlant` with `owner: 'canopy'` under `plants:write` adds a plant to the Canopy. Both act on plants the user can already see and care for.
 5. **A connection changes only the reminder settings.** From a connection, `PUT /users/settings` takes `notifications.careReminders`, `notifications.doNotDisturb`, `notifications.doNotDisturbStart`, `notifications.doNotDisturbEnd` and `preferredNotificationTime`. A request that sets any other key answers the `'app-only'` 403 and writes nothing. `A_CONNECTION_MAY_SET` in `src/services/user/connection-settings.ts` holds one decision per settings key, and `tsc` fails on a key without one.
 6. **No connection reaches an admin endpoint.** `AdminAuth` refuses every token with a `scope` claim, whatever the role of its user.
+7. **A refresh keeps the grant.** A refresh token stores the scopes of its grant in `refresh_tokens.scopes`, and null is the app. A refresh signs the scopes of the stored row, copies them to the rotated row, and never reads scope from the request. `RefreshTokenRepository` reads a row whose scopes are not null and not a non-empty list of scopes as no token, so the refresh answers 401 and never signs it as the app. `create` takes the scopes as a required argument, so every issuer states its grant.
 
 ## Infrastructure services
 

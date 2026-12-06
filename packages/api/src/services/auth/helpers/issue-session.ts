@@ -6,7 +6,7 @@ import {
 import { JWTService } from '@lily/api/services/jwt/service'
 import type { users } from '@lily/db/schema'
 import { AuthError } from '@lily/shared'
-import { DateTime, Effect } from 'effect'
+import { DateTime, Effect, Option } from 'effect'
 
 type UserRow = typeof users.$inferSelect
 
@@ -31,7 +31,8 @@ export const issueSession = (user: UserRow) =>
     yield* refreshTokenRepo.create(
       user.id,
       refreshTokenHash,
-      refreshTokenExpiry
+      refreshTokenExpiry,
+      Option.none()
     )
 
     return {
