@@ -3,6 +3,7 @@ import {
   callTool as callThroughTools,
   connectionWith,
 } from '@lily/mcp/__tests__/mocks/call-tool'
+import type { IApiClient } from '@lily/mcp/api-client'
 import type { Connection } from '@lily/mcp/auth/resolve-user'
 import { API_PREFIX, ExternalServiceError } from '@lily/shared'
 import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
@@ -136,4 +137,72 @@ describe('tool API failures', () => {
     expect(result.text).toBe('Not found, or not one of your plants.')
     expect(result.text).not.toContain('railway.internal')
   })
+
+  const notFound = Effect.fail(
+    new ExternalServiceError({
+      service: 'lily-api',
+      method: 'GET',
+      url: INTERNAL_URL,
+      statusCode: 404,
+      message: `StatusCode: non 2xx status code (404 GET ${INTERNAL_URL})`,
+    })
+  )
+
+  it.each<
+    readonly [
+      string,
+      Record<string, unknown>,
+      Scope,
+      Partial<IApiClient>,
+      string,
+    ]
+  >([
+    [
+      'list_rooms',
+      {},
+      'plants:read',
+      { getRooms: notFound },
+      'Lily could not find your rooms.',
+    ],
+    [
+      'search_plant_catalog',
+      { query: 'fern' },
+      'plants:read',
+      { searchPlantCatalog: () => notFound },
+      'Lily could not find the plant catalog.',
+    ],
+    [
+      'get_vacation',
+      {},
+      'account:read',
+      { getVacation: notFound },
+      'Lily could not find your vacation.',
+    ],
+    [
+      'get_account',
+      {},
+      'account:read',
+      { ...accountApi(), getSubscription: notFound },
+      'Lily could not find your account.',
+    ],
+    [
+      'get_care_history',
+      { plantId: PLANT_ID },
+      'plants:read',
+      { getCareLogs: () => notFound },
+      'Not found, or not one of your plants.',
+    ],
+  ])(
+    'answers a 404 under %s with what it looked for',
+    async (name, args, scope, api, text) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith([scope]),
+        api
+      )
+
+      expect(result).toEqual({ isError: true, text })
+    }
+  )
 })

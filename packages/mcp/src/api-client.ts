@@ -179,16 +179,19 @@ const API_TIMEOUT = Duration.seconds(15)
 // deadline report its own error first.
 const KNOWLEDGE_QUERY_TIMEOUT = Duration.seconds(45)
 
+export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
+
 /**
  * What an MCP client may see of a failed API call. The upstream message
- * carries the internal API URL, so it stays in the logs.
+ * carries the internal API URL, so it stays in the logs. `notFound` answers
+ * a 403 or a 404 and names what the caller looked for.
  */
-export const publicApiFailure = (error: ExternalServiceError): string =>
+export const publicApiFailure = (
+  error: ExternalServiceError,
+  notFound: string
+): string =>
   Match.value(error.statusCode).pipe(
-    Match.when(
-      Match.is(403, 404),
-      () => 'Not found, or not one of your plants.'
-    ),
+    Match.when(Match.is(403, 404), () => notFound),
     Match.when(429, () => 'Too many requests. Try again in a minute.'),
     Match.orElse(
       () => 'The Lily service could not complete this request. Try again later.'
