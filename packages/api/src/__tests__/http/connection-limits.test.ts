@@ -166,6 +166,38 @@ const PRODUCT_LIMITS: ReadonlyArray<
     },
   ],
   [
+    'a fertilization interval past a year on an edit',
+    updatePlant({ fertilizationFrequencyDays: 400 }),
+    {
+      _tag: 'ConnectionLimitError',
+      message: `fertilizationFrequencyDays: ${INTERVAL}`,
+    },
+  ],
+  [
+    'a repotting interval past a year on an edit',
+    updatePlant({ repottingFrequencyDays: 400 }),
+    {
+      _tag: 'ConnectionLimitError',
+      message: `repottingFrequencyDays: ${INTERVAL}`,
+    },
+  ],
+  [
+    'a pot wider than 1000 cm on an edit',
+    updatePlant({ potWidthCm: 1001 }),
+    {
+      _tag: 'ConnectionLimitError',
+      message: 'potWidthCm: A pot size is from 0 to 1000 cm',
+    },
+  ],
+  [
+    'a pot taller than 1000 cm on a new plant',
+    createPlant({ potHeightCm: 1001 }),
+    {
+      _tag: 'ConnectionLimitError',
+      message: 'potHeightCm: A pot size is from 0 to 1000 cm',
+    },
+  ],
+  [
     'a blank name on an edit',
     updatePlant({ name: '   ' }),
     {
