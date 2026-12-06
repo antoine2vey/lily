@@ -34,6 +34,11 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_care_tasks` | Pending tasks grouped as overdue, today and upcoming. Widget. |
 | `get_overdue_plants` | Only the overdue plants. Widget. |
 | `ask_plant_question` | A question to the knowledge base. Text only. |
+| `list_rooms` | The user's rooms and their canopy's rooms, with the number of plants in each. Text only. |
+| `get_care_history` | The logged care, newest first, of one plant or of every plant. Text only. |
+| `search_plant_catalog` | The catalog species that match a name, with their care needs. Text only. |
+| `get_vacation` | The user's vacation and its first and last day. Text only. |
+| `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 
@@ -44,7 +49,7 @@ The server also exposes two resources, `plant://{plantId}` and `care-schedule://
 3. The link opens `/verify` in the same browser. The server trades the link's code for an API token, stores it, and redirects to the client with an authorization code.
 4. The client exchanges the code at `/oauth/token` with PKCE (S256 only).
 
-Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. No tool needs `plants:delete`, `photos:write`, `account:read` or `account:write` yet.
+Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. No tool needs `plants:delete`, `photos:write` or `account:write` yet.
 
 ## Protocol behavior
 
