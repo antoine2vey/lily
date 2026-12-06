@@ -1,28 +1,39 @@
+import net from 'node:net'
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import {
   ClientMetadata,
+  ClientMetadataError,
   ClientMetadataNetwork,
+  ClientMetadataNetworkLive,
   type DocumentResponse,
   type ResolvedAddress,
 } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
-import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import {
+  OAuthError,
+  type OAuthService,
+  OAuthServiceLive,
+} from '@lily/mcp/auth/oauth-service'
 import { defectOf, failureOf } from '@lily/shared/testing'
 import {
   ConfigProvider,
+  DateTime,
   Duration,
   Effect,
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
 } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 const CLIENT_ID = 'https://client.example/oauth/metadata.json'
 const REDIRECT_URI = 'https://client.example/oauth/callback'
 const PUBLIC: ResolvedAddress = { address: '93.184.215.14', family: 4 }
+const LOOPBACK: ResolvedAddress = { address: '127.0.0.1', family: 4 }
 
 const documentJson = (fields: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -53,7 +64,7 @@ const fakeNetwork = ({
   answer = () => Effect.succeed(respond(documentJson())),
 }: {
   addresses?: ReadonlyArray<ResolvedAddress>
-  answer?: (url: URL) => Effect.Effect<DocumentResponse>
+  answer?: (url: URL) => Effect.Effect<DocumentResponse, ClientMetadataError>
 } = {}) => {
   const lookups: string[] = []
   const requests: Array<{
@@ -87,7 +98,7 @@ const clientMetadataLayer = (
 const resolve = (url: string) =>
   Effect.flatMap(ClientMetadata, (metadata) =>
     // The service takes a parsed URL; these tests only pass valid ones.
-    metadata.resolve(url as never)
+    metadata.resolve(url as never, Effect.void)
   )
 
 const run = <A, E>(
@@ -458,17 +469,103 @@ describe('ClientMetadata.resolve', () => {
   })
 })
 
+describe('ClientMetadataNetworkLive', () => {
+  it('connects to the address the lookup vetted, never to a second lookup of the host', async () => {
+    // A `.invalid` name never resolves (RFC 6761). The only way a connection
+    // reaches this listener is through the vetted address. It reads the TLS
+    // ClientHello and hangs up, so the fetch itself fails.
+    const hellos: Buffer[] = []
+    const listener = net.createServer((socket) =>
+      socket.once('data', (hello: Buffer) => {
+        hellos.push(hello)
+        socket.destroy()
+      })
+    )
+    await new Promise<void>((listening) =>
+      listener.listen(0, '127.0.0.1', listening)
+    )
+    const { port } = listener.address() as net.AddressInfo
+    const clientId = `https://cimd-pin.invalid:${port}/client.json`
+    const lookups: string[] = []
+    const network = Layer.effect(
+      ClientMetadataNetwork,
+      Effect.map(ClientMetadataNetwork, (live) => ({
+        lookup: (hostname: string) =>
+          Effect.sync(() => {
+            lookups.push(hostname)
+            return [LOOPBACK]
+          }),
+        get: live.get,
+      }))
+    ).pipe(Layer.provide(ClientMetadataNetworkLive))
+
+    const exit = await resolve(clientId).pipe(
+      Effect.provide(
+        clientMetadataLayer(network, { CLIENT_METADATA_ALLOW_LOOPBACK: 'true' })
+      ),
+      Effect.runPromiseExit
+    )
+    listener.close()
+
+    expect(failureOf(exit)).toMatchObject({
+      _tag: 'ClientMetadataError',
+      reason: 'unreachable',
+    })
+    expect(lookups).toEqual(['cimd-pin.invalid'])
+    expect(hellos).toHaveLength(1)
+    // A TLS handshake record whose SNI names the URL's host.
+    expect(hellos[0]?.[0]).toBe(0x16)
+    expect(hellos[0]?.includes('cimd-pin.invalid')).toBe(true)
+  })
+})
+
+/** A rate_limits table: counts per key, in one window that never ends. */
+const countingRepository = () => {
+  const counts = new Map<string, number>()
+  const layer = Layer.mock(OAuthRepository)({
+    countAttempt: (key) =>
+      Effect.sync(() => {
+        const count = (counts.get(key) ?? 0) + 1
+        counts.set(key, count)
+        return { count, windowStart: DateTime.nowUnsafe() }
+      }),
+  })
+  return { layer, counts }
+}
+
+const fromAddress = (ip: string) =>
+  HttpServerRequest.fromWeb(
+    new Request('http://localhost:3001/oauth/authorize', {
+      headers: { 'x-real-ip': ip },
+    })
+  )
+
 describe('authorization request with a metadata document client_id', () => {
-  const authorize = (params: Record<string, string>, network = fakeNetwork()) =>
-    parseAuthorizationRequest(new URLSearchParams(params)).pipe(
+  const authorizeAll = <A, E>(
+    effect: Effect.Effect<A, E, OAuthService>,
+    network = fakeNetwork(),
+    repository = countingRepository()
+  ) =>
+    effect.pipe(
       Effect.provide(
         OAuthServiceLive.pipe(
-          Layer.provide(Layer.mock(OAuthRepository)({})),
+          Layer.provide(repository.layer),
           Layer.provide(clientMetadataLayer(network.layer))
         )
       ),
       Effect.runPromiseExit
     )
+
+  const authorizeFrom = (ip: string, params: Record<string, string>) =>
+    parseAuthorizationRequest(new URLSearchParams(params)).pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        fromAddress(ip)
+      )
+    )
+
+  const authorize = (params: Record<string, string>, network = fakeNetwork()) =>
+    authorizeAll(authorizeFrom('203.0.113.7', params), network)
 
   const request = {
     client_id: CLIENT_ID,
@@ -503,18 +600,179 @@ describe('authorization request with a metadata document client_id', () => {
     })
   })
 
-  it('answers invalid_client with the reason when the document is refused', async () => {
+  it.each<[string, string, Parameters<typeof fakeNetwork>[0]]>([
+    [
+      'a private address',
+      'address',
+      { addresses: [{ address: '169.254.169.254', family: 4 }] },
+    ],
+    ['no address', 'unreachable', { addresses: [] }],
+    [
+      'a refused connection',
+      'unreachable',
+      {
+        answer: () =>
+          Effect.fail(new ClientMetadataError({ reason: 'unreachable' })),
+      },
+    ],
+    [
+      'a redirect',
+      'status',
+      { answer: () => Effect.succeed(respond('', { status: 302 })) },
+    ],
+  ])(
+    'answers %s with the one fetch description, and logs the reason',
+    async (_, reason, network) => {
+      const warnings: unknown[] = []
+      const capture = Logger.make(({ logLevel, message }) => {
+        if (logLevel === 'Warn') warnings.push(message)
+      })
+
+      const exit = await authorizeAll(
+        authorizeFrom('203.0.113.7', request).pipe(
+          Effect.provide(Logger.layer([capture]))
+        ),
+        fakeNetwork(network)
+      )
+
+      expect(failureOf(exit)).toEqual(
+        new OAuthError({
+          error: 'invalid_client',
+          error_description:
+            'The client metadata document could not be fetched',
+        })
+      )
+      expect(warnings).toEqual([
+        [
+          'Refused a client metadata document',
+          { reason, host: 'client.example' },
+        ],
+      ])
+    }
+  )
+
+  it('names the problem when the document itself is wrong', async () => {
     const network = fakeNetwork({
-      addresses: [{ address: '169.254.169.254', family: 4 }],
+      answer: () =>
+        Effect.succeed(
+          respond(documentJson({ client_id: 'https://other.example/x.json' }))
+        ),
     })
 
     const exit = await authorize(request, network)
 
-    expect(failureOf(exit)).toMatchObject({
-      _tag: 'OAuthError',
-      error: 'invalid_client',
-      error_description:
-        'The client_id host resolves to a private, loopback or reserved address',
+    expect(failureOf(exit)).toEqual(
+      new OAuthError({
+        error: 'invalid_client',
+        error_description:
+          'The client_id in the client metadata document differs from its URL',
+      })
+    )
+  })
+
+  it('accepts a client_id of 2048 characters and refuses a longer one before any lookup', async () => {
+    const base = 'https://client.example/'
+    const ofLength = (length: number) =>
+      `${base}${'a'.repeat(length - base.length)}`
+    const echo = fakeNetwork({
+      answer: (url) =>
+        Effect.succeed(respond(documentJson({ client_id: url.href }))),
+    })
+    const tooLong = fakeNetwork()
+
+    const longest = await authorize(
+      { ...request, client_id: ofLength(2048) },
+      echo
+    )
+    const refused = await authorize(
+      { ...request, client_id: ofLength(2049) },
+      tooLong
+    )
+
+    expect(Exit.isSuccess(longest)).toBe(true)
+    expect(failureOf(refused)).toEqual(
+      new OAuthError({
+        error: 'invalid_client',
+        error_description:
+          'The client_id is not a valid client metadata document URL',
+      })
+    )
+    expect(tooLong.lookups).toEqual([])
+  })
+
+  describe('document fetch limit', () => {
+    const documentAt = (n: number) => `https://client.example/clients/${n}.json`
+    const echo = () =>
+      fakeNetwork({
+        answer: (url) =>
+          Effect.succeed(respond(documentJson({ client_id: url.href }))),
+      })
+    const forDocument = (n: number) => ({
+      ...request,
+      client_id: documentAt(n),
+    })
+
+    it('refuses the 31st fetch from one address in the hour before any lookup, with RateLimit-Policy and Retry-After', async () => {
+      const network = echo()
+
+      const exit = await authorizeAll(
+        Effect.gen(function* () {
+          for (let n = 1; n <= 30; n++) {
+            yield* authorizeFrom('203.0.113.7', forDocument(n))
+          }
+          return yield* authorizeFrom('203.0.113.7', forDocument(31))
+        }),
+        network
+      )
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'TooManyDocumentFetches',
+        headers: {
+          'RateLimit-Policy': '"client-metadata-fetch";q=30;w=3600',
+          RateLimit: '"client-metadata-fetch";a=0;w=3600',
+          'Retry-After': '3600',
+        },
+      })
+      expect(network.lookups).toHaveLength(30)
+    })
+
+    it('still serves a cached document to an address past its quota, and counts each address apart', async () => {
+      const network = echo()
+
+      const exit = await authorizeAll(
+        Effect.gen(function* () {
+          for (let n = 1; n <= 31; n++) {
+            yield* Effect.exit(authorizeFrom('203.0.113.7', forDocument(n)))
+          }
+          const cached = yield* authorizeFrom('203.0.113.7', forDocument(1))
+          const otherAddress = yield* authorizeFrom(
+            '198.51.100.9',
+            forDocument(32)
+          )
+          return [cached.clientId, otherAddress.clientId]
+        }),
+        network
+      )
+
+      expect(exit).toEqual(Exit.succeed([documentAt(1), documentAt(32)]))
+      expect(network.lookups).toHaveLength(31)
+    })
+
+    it('counts only fetches, so a returning client is never limited', async () => {
+      const repository = countingRepository()
+      const network = fakeNetwork()
+
+      const exit = await authorizeAll(
+        authorizeFrom('203.0.113.7', request).pipe(
+          Effect.repeat({ times: 99 })
+        ),
+        network,
+        repository
+      )
+
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(network.requests).toHaveLength(1)
+      expect([...repository.counts.values()]).toEqual([1])
     })
   })
 

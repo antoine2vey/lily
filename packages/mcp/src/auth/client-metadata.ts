@@ -29,11 +29,18 @@ export const RedirectUri = Schema.String.check(
   description: `An absolute URI whose scheme is not ${Array.join(Array.fromIterable(SCRIPT_SCHEMES), ' ')}`,
 })
 
+const MAX_CLIENT_ID_LENGTH = 2048
+
 // The URL must equal its parsed form, so the URL Lily fetches is the
 // client_id byte for byte, and a client_id with dot segments, an upper-case
-// host or a default port is refused rather than rewritten.
+// host or a default port is refused rather than rewritten. The length bound
+// keeps the client_id within what the oauth_clients primary key can index.
 const isClientMetadataUrl = (clientId: string) => {
-  if (!URL.canParse(clientId) || pipe(clientId, String.includes('#'))) {
+  if (
+    clientId.length > MAX_CLIENT_ID_LENGTH ||
+    !URL.canParse(clientId) ||
+    pipe(clientId, String.includes('#'))
+  ) {
     return false
   }
   const url = new URL(clientId)
@@ -49,7 +56,7 @@ const isClientMetadataUrl = (clientId: string) => {
 /**
  * A client_id that is the URL of a client ID metadata document
  * (draft-ietf-oauth-client-id-metadata-document): https, a path other than
- * `/`, no userinfo and no fragment.
+ * `/`, no userinfo, no fragment and at most 2048 characters.
  */
 export const ClientMetadataUrl = Schema.String.check(
   Schema.makeFilter(isClientMetadataUrl, {
@@ -90,13 +97,17 @@ const decodeDocument = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ClientMetadataDocument)
 )
 
+const NOT_FETCHED = 'The client metadata document could not be fetched'
+
+// One description for every network failure, so a caller cannot tell a host
+// that resolves to a private address from one that is down, closed or slow.
+// The reason itself goes to the server log.
 export const CLIENT_METADATA_REFUSALS = {
   url: 'The client_id is not a valid client metadata document URL',
-  address:
-    'The client_id host resolves to a private, loopback or reserved address',
-  unreachable: 'The client metadata document could not be fetched',
-  status: 'The client metadata document URL did not answer 200',
-  timeout: 'The client metadata document took longer than 5 seconds',
+  address: NOT_FETCHED,
+  unreachable: NOT_FETCHED,
+  status: NOT_FETCHED,
+  timeout: NOT_FETCHED,
   too_large: 'The client metadata document is larger than 64 KB',
   invalid: 'The client metadata document is not valid client metadata',
   client_id:
@@ -380,7 +391,8 @@ const fetchDocument = (
 /**
  * Reads a client's metadata document from its client_id URL and keeps valid
  * documents in a bounded cache for their HTTP lifetime. A refusal is never
- * cached, so the next authorization fetches again.
+ * cached, so the next authorization fetches again. `onColdFetch` runs before
+ * a fetch and not on a cache hit; its failure stops the fetch.
  */
 export class ClientMetadata extends Context.Service<ClientMetadata>()(
   'ClientMetadata',
@@ -407,10 +419,20 @@ export class ClientMetadata extends Context.Service<ClientMetadata>()(
         }
       )
       return {
-        resolve: (
-          url: ClientMetadataUrl
-        ): Effect.Effect<ClientMetadataDocument, ClientMetadataError> =>
-          Cache.get(cache, url).pipe(Effect.map(({ document }) => document)),
+        resolve: <E, R>(
+          url: ClientMetadataUrl,
+          onColdFetch: Effect.Effect<void, E, R>
+        ): Effect.Effect<ClientMetadataDocument, ClientMetadataError | E, R> =>
+          Cache.getOption(cache, url).pipe(
+            Effect.flatMap(
+              Option.match({
+                onSome: Effect.succeed,
+                onNone: () =>
+                  Effect.andThen(onColdFetch, Cache.get(cache, url)),
+              })
+            ),
+            Effect.map(({ document }) => document)
+          ),
       }
     }),
   }

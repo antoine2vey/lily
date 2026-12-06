@@ -21,7 +21,7 @@
     "dev": "bun --watch src/index.ts",
     "start": "bun run src/index.ts",
     "tsc": "tsc --noEmit --tsBuildInfoFile tsconfig.check.tsbuildinfo",
-    "test": "vitest run",
+    "test": "bun --bun vitest run",
     "lint": "bunx --bun biome check .",
     "lint:fix": "bunx --bun biome check --write .",
     "clean": "rm -rf dist"

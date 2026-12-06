@@ -1,5 +1,6 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import { errorPage, escapeHtml } from '@lily/mcp/auth/html'
+import { TOO_MANY_DOCUMENT_FETCHES } from '@lily/mcp/auth/oauth-service'
 import { McpServerUrl } from '@lily/mcp/config'
 import { Data, Effect, pipe, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -249,6 +250,13 @@ export const consentHandler = Effect.gen(function* () {
     OAuthError: (err) =>
       Effect.succeed(
         errorPage('Cannot connect to Lily', err.error_description)
+      ),
+    TooManyDocumentFetches: ({ headers }) =>
+      Effect.succeed(
+        HttpServerResponse.setHeaders(
+          errorPage('Cannot connect to Lily', TOO_MANY_DOCUMENT_FETCHES, 429),
+          headers
+        )
       ),
     SqlError: () =>
       Effect.succeed(

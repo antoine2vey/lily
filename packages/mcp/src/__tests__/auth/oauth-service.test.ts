@@ -11,7 +11,12 @@ import {
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { failureOf } from '@lily/shared/testing'
 import { Array, DateTime, Effect, Layer, Option, pipe } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import { beforeEach, describe, expect, it } from 'vitest'
+
+const REQUESTER = HttpServerRequest.fromWeb(
+  new Request('http://localhost:3001/oauth/authorize')
+)
 
 const createInMemoryOAuthRepository = () => {
   const clients: OAuthClient[] = []
@@ -161,7 +166,7 @@ describe('OAuthService', () => {
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const service = yield* OAuthService
-          return yield* service.getClient('nonexistent')
+          return yield* service.getClient('nonexistent', REQUESTER)
         }).pipe(Effect.provide(serviceLayer))
       )
 
@@ -176,7 +181,10 @@ describe('OAuthService', () => {
             redirect_uris: ['http://localhost:3000/callback'],
             client_name: 'Test App',
           })
-          const found = yield* service.getClient(registered.client_id)
+          const found = yield* service.getClient(
+            registered.client_id,
+            REQUESTER
+          )
           return { registered, found }
         }).pipe(Effect.provide(serviceLayer))
       )

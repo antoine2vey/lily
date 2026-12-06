@@ -11,6 +11,11 @@ import {
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import {
+  databaseRateLimitOutcome,
+  RATE_LIMIT_POLICIES,
+  rateLimitKey,
+} from '@lily/mcp/rate-limit'
+import {
   Array,
   Context,
   DateTime,
@@ -22,6 +27,7 @@ import {
   pipe,
   Schema,
 } from 'effect'
+import type { HttpServerRequest } from 'effect/http'
 import type { SqlError } from 'effect/sql/SqlError'
 
 const ACCESS_TOKEN_LIFETIME = Duration.hours(1)
@@ -32,11 +38,17 @@ export interface IOAuthService {
   /**
    * A registered client from the database, or, for an https client_id, the
    * client its metadata document describes. A document that cannot be read
-   * or is not valid fails with invalid_client.
+   * or is not valid fails with invalid_client. A fetch the cache does not
+   * answer counts against the requester's address, and past the quota fails
+   * with TooManyDocumentFetches before any fetch.
    */
   readonly getClient: (
-    clientId: string
-  ) => Effect.Effect<Option.Option<OAuthClient>, OAuthError | SqlError>
+    clientId: string,
+    requester: HttpServerRequest.HttpServerRequest
+  ) => Effect.Effect<
+    Option.Option<OAuthClient>,
+    OAuthError | TooManyDocumentFetches | SqlError
+  >
 
   readonly registerClient: (params: {
     readonly redirect_uris: readonly string[]
@@ -116,6 +128,16 @@ export class OAuthError extends Schema.TaggedError<
   error_description: Schema.String,
 }) {}
 
+export const TOO_MANY_DOCUMENT_FETCHES =
+  'Too many client metadata document fetches from this address, try again later'
+
+export class TooManyDocumentFetches extends Schema.TaggedError<
+  TooManyDocumentFetches,
+  { readonly brand: unique symbol }
+>()('TooManyDocumentFetches', {
+  headers: Schema.Record(Schema.String, Schema.String),
+}) {}
+
 export class AccessTokenNotFound extends Schema.TaggedError<
   AccessTokenNotFound,
   { readonly brand: unique symbol }
@@ -164,29 +186,61 @@ export const OAuthServiceLive = Layer.effect(
     const repo = yield* OAuthRepository
     const clientMetadata = yield* ClientMetadata
 
-    const getDocumentClient = (clientId: string) =>
+    const countDocumentFetch = (
+      requester: HttpServerRequest.HttpServerRequest
+    ) =>
+      Effect.gen(function* () {
+        const policy = RATE_LIMIT_POLICIES.documentFetch
+        const attempt = yield* repo.countAttempt(
+          rateLimitKey(policy, requester),
+          policy.windowSeconds
+        )
+        const { exceeded, headers } = databaseRateLimitOutcome(
+          policy,
+          attempt,
+          yield* DateTime.now
+        )
+        if (exceeded) {
+          return yield* new TooManyDocumentFetches({ headers })
+        }
+      })
+
+    const getDocumentClient = (
+      clientId: string,
+      requester: HttpServerRequest.HttpServerRequest
+    ) =>
       Schema.decodeEffect(ClientMetadataUrl)(clientId).pipe(
         Effect.mapError(() => new ClientMetadataError({ reason: 'url' })),
-        Effect.flatMap(clientMetadata.resolve),
+        Effect.flatMap((url) =>
+          clientMetadata.resolve(url, countDocumentFetch(requester))
+        ),
         Effect.map((document) =>
           Option.some<OAuthClient>({
             client_id: document.client_id,
             redirect_uris: document.redirect_uris,
           })
         ),
-        Effect.mapError(
-          (refusal) =>
-            new OAuthError({
-              error: 'invalid_client',
-              error_description: CLIENT_METADATA_REFUSALS[refusal.reason],
-            })
+        Effect.catchTag('ClientMetadataError', ({ reason }) =>
+          Effect.logWarning('Refused a client metadata document', {
+            reason,
+            host: new URL(clientId).host,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new OAuthError({
+                  error: 'invalid_client',
+                  error_description: CLIENT_METADATA_REFUSALS[reason],
+                })
+              )
+            )
+          )
         )
       )
 
     return {
-      getClient: (clientId) =>
+      getClient: (clientId, requester) =>
         namesMetadataDocument(clientId)
-          ? getDocumentClient(clientId)
+          ? getDocumentClient(clientId, requester)
           : repo.getClient(clientId),
 
       registerClient: (params) => repo.registerClient(params),

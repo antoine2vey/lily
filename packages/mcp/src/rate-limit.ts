@@ -1,6 +1,15 @@
 import { problemResponse } from '@lily/mcp/problem'
 import { clientIp } from '@lily/shared/services/http/client-ip'
-import { Clock, Effect, HashMap, Option, pipe, Ref } from 'effect'
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  HashMap,
+  Option,
+  pipe,
+  Ref,
+} from 'effect'
 import {
   FindMyWay,
   HttpRouter,
@@ -27,6 +36,14 @@ export const RATE_LIMIT_POLICIES = {
   registration: {
     name: 'oauth-register',
     quota: 300,
+    windowSeconds: 3600,
+    counter: 'database',
+  },
+  // Counts only the fetches a cache miss starts, so a client whose document
+  // is cached is never limited.
+  documentFetch: {
+    name: 'client-metadata-fetch',
+    quota: 30,
     windowSeconds: 3600,
     counter: 'database',
   },
@@ -116,6 +133,24 @@ export const rateLimitOutcome = (
       : headers,
   }
 }
+
+/** The outcome of one attempt counted in the `rate_limits` table. */
+export const databaseRateLimitOutcome = (
+  policy: RateLimitPolicy,
+  { count, windowStart }: { count: number; windowStart: DateTime.Utc },
+  now: DateTime.Utc
+) =>
+  rateLimitOutcome(
+    policy,
+    count,
+    Math.max(
+      1,
+      Math.ceil(
+        policy.windowSeconds -
+          Duration.toSeconds(DateTime.distance(windowStart, now))
+      )
+    )
+  )
 
 interface FixedWindow {
   readonly index: number
