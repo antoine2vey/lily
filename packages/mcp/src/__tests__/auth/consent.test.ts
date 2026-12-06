@@ -5,6 +5,7 @@ import {
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import {
   Array,
   ConfigProvider,
@@ -29,14 +30,17 @@ type Registered = Omit<OAuthClient, 'client_id' | 'redirect_uris'>
 
 const render = async (
   getClient: OAuthRepository['Service']['getClient'],
-  params: Record<string, string>
+  params: Record<string, string>,
+  headers: Record<string, string> = {}
 ) => {
   const response = await Effect.runPromise(
     consentHandler.pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
         HttpServerRequest.fromWeb(
-          new Request(`${SERVER_URL}/consent?${new URLSearchParams(params)}`)
+          new Request(`${SERVER_URL}/consent?${new URLSearchParams(params)}`, {
+            headers,
+          })
         )
       ),
       Effect.provide(
@@ -413,5 +417,137 @@ describe('GET /consent', () => {
     expect(html).toContain('Something went wrong.')
     expect(html).not.toContain('database unreachable')
     expect(html).not.toContain('<form')
+  })
+
+  describe('what the connection may do', () => {
+    /** The page a ChatGPT connection gets for `extra` request parameters. */
+    const pageFor = (
+      extra: Record<string, string>,
+      headers: Record<string, string> = {}
+    ) =>
+      render(
+        () =>
+          Effect.succeedSome({
+            client_id: CLIENT_ID,
+            redirect_uris: [CHATGPT],
+          }),
+        { ...paramsFor(CHATGPT), ...extra },
+        headers
+      )
+
+    const scopeItems = (html: string) =>
+      pipe(
+        html,
+        String.matchAll(/<li>([\s\S]*?)<\/li>/g),
+        Array.fromIterable,
+        Array.map((match) =>
+          pipe(
+            Array.get(match, 1),
+            Option.getOrElse(() => '')
+          )
+        )
+      )
+
+    it('lists exactly the scopes the client asks for, each with what it allows', async () => {
+      const { html } = await pageFor({ scope: 'plants:read account:read' })
+
+      expect(scopeItems(html)).toEqual([
+        'Read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog <code>plants:read</code>',
+        'Read your profile, your settings, your vacation and your subscription plan <code>account:read</code>',
+      ])
+    })
+
+    it('lists the seven scopes a client gets when it asks for none', async () => {
+      const { html } = await pageFor({})
+
+      expect(
+        Array.map(scopeItems(html), (item) =>
+          pipe(
+            item,
+            String.match(/<code>(.*)<\/code>$/),
+            Option.flatMap((m) => Array.get(m, 1)),
+            Option.getOrElse(() => '')
+          )
+        )
+      ).toEqual([...SCOPES_SUPPORTED])
+      expect(scopeItems(html)[4]).toBe(
+        'Search Lily&#39;s plant care knowledge base <code>knowledge:read</code>'
+      )
+    })
+
+    it('refuses a scope it does not know, without writing it on the page', async () => {
+      const { status, html } = await pageFor({
+        scope: 'plants:read <script>alert(1)</script>',
+      })
+
+      expect(status).toBe(400)
+      expect(html).not.toContain('<script>alert')
+      expect(html).not.toContain('<form')
+    })
+  })
+
+  describe('the terms', () => {
+    const notice = (html: string) =>
+      inner(html, /<p class="terms">([\s\S]*?)<\/p>/)
+
+    it("shows the app's notice with its links to the terms and the privacy policy", async () => {
+      const { html } = await consentPage(CHATGPT)
+
+      expect(text(notice(html))).toBe(
+        'By continuing, you agree to our Terms of Service and Privacy Policy'
+      )
+      expect(Option.getOrElse(notice(html), () => '')).toContain(
+        '<a href="https://withlily.app/en/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>'
+      )
+      expect(Option.getOrElse(notice(html), () => '')).toContain(
+        '<a href="https://withlily.app/en/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>'
+      )
+      expect(html).toContain('No Lily account yet? The same link creates one.')
+    })
+  })
+
+  describe("the browser's language", () => {
+    const pageIn = (acceptLanguage: string) =>
+      render(
+        () =>
+          Effect.succeedSome({
+            client_id: CLIENT_ID,
+            redirect_uris: [CHATGPT],
+          }),
+        { ...paramsFor(CHATGPT), scope: 'plants:read' },
+        { 'accept-language': acceptLanguage }
+      )
+
+    it('writes the page in French for a browser that prefers French', async () => {
+      const { html } = await pageIn('fr-FR,fr;q=0.9,en;q=0.8')
+
+      expect(html).toContain('<html lang="fr">')
+      expect(headline(html)).toBe('chatgpt.com veut accéder à vos plantes')
+      expect(html).toContain(
+        '<li>Lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes <code>plants:read</code></li>'
+      )
+      expect(text(inner(html, /<p class="terms">([\s\S]*?)<\/p>/))).toBe(
+        'En continuant, vous acceptez nos Conditions d&#39;utilisation et notre Politique de confidentialité'
+      )
+      expect(html).toContain('href="https://withlily.app/fr/terms"')
+      expect(html).toContain('href="https://withlily.app/fr/privacy"')
+      expect(html).toContain('<input type="hidden" name="language" value="fr">')
+    })
+
+    it.each([
+      ['English first', 'en-US,fr;q=0.5', 'en'],
+      ['French weighted above English', 'en;q=0.5, fr;q=0.9', 'fr'],
+      ['a language Lily does not speak', 'de-DE,de;q=0.9', 'en'],
+      ['French refused', 'fr;q=0', 'en'],
+      ['an empty header', '', 'en'],
+    ])('picks %s', async (_, acceptLanguage, language) => {
+      const { html } = await pageIn(acceptLanguage)
+
+      expect(html).toContain(`<html lang="${language}">`)
+      expect(html).toContain(
+        `<input type="hidden" name="language" value="${language}">`
+      )
+      expect(html).toContain(`href="https://withlily.app/${language}/terms"`)
+    })
   })
 })

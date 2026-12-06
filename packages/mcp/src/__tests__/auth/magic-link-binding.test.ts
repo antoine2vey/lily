@@ -1,5 +1,6 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { signApiJwt } from '@lily/mcp/__tests__/mocks/api-jwt'
+import type { IApiClient } from '@lily/mcp/api-client'
 import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { confirmHandler } from '@lily/mcp/auth/confirm'
 import {
@@ -9,6 +10,7 @@ import {
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { verifyHandler } from '@lily/mcp/auth/verify'
+import { ExternalServiceError } from '@lily/shared'
 import { ConfigProvider, Effect, Layer, Option } from 'effect'
 import { Cookies, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { describe, expect, it } from 'vitest'
@@ -30,6 +32,9 @@ const authorizationParams = {
   scope: 'plants:read',
   resource: `${SERVER_URL}/mcp`,
 }
+
+type SendMagicLinkParams = Parameters<IApiClient['sendMagicLink']>[0]
+type IssueServiceTokenParams = Parameters<IApiClient['issueServiceToken']>[0]
 
 const authResponse = {
   user: {
@@ -55,12 +60,10 @@ const authResponse = {
 const makeHarness = ({
   signs = (asked: ReadonlyArray<string>): ReadonlyArray<string> | null => asked,
   email = 'alice@example.com',
+  sendFails = Option.none<ExternalServiceError>(),
 } = {}) => {
-  const magicLinks: Array<{ email: string; callbackUrl: string }> = []
-  const serviceTokenCalls: Array<{
-    magicLinkCode: string
-    scopes: ReadonlyArray<string>
-  }> = []
+  const magicLinks: Array<SendMagicLinkParams> = []
+  const serviceTokenCalls: Array<IssueServiceTokenParams> = []
   const authCodes: AuthorizationCode[] = []
   const issued: string[] = []
 
@@ -82,14 +85,21 @@ const makeHarness = ({
     ),
     createMockApiClient({
       sendMagicLink: (params) =>
-        Effect.sync(() => {
-          magicLinks.push(params)
-          return { message: 'sent' }
+        Option.match(sendFails, {
+          onNone: () =>
+            Effect.sync(() => {
+              magicLinks.push(params)
+              return { message: 'sent' }
+            }),
+          onSome: Effect.fail,
         }),
-      issueServiceToken: ({ magicLinkCode, scopes }) =>
+      issueServiceToken: (params) =>
         Effect.promise(async () => {
-          serviceTokenCalls.push({ magicLinkCode, scopes })
-          const accessToken = await signApiJwt({ email, scopes: signs(scopes) })
+          serviceTokenCalls.push(params)
+          const accessToken = await signApiJwt({
+            email,
+            scopes: signs(params.scopes),
+          })
           issued.push(accessToken)
           return { ...authResponse, accessToken }
         }),
@@ -118,14 +128,24 @@ const makeHarness = ({
 
   const confirm = (
     params: Record<string, string>,
-    email = 'alice@example.com'
+    email = 'alice@example.com',
+    {
+      form = {},
+      headers = {},
+    }: {
+      form?: Record<string, string>
+      headers?: Record<string, string>
+    } = {}
   ) =>
     run(
       confirmHandler,
       new Request(`${SERVER_URL}/confirm?${new URLSearchParams(params)}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ email }).toString(),
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          ...headers,
+        },
+        body: new URLSearchParams({ email, ...form }).toString(),
       })
     )
 
@@ -133,9 +153,13 @@ const makeHarness = ({
     run(verifyHandler, new Request(url, { headers: cookie ? { cookie } : {} }))
 
   /** Runs the whole sign-in in one browser and returns the response to the emailed link. */
-  const signIn = async (params: Record<string, string>, magicCode: string) => {
+  const signIn = async (
+    params: Record<string, string>,
+    magicCode: string,
+    form: Record<string, string> = {}
+  ) => {
     magicLinks.length = 0
-    const confirmed = await confirm(params)
+    const confirmed = await confirm(params, 'alice@example.com', { form })
     const [setCookie] = setCookieHeaders(confirmed)
     return verify(
       `${magicLinks[0]?.callbackUrl}&code=${magicCode}`,
@@ -159,6 +183,15 @@ const bodyText = (response: HttpServerResponse.HttpServerResponse) =>
 
 const setCookieHeaders = (response: HttpServerResponse.HttpServerResponse) =>
   Cookies.toSetCookieHeaders(response.cookies)
+
+const apiFailure = (statusCode: number) =>
+  new ExternalServiceError({
+    service: 'api',
+    method: 'POST',
+    url: 'http://api.internal/internal/magic-link',
+    statusCode,
+    message: `StatusCode: non 2xx status code (${statusCode})`,
+  })
 
 const cookiePair = (setCookie: string) => setCookie.split(';')[0] ?? ''
 
@@ -236,7 +269,7 @@ describe('magic link binding', () => {
     expect(location.origin + location.pathname).toBe(REDIRECT_URI)
     expect(location.searchParams.get('state')).toBe('state-1')
     expect(harness.serviceTokenCalls).toEqual([
-      { magicLinkCode: 'magic-1', scopes: ['plants:read'] },
+      { magicLinkCode: 'magic-1', scopes: ['plants:read'], language: 'en' },
     ])
     expect(harness.authCodes).toHaveLength(1)
     expect(location.searchParams.get('code')).toBe(
@@ -262,7 +295,7 @@ describe('magic link binding', () => {
 
       expect(response.status).toBe(302)
       expect(harness.serviceTokenCalls).toEqual([
-        { magicLinkCode: 'magic-1', scopes: ['plants:read'] },
+        { magicLinkCode: 'magic-1', scopes: ['plants:read'], language: 'en' },
       ])
       expect(harness.authCodes[0]?.apiSession).toEqual(
         Option.some({
@@ -319,6 +352,107 @@ describe('magic link binding', () => {
       expect(response.status).toBe(400)
       expect(await bodyText(response)).toContain('Service unavailable')
       expect(harness.authCodes).toEqual([])
+    })
+  })
+
+  describe('a sign-in that may create an account', () => {
+    it('sends the link in the language of the consent page, for the address of the browser', async () => {
+      const harness = makeHarness()
+
+      await harness.confirm(authorizationParams, 'alice@example.com', {
+        form: { language: 'fr' },
+        headers: { 'x-real-ip': '203.0.113.7', 'accept-language': 'en' },
+      })
+
+      expect(harness.magicLinks).toMatchObject([
+        { language: 'fr', clientIp: '203.0.113.7' },
+      ])
+    })
+
+    it("falls back to the browser's language when the form names none Lily speaks", async () => {
+      const harness = makeHarness()
+
+      await harness.confirm(authorizationParams, 'alice@example.com', {
+        form: { language: 'de' },
+        headers: { 'accept-language': 'fr-CA,en;q=0.8' },
+      })
+
+      expect(harness.magicLinks).toMatchObject([{ language: 'fr' }])
+    })
+
+    it('gives the API the zone and language of the browser that asked for the link', async () => {
+      const harness = makeHarness()
+
+      const response = await harness.signIn(authorizationParams, 'magic-1', {
+        timezone: 'Europe/Paris',
+        language: 'fr',
+      })
+
+      expect(response.status).toBe(302)
+      expect(harness.serviceTokenCalls).toEqual([
+        {
+          magicLinkCode: 'magic-1',
+          scopes: ['plants:read'],
+          timezone: 'Europe/Paris',
+          language: 'fr',
+        },
+      ])
+    })
+
+    it('drops a zone that does not resolve, and still signs in', async () => {
+      const harness = makeHarness()
+
+      const response = await harness.signIn(authorizationParams, 'magic-1', {
+        timezone: '<script>alert(1)</script>',
+      })
+
+      expect(response.status).toBe(302)
+      expect(harness.serviceTokenCalls).toEqual([
+        { magicLinkCode: 'magic-1', scopes: ['plants:read'], language: 'en' },
+      ])
+    })
+
+    it.each([
+      [
+        'en',
+        'Too many sign-in links were requested. Wait a few minutes, then try again.',
+      ],
+      [
+        'fr',
+        'Trop de liens de connexion ont été demandés. Patientez quelques minutes, puis réessayez.',
+      ],
+    ])(
+      'answers 429 with a sentence in %s when the API refuses another link',
+      async (language, sentence) => {
+        const harness = makeHarness({
+          sendFails: Option.some(apiFailure(429)),
+        })
+
+        const response = await harness.confirm(
+          authorizationParams,
+          'alice@example.com',
+          { form: { language } }
+        )
+
+        expect(response.status).toBe(429)
+        expect(JSON.parse(await bodyText(response))).toEqual({
+          error: sentence,
+        })
+        expect(setCookieHeaders(response)).toEqual([])
+      }
+    )
+
+    it('answers 500 when the API fails for another reason', async () => {
+      const harness = makeHarness({
+        sendFails: Option.some(apiFailure(503)),
+      })
+
+      const response = await harness.confirm(authorizationParams)
+
+      expect(response.status).toBe(500)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        error: 'Request failed. Please try again.',
+      })
     })
   })
 })

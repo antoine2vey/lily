@@ -1208,7 +1208,7 @@ export const en = {
       heading: 'Sign-in and permissions',
       blocks: [
         'The server uses OAuth 2.1. Your AI client registers itself through dynamic client registration and signs you in with PKCE (S256), so you never paste a key or a password into the assistant.',
-        'To approve the connection, enter the email address of your Lily account. Lily sends a sign-in link to that address. Open it in the same browser to finish connecting.',
+        'To approve the connection, check the permissions the page lists, then enter your email address. Lily sends a sign-in link to that address. Open it in the same browser to finish connecting. If the address has no Lily account yet, the link creates one.',
         {
           title: 'Scopes',
           list: scopeLines('en'),

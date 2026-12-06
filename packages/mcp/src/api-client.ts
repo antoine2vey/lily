@@ -106,12 +106,18 @@ export interface IApiClient {
     readonly email: string
     readonly callbackUrl: string
     readonly language?: LanguageCode | undefined
+    readonly clientIp?: string | undefined
   }) => Effect.Effect<typeof MagicLinkSent.Type, ExternalServiceError>
 
-  /** Signs the user in to the API with a session limited to `scopes`. */
+  /**
+   * Signs the user in to the API with a session limited to `scopes`. An
+   * email without an account gets one, in `timezone` and `language`.
+   */
   readonly issueServiceToken: (params: {
     readonly magicLinkCode: string
     readonly scopes: Array.NonEmptyReadonlyArray<Scope>
+    readonly timezone?: string | undefined
+    readonly language?: LanguageCode | undefined
   }) => Effect.Effect<AuthResponse, ExternalServiceError>
 
   // ── Authenticated endpoints (JWT injected via HttpClient interceptor)

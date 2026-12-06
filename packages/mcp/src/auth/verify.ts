@@ -29,9 +29,10 @@ const SAME_BROWSER_MESSAGE =
  *
  * Flow:
  * 1. Matches the cookie against the pending id in the URL
- * 2. Calls ApiClient.issueServiceToken({ magicLinkCode, scopes }) to
- *    validate the magic link and obtain an API JWT limited to the scopes of
- *    the authorization, with the user profile
+ * 2. Calls ApiClient.issueServiceToken to validate the magic link and
+ *    obtain an API JWT limited to the scopes of the authorization, with the
+ *    user profile. An email without an account gets one, in the zone and
+ *    language the consent page sent
  * 3. Creates an OAuth authorization code that keeps that API session. The
  *    code exchange makes it the session of this user and client, so an
  *    authorization the client never redeems changes nothing
@@ -61,11 +62,19 @@ export const verifyHandler = Effect.gen(function* () {
   if (Option.isNone(pending)) {
     return errorHtml(SAME_BROWSER_MESSAGE)
   }
-  const { clientId, redirectUri, codeChallenge, scopes, state, resource } =
-    pending.value
+  const {
+    clientId,
+    redirectUri,
+    codeChallenge,
+    scopes,
+    state,
+    resource,
+    timezone,
+    language,
+  } = pending.value
 
   const authResponse = yield* apiClient
-    .issueServiceToken({ magicLinkCode: code, scopes })
+    .issueServiceToken({ magicLinkCode: code, scopes, timezone, language })
     .pipe(
       Effect.catchTag('ExternalServiceError', (err) =>
         Effect.fail(

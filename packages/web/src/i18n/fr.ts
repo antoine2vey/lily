@@ -1224,7 +1224,7 @@ export const fr = {
       heading: 'Connexion et autorisations',
       blocks: [
         'Le serveur utilise OAuth 2.1. Votre client IA s’enregistre par enregistrement dynamique de client et vous connecte avec PKCE (S256), et vous ne collez jamais de clé ni de mot de passe dans l’assistant.',
-        'Pour autoriser la connexion, saisissez l’adresse e-mail de votre compte Lily. Lily envoie un lien de connexion à cette adresse. Ouvrez-le dans le même navigateur pour terminer.',
+        'Pour autoriser la connexion, vérifiez les autorisations que la page liste, puis saisissez votre adresse e-mail. Lily envoie un lien de connexion à cette adresse. Ouvrez-le dans le même navigateur pour terminer. Si l’adresse n’a pas encore de compte Lily, le lien en crée un.',
         {
           title: 'Portées',
           list: scopeLines('fr'),

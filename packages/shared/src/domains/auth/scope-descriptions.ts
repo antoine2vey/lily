@@ -2,9 +2,7 @@ import type { LanguageCode } from '../user/schema'
 
 /**
  * What each scope lets a connection do. The keys are the scopes Lily
- * supports. The consent page, the OpenAPI document and the /mcp page of the
- * website all read this text, so it holds no Effect import: the website
- * bundles it as plain data.
+ * supports. The website bundles this module, so it imports no Effect value.
  */
 export const SCOPE_DESCRIPTIONS = {
   'plants:read':
