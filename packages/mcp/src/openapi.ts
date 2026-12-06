@@ -1,17 +1,21 @@
 import {
   authorizationServerMetadata,
   ClientRegistrationBody,
-  MAX_REGISTRATIONS_PER_WINDOW,
   mcpManifest,
   protectedResourceMetadata,
-  REGISTRATION_WINDOW_SECONDS,
 } from '@lily/mcp/auth/oauth-routes'
-import { SCOPE_DESCRIPTIONS } from '@lily/mcp/auth/scopes'
+import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
+import { PROBLEM_CONTENT_TYPE, PROBLEMS } from '@lily/mcp/problem'
+import {
+  RATE_LIMIT_POLICIES,
+  RATE_LIMITED_ROUTES,
+  type RateLimitPolicy,
+} from '@lily/mcp/rate-limit'
 import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
-import { Array, Effect, pipe, Record, Schema } from 'effect'
+import { Array, Effect, pipe, Record, Schema, String } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import registryEntry from '../server.json' with { type: 'json' }
 
@@ -22,8 +26,15 @@ const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
 
 const json = (schema: object) => ({ 'application/json': { schema } })
 
-const jsonExample = (example: object) => ({
-  'application/json': { schema: { type: 'object' }, example },
+const jsonExample = (schema: object, example: object) => ({
+  'application/json': { schema, example },
+})
+
+const uri = { type: 'string', format: 'uri' } as const
+
+const strings = (items: object = { type: 'string' }) => ({
+  type: 'array',
+  items,
 })
 
 const form = (schema: object) => ({
@@ -33,12 +44,21 @@ const form = (schema: object) => ({
 const oauthError = (description: string, codes: readonly string[]) => ({
   description,
   content: json({
+    type: 'object',
     allOf: [ref('OAuthError')],
+    required: ['error', 'error_description'],
     properties: { error: { enum: codes } },
   }),
 })
 
 const serverError = { $ref: '#/components/responses/ServerError' }
+
+const problemContent = { [PROBLEM_CONTENT_TYPE]: { schema: ref('Problem') } }
+
+const problem = (description: string) => ({
+  description,
+  content: problemContent,
+})
 
 const toolScopeTable = pipe(
   Record.toEntries(TOOL_SCOPES),
@@ -47,8 +67,9 @@ const toolScopeTable = pipe(
 )
 
 const bearerChallenge = (serverUrl: string) => ({
-  description:
-    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.',
+  ...problem(
+    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.'
+  ),
   headers: {
     'WWW-Authenticate': {
       schema: { type: 'string' },
@@ -57,17 +78,111 @@ const bearerChallenge = (serverUrl: string) => ({
   },
 })
 
+const RATE_LIMIT_DRAFT =
+  'https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/'
+
+const rateLimitHeaders = (policy: RateLimitPolicy) => ({
+  'RateLimit-Policy': {
+    description: `The quota policy, a structured field list (${RATE_LIMIT_DRAFT}, §2): \`q\` requests per \`w\` seconds for each client address.`,
+    schema: { type: 'string' },
+    example: `"${policy.name}";q=${policy.quota};w=${policy.windowSeconds}`,
+  },
+  RateLimit: {
+    description: `What is left of the quota (${RATE_LIMIT_DRAFT}, §3): \`a\` requests in the next \`w\` seconds.`,
+    schema: { type: 'string' },
+    example: `"${policy.name}";a=${policy.quota - 1};w=${policy.windowSeconds}`,
+  },
+})
+
+const retryAfter = {
+  'Retry-After': {
+    description: 'Seconds until the window ends and the quota is restored.',
+    schema: { type: 'integer', minimum: 0 },
+  },
+}
+
+interface ResponseDoc {
+  readonly headers?: object
+  readonly [field: string]: unknown
+}
+
+interface OperationDoc {
+  readonly description: string
+  readonly responses: Record<string, ResponseDoc>
+  readonly [field: string]: unknown
+}
+
+const tooManyRequests: ResponseDoc = problem(
+  'Too many requests from this address in the window.'
+)
+
+const withRateLimit = (
+  operation: OperationDoc,
+  policy: RateLimitPolicy,
+  method: string
+): OperationDoc => ({
+  ...operation,
+  description: `${operation.description}
+
+Rate limit: ${policy.quota} requests per ${policy.windowSeconds} seconds for each client address, as the policy \`${policy.name}\`.${method === 'get' ? ' A HEAD request to this path is served and counted like a GET.' : ''} A 2xx or 4xx response carries \`RateLimit\` and \`RateLimit-Policy\`, and a 429 carries \`Retry-After\`.`,
+  responses: Record.map(
+    {
+      ...operation.responses,
+      '429': operation.responses['429'] ?? tooManyRequests,
+    },
+    (response, status) =>
+      String.startsWith('2')(status) || String.startsWith('4')(status)
+        ? {
+            ...response,
+            headers: {
+              ...response.headers,
+              ...rateLimitHeaders(policy),
+              ...(status === '429' ? retryAfter : {}),
+            },
+          }
+        : response
+  ),
+})
+
+const documentRateLimits = (
+  paths: Record<string, Record<string, OperationDoc>>
+) =>
+  Array.reduce(RATE_LIMITED_ROUTES, paths, (documented, route) => {
+    const method = String.toLowerCase(route.method)
+    const item = documented[route.path] ?? {}
+    const operation = item[method]
+    return operation === undefined
+      ? documented
+      : {
+          ...documented,
+          [route.path]: {
+            ...item,
+            [method]: withRateLimit(
+              operation,
+              RATE_LIMIT_POLICIES[route.policy],
+              method
+            ),
+          },
+        }
+  })
+
 const metadataOperation = (
   operationId: string,
   summary: string,
+  description: string,
+  schema: string,
   example: object
 ) => ({
   get: {
     operationId,
     tags: ['discovery'],
     summary,
+    description,
     responses: {
-      '200': { description: summary, content: jsonExample(example) },
+      '200': {
+        description: summary,
+        content: jsonExample(ref(schema), example),
+      },
     },
   },
 })
@@ -80,7 +195,11 @@ export const openApiDocument = (serverUrl: string) => {
       title: `${registryEntry.title} MCP server`,
       version: registryEntry.version,
       summary: registryEntry.description,
-      description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}`,
+      description: `Lily has no REST API. Its programmatic interface is the Model Context Protocol server at ${serverUrl}/mcp, behind the OAuth 2.1 authorization server on the same host. This document describes that HTTP surface. The tools, their arguments and results are listed by the MCP \`tools/list\` method. Setup guides for MCP clients: ${registryEntry.websiteUrl}
+
+Errors from \`/oauth/*\` are OAuth 2.0 errors (RFC 6749 §5.2): \`{"error", "error_description"}\`. Every other error that an agent receives, a path that does not exist included, is an RFC 9457 problem (\`application/problem+json\`, schema \`Problem\`). Its \`code\` names the problem for a program and \`hint\` says what to do next. A JSON-RPC error from \`/mcp\` keeps the JSON-RPC shape. The browser sign-in pages (\`/consent\`, \`/confirm\`, \`/verify\`) answer in their own format.
+
+Versions and deprecation: the MCP protocol version is agreed at \`initialize\` and sent back in the \`MCP-Protocol-Version\` header. A tool, scope or endpoint is removed only after at least 30 days of notice. During that time, the responses it affects carry \`Deprecation\` (RFC 9745), \`Sunset\` (RFC 8594) and \`Link\` with \`rel="deprecation"\` to ${registryEntry.websiteUrl}. Nothing is deprecated today.`,
     },
     externalDocs: {
       description: 'Lily MCP server guide',
@@ -92,7 +211,7 @@ export const openApiDocument = (serverUrl: string) => {
       { name: 'oauth', description: 'OAuth 2.1 authorization server' },
       { name: 'discovery', description: 'Metadata and health' },
     ],
-    paths: {
+    paths: documentRateLimits({
       '/mcp': {
         post: {
           operationId: 'sendMcpMessage',
@@ -166,23 +285,24 @@ ${toolScopeTable}`,
             },
             '400': {
               description:
-                'The message is not admitted: no `Mcp-Session-Id` after `initialize`, an unsupported `MCP-Protocol-Version`, or a batch outside protocol 2025-03-26. The body, when present, is a JSON-RPC error.',
-              content: json(ref('JsonRpcMessage')),
+                'The message is not admitted: no `Mcp-Session-Id` after `initialize`, an unsupported `MCP-Protocol-Version`, or a batch outside protocol 2025-03-26. The body is a JSON-RPC error, or a problem when the transport answers without one.',
+              content: {
+                ...json(ref('JsonRpcMessage')),
+                ...problemContent,
+              },
             },
             '401': bearerChallenge(serverUrl),
-            '403': {
-              description:
-                'The request carries an `Origin` header that the server does not allow.',
-            },
-            '404': {
-              description:
-                'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.',
-            },
-            '406': {
-              description:
-                'The `Accept` header does not list both `application/json` and `text/event-stream`.',
-            },
-            '415': { description: 'The body is not `application/json`.' },
+            '403': problem(
+              'The request carries an `Origin` header that the server does not allow.'
+            ),
+            '404': problem(
+              'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.'
+            ),
+            '406': problem(
+              'The `Accept` header does not list both `application/json` and `text/event-stream`.'
+            ),
+            '415': problem('The body is not `application/json`.'),
+            '500': problem('The server could not complete the request.'),
           },
         },
         get: {
@@ -203,7 +323,8 @@ ${toolScopeTable}`,
           operationId: 'registerClient',
           tags: ['oauth'],
           summary: 'Register an OAuth client (RFC 7591)',
-          description: `Open dynamic client registration. Clients are public: no client secret is issued, and the token endpoint takes \`client_id\` alone. One address may register ${MAX_REGISTRATIONS_PER_WINDOW} clients per ${REGISTRATION_WINDOW_SECONDS} seconds.`,
+          description:
+            'Open dynamic client registration. Clients are public: no client secret is issued, and the token endpoint takes `client_id` alone.',
           requestBody: {
             required: true,
             content: json(
@@ -217,24 +338,13 @@ ${toolScopeTable}`,
               content: json(ref('RegisteredClient')),
             },
             '400': oauthError(
-              'The body is not a valid registration request. A body that is not JSON gets a 400 with an empty body instead.',
+              'The body is not JSON, or not a valid registration request.',
               ['invalid_request']
             ),
-            '429': {
-              ...oauthError(
-                'Too many registrations from this address in the window.',
-                ['invalid_request']
-              ),
-              headers: {
-                'Retry-After': {
-                  description: 'Seconds to wait before registering again.',
-                  schema: {
-                    type: 'integer',
-                    const: REGISTRATION_WINDOW_SECONDS,
-                  },
-                },
-              },
-            },
+            '429': oauthError(
+              'Too many registrations from this address in the window.',
+              ['invalid_request']
+            ),
             '500': serverError,
           },
         },
@@ -376,6 +486,8 @@ ${toolScopeTable}`,
           operationId: 'revokeToken',
           tags: ['oauth'],
           summary: 'Revoke an access token or a refresh token (RFC 7009)',
+          description:
+            'Revoking one token does not revoke the other, so revoke the refresh token and the access token.',
           requestBody: {
             required: true,
             content: form({
@@ -407,21 +519,29 @@ ${toolScopeTable}`,
       '/.well-known/oauth-protected-resource/mcp': metadataOperation(
         'getProtectedResourceMetadata',
         'OAuth 2.0 protected resource metadata (RFC 9728) of the MCP endpoint, with the supported scopes',
+        'The URL that RFC 9728 §3.1 derives from the resource `/mcp`. Start here to find the authorization server and the scopes.',
+        'ProtectedResourceMetadata',
         protectedResourceMetadata(serverUrl)
       ),
       '/.well-known/oauth-protected-resource': metadataOperation(
         'getProtectedResourceMetadataByChallenge',
         'The same protected resource metadata, at the URL the 401 challenge names',
+        'The same document as `/.well-known/oauth-protected-resource/mcp`, at the URL that the `WWW-Authenticate` challenge of `/mcp` names.',
+        'ProtectedResourceMetadata',
         protectedResourceMetadata(serverUrl)
       ),
       '/.well-known/oauth-authorization-server': metadataOperation(
         'getAuthorizationServerMetadata',
         'OAuth 2.0 authorization server metadata (RFC 8414)',
+        'The endpoints, grant types, PKCE methods and scopes of the authorization server.',
+        'AuthorizationServerMetadata',
         oauth
       ),
       '/.well-known/mcp.json': metadataOperation(
         'getMcpManifest',
         'MCP endpoint and authentication manifest',
+        'Names the MCP endpoint and the two OAuth metadata documents.',
+        'McpManifest',
         mcpManifest(serverUrl)
       ),
       '/mcp/server-card': {
@@ -429,12 +549,14 @@ ${toolScopeTable}`,
           operationId: 'getServerCard',
           tags: ['discovery'],
           summary: 'MCP server card (modelcontextprotocol/ext-server-card)',
+          description:
+            'The registry entry of the server with its endpoint. It needs no bearer token, answers any origin, and supports `If-None-Match`.',
           responses: {
             '200': {
               description: 'The server card',
               content: {
                 'application/mcp-server-card+json': {
-                  schema: { type: 'object' },
+                  schema: ref('ServerCard'),
                   example: serverCard(`${serverUrl}/mcp`),
                 },
               },
@@ -448,12 +570,16 @@ ${toolScopeTable}`,
           operationId: 'getApiCatalog',
           tags: ['discovery'],
           summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          description:
+            'Answers 308 with no body. The catalog at the `Location` URL is an RFC 9264 linkset (`application/linkset+json`).',
           responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
         },
         head: {
           operationId: 'headApiCatalog',
           tags: ['discovery'],
           summary: 'Redirect to the API catalog (RFC 9727) on withlily.app',
+          description:
+            'The same redirect as GET, with the `Link` header that names the catalog.',
           responses: { '308': { $ref: '#/components/responses/ApiCatalog' } },
         },
       },
@@ -462,10 +588,12 @@ ${toolScopeTable}`,
           operationId: 'getOpenApiDocument',
           tags: ['discovery'],
           summary: 'This document',
+          description:
+            'This OpenAPI 3.1 description of the server. https://withlily.app/openapi.json redirects here.',
           responses: {
             '200': {
               description: 'The OpenAPI 3.1 document.',
-              content: json({ type: 'object' }),
+              content: json(ref('OpenApiDocument')),
             },
           },
         },
@@ -475,6 +603,7 @@ ${toolScopeTable}`,
           operationId: 'getHealth',
           tags: ['discovery'],
           summary: 'Liveness check',
+          description: 'Answers 200 while the server runs.',
           responses: {
             '200': {
               description: 'The server is up.',
@@ -490,7 +619,7 @@ ${toolScopeTable}`,
           },
         },
       },
-    },
+    }),
     components: {
       securitySchemes: {
         oauth2: {
@@ -519,6 +648,155 @@ ${toolScopeTable}`,
         },
       },
       schemas: {
+        ProtectedResourceMetadata: {
+          type: 'object',
+          description: 'OAuth 2.0 protected resource metadata (RFC 9728 §2).',
+          required: Record.keys(protectedResourceMetadata(serverUrl)),
+          properties: {
+            resource: uri,
+            authorization_servers: strings(uri),
+            scopes_supported: strings({ enum: SCOPES_SUPPORTED }),
+            bearer_methods_supported: strings({ const: 'header' }),
+            resource_name: { type: 'string' },
+          },
+        },
+        AuthorizationServerMetadata: {
+          type: 'object',
+          description: 'OAuth 2.0 authorization server metadata (RFC 8414 §2).',
+          required: Record.keys(oauth),
+          properties: {
+            issuer: uri,
+            authorization_endpoint: uri,
+            token_endpoint: uri,
+            registration_endpoint: uri,
+            revocation_endpoint: uri,
+            scopes_supported: strings({ enum: SCOPES_SUPPORTED }),
+            response_types_supported: strings({ const: 'code' }),
+            grant_types_supported: strings({
+              enum: ['authorization_code', 'refresh_token'],
+            }),
+            token_endpoint_auth_methods_supported: strings({ const: 'none' }),
+            code_challenge_methods_supported: strings({ const: 'S256' }),
+          },
+        },
+        McpManifest: {
+          type: 'object',
+          description: 'Where the MCP endpoint is and how a client signs in.',
+          required: Record.keys(mcpManifest(serverUrl)),
+          properties: {
+            name: { type: 'string' },
+            version: { type: 'string' },
+            protocol_version: { type: 'string' },
+            mcp_endpoint: uri,
+            authentication: {
+              type: 'object',
+              required: ['type', 'authorization_server', 'protected_resource'],
+              properties: {
+                type: { const: 'oauth2' },
+                authorization_server: uri,
+                protected_resource: uri,
+              },
+            },
+            capabilities: {
+              type: 'object',
+              required: ['tools', 'resources'],
+              properties: {
+                tools: { type: 'boolean' },
+                resources: { type: 'boolean' },
+              },
+            },
+          },
+        },
+        ServerCard: {
+          type: 'object',
+          description:
+            'The MCP server card: the fields of the ext-server-card schema that this server fills.',
+          required: Record.keys(serverCard(`${serverUrl}/mcp`)),
+          properties: {
+            $schema: uri,
+            name: { type: 'string' },
+            title: { type: 'string' },
+            description: { type: 'string', maxLength: 100 },
+            version: { type: 'string' },
+            websiteUrl: uri,
+            repository: {
+              type: 'object',
+              required: ['url', 'source'],
+              properties: {
+                url: uri,
+                source: { type: 'string' },
+                subfolder: { type: 'string' },
+              },
+            },
+            remotes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['type', 'url'],
+                properties: {
+                  type: { const: 'streamable-http' },
+                  url: uri,
+                },
+              },
+            },
+            icons: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['src'],
+                properties: {
+                  src: uri,
+                  mimeType: { type: 'string' },
+                  sizes: strings(),
+                },
+              },
+            },
+          },
+        },
+        OpenApiDocument: {
+          type: 'object',
+          description: 'An OpenAPI 3.1 document.',
+          required: ['openapi', 'info', 'paths'],
+          properties: {
+            openapi: { type: 'string', pattern: '^3\\.1\\.' },
+            info: {
+              type: 'object',
+              required: ['title', 'version'],
+              properties: {
+                title: { type: 'string' },
+                version: { type: 'string' },
+                summary: { type: 'string' },
+                description: { type: 'string' },
+              },
+            },
+            externalDocs: { type: 'object' },
+            servers: { type: 'array', items: { type: 'object' } },
+            tags: { type: 'array', items: { type: 'object' } },
+            paths: { type: 'object' },
+            components: { type: 'object' },
+          },
+        },
+        Problem: {
+          type: 'object',
+          description:
+            'Problem details (RFC 9457). `code` and `hint` are extension members.',
+          required: ['type', 'title', 'status', 'detail', 'code', 'hint'],
+          properties: {
+            type: { const: 'about:blank' },
+            title: {
+              type: 'string',
+              description: 'The HTTP status phrase.',
+            },
+            status: { type: 'integer' },
+            detail: { type: 'string' },
+            code: {
+              type: 'string',
+              enum: Record.keys(PROBLEMS),
+              description: 'A stable code for the problem.',
+            },
+            hint: { type: 'string', description: 'What to do next.' },
+          },
+        },
         OAuthError: {
           type: 'object',
           required: ['error', 'error_description'],

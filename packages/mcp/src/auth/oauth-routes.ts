@@ -4,8 +4,12 @@ import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
 import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
-import { clientIp } from '@lily/shared/services/http/client-ip'
-import { Array, Effect, Layer, Schema } from 'effect'
+import {
+  RATE_LIMIT_POLICIES,
+  rateLimitKey,
+  rateLimitOutcome,
+} from '@lily/mcp/rate-limit'
+import { Array, DateTime, Duration, Effect, Layer, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 const SCRIPT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:'])
@@ -30,10 +34,6 @@ export const ClientRegistrationBody = Schema.Struct({
   response_types: Schema.optionalKey(Schema.Array(Schema.String)),
   token_endpoint_auth_method: Schema.optionalKey(Schema.String),
 })
-
-// A real client registers once per connection; this only stops floods
-export const MAX_REGISTRATIONS_PER_WINDOW = 10
-export const REGISTRATION_WINDOW_SECONDS = 3600
 
 const API_CATALOG_URL = 'https://withlily.app/.well-known/api-catalog'
 
@@ -88,6 +88,9 @@ const parseFormBody = (request: HttpServerRequest.HttpServerRequest) =>
     return new URLSearchParams(body)
   })
 
+const unreadableBody = () =>
+  errorResponse('invalid_request', 'The request body could not be read')
+
 export const OAuthRoutes = Layer.mergeAll(
   HttpRouter.add(
     'GET',
@@ -135,42 +138,56 @@ export const OAuthRoutes = Layer.mergeAll(
       const request = yield* HttpServerRequest.HttpServerRequest
       const repo = yield* OAuthRepository
 
-      const attempts = yield* repo.countAttempt(
-        `oauth-register:${clientIp({
-          'x-real-ip': request.headers['x-real-ip'],
-          'cf-connecting-ip': request.headers['cf-connecting-ip'],
-        })}`,
-        REGISTRATION_WINDOW_SECONDS
+      const policy = RATE_LIMIT_POLICIES.registration
+      const { count, windowStart } = yield* repo.countAttempt(
+        rateLimitKey(policy, request),
+        policy.windowSeconds
       )
-      if (attempts > MAX_REGISTRATIONS_PER_WINDOW) {
+      const elapsed = DateTime.distance(windowStart, yield* DateTime.now)
+      const { exceeded, headers } = rateLimitOutcome(
+        policy,
+        count,
+        Math.max(
+          1,
+          Math.ceil(policy.windowSeconds - Duration.toSeconds(elapsed))
+        )
+      )
+      if (exceeded) {
         return yield* HttpServerResponse.json(
           {
             error: 'invalid_request',
             error_description: 'Too many client registrations, try again later',
           },
-          {
-            status: 429,
-            headers: { 'Retry-After': `${REGISTRATION_WINDOW_SECONDS}` },
-          }
+          { status: 429, headers }
         )
       }
 
-      const body = yield* request.json
-      const oauthService = yield* OAuthService
+      return yield* Effect.gen(function* () {
+        const body = yield* request.json
+        const oauthService = yield* OAuthService
 
-      const parsed = yield* Schema.decodeUnknownEffect(ClientRegistrationBody)(
-        body
+        const parsed = yield* Schema.decodeUnknownEffect(
+          ClientRegistrationBody
+        )(body)
+
+        const client = yield* oauthService.registerClient(parsed)
+        return yield* jsonResponse(client, 201)
+      }).pipe(
+        Effect.catchReason('HttpServerError', 'RequestParseError', () =>
+          errorResponse(
+            'invalid_request',
+            'The registration request body is not JSON'
+          )
+        ),
+        Effect.catchTag('SchemaError', () =>
+          errorResponse('invalid_request', 'Invalid registration request body')
+        ),
+        Effect.map(HttpServerResponse.setHeaders(headers))
       )
-
-      const client = yield* oauthService.registerClient(parsed)
-      return yield* jsonResponse(client, 201)
     }).pipe(
-      Effect.catchTags({
-        SchemaError: () =>
-          errorResponse('invalid_request', 'Invalid registration request body'),
-        SqlError: () =>
-          errorResponse('server_error', 'An internal error occurred', 500),
-      })
+      Effect.catchTag('SqlError', () =>
+        errorResponse('server_error', 'An internal error occurred', 500)
+      )
     )
   ),
 
@@ -266,6 +283,11 @@ export const OAuthRoutes = Layer.mergeAll(
         'The requested grant type is not supported'
       )
     }).pipe(
+      Effect.catchReason(
+        'HttpServerError',
+        'RequestParseError',
+        unreadableBody
+      ),
       Effect.catchTags({
         OAuthError: (err) => errorResponse(err.error, err.error_description),
         SqlError: () =>
@@ -300,6 +322,11 @@ export const OAuthRoutes = Layer.mergeAll(
 
       return HttpServerResponse.empty({ status: 200 })
     }).pipe(
+      Effect.catchReason(
+        'HttpServerError',
+        'RequestParseError',
+        unreadableBody
+      ),
       Effect.catchTag('SqlError', () =>
         errorResponse('server_error', 'An internal error occurred', 500)
       )

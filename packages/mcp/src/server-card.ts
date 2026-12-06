@@ -1,3 +1,4 @@
+import { RATE_LIMIT_HEADER_NAMES } from '@lily/mcp/rate-limit'
 import { SecurityHeadersMiddleware } from '@lily/mcp/security-headers'
 import { Array, Effect, Hash, pipe, String } from 'effect'
 import {
@@ -14,7 +15,10 @@ const SERVER_CARD_CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
-  'Access-Control-Expose-Headers': 'ETag',
+  'Access-Control-Expose-Headers': Array.join(
+    ['ETag', ...RATE_LIMIT_HEADER_NAMES],
+    ', '
+  ),
 } as const
 
 export const serverCard = (endpointUrl: string) => ({
@@ -37,7 +41,14 @@ const matchesEtag = (ifNoneMatch: string | undefined, etag: string) =>
 
 export const makeServerCardMiddleware = (
   serverUrl: string,
-  mcpPath: string
+  mcpPath: string,
+  rateLimit: <E, R>(
+    app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+  ) => Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    E,
+    R | HttpServerRequest.HttpServerRequest
+  >
 ) => {
   const cardPath = `${mcpPath}/server-card`
   const body = JSON.stringify(serverCard(`${serverUrl}${mcpPath}`))
@@ -59,15 +70,18 @@ export const makeServerCardMiddleware = (
           headers: SERVER_CARD_CORS,
         })
       }
-      if (request.method !== 'GET') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
         return yield* app
       }
-      return matchesEtag(request.headers['if-none-match'], headers.ETag)
+      const card = matchesEtag(request.headers['if-none-match'], headers.ETag)
         ? HttpServerResponse.empty({ status: 304, headers })
         : HttpServerResponse.text(body, {
             contentType: 'application/mcp-server-card+json',
             headers,
           })
+      return yield* rateLimit(Effect.succeed(card)).pipe(
+        Effect.map(HttpServerResponse.setHeaders(SERVER_CARD_CORS))
+      )
     }).pipe(SecurityHeadersMiddleware)
   )
 }

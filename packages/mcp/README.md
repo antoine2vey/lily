@@ -51,6 +51,7 @@ Each connection holds the scopes it asked for, among `plants:read`, `plants:writ
 - `initialize` returns an `Mcp-Session-Id` that later requests must send. Sessions live in the process memory, so after a restart the server answers an old id with 404 and the client initializes again.
 - The server rejects JSON-RPC batches with 400, an `Accept` header without `application/json` or `text/event-stream` with 406, and an `Origin` outside `MCP_ALLOWED_ORIGINS` with 403.
 - `GET /mcp` with a bearer answers 200, because ChatGPT probes it before calling a tool.
+- An error outside `/oauth/*` and the browser sign-in pages has an RFC 9457 problem body (`application/problem+json`), a missing route included. The OAuth routes answer RFC 6749 errors, and a JSON-RPC error stays JSON-RPC.
 - CORS fails closed. With `MCP_ALLOWED_ORIGINS` empty, the server denies every cross-origin browser request. Clients outside a browser use their bearer and are unaffected.
 
 ## Commands

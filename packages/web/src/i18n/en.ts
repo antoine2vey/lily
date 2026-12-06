@@ -777,7 +777,8 @@ export const en = {
     team: 'Team',
     about: 'About',
     support: 'Support',
-    mcp: 'MCP server',
+    developers: 'Developers',
+    github: 'GitHub',
     privacy: 'Privacy',
     terms: 'Terms',
     language: 'Language',
@@ -1291,6 +1292,14 @@ export const en = {
       ],
     },
     sourceLink: 'Read the source on GitHub',
+    versioning: {
+      heading: 'Versions and deprecation',
+      blocks: [
+        'The client and the server agree on the MCP protocol version when the client initializes, and the client sends it back in the MCP-Protocol-Version header. The server accepts 2025-06-18, 2025-03-26 and 2024-11-05.',
+        'Lily removes a tool, a scope or an endpoint only after at least 30 days of notice. During that time, the responses it affects carry a Deprecation header (RFC 9745), a Sunset header with the removal date (RFC 8594), and a Link header with rel="deprecation" that points to this page.',
+        'Nothing is deprecated today.',
+      ],
+    },
   },
   Join: {
     metaTitle: 'Join a Canopy on Lily',

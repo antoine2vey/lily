@@ -103,7 +103,7 @@ Content-Type: application/json
 
 - `redirect_uris` is the only required field. Each entry must be an absolute URI. `javascript:`, `data:` and `vbscript:` URIs are refused. A loopback `http` address or a custom scheme such as `myagent://callback` is accepted.
 - The redirect URI you send later must equal one of these exactly.
-- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After: 3600`. Register once and reuse the `client_id`.
+- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After`, the seconds left in the hour. Register once and reuse the `client_id`.
 
 ## Step 4. Send the user to sign in
 
@@ -200,26 +200,76 @@ The server checks the token and its scopes when a tool runs. A failed check does
 
 ## Errors
 
-Errors from `/oauth/register`, `/oauth/authorize` and `/oauth/token` are JSON: `{"error": "<code>", "error_description": "<text>"}`. One exception: a `/oauth/register` body that is not JSON at all gets a 400 with an empty body. Send `Content-Type: application/json` and a JSON object.
+Errors from `/oauth/register`, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke` are OAuth 2.0 errors (RFC 6749): `{"error": "<code>", "error_description": "<text>"}`.
+
+Every other error that an agent receives from `https://mcp.withlily.app` is a problem details object (RFC 9457) with `Content-Type: application/problem+json`. That includes the 401 of `/mcp` and the 404 of a path that does not exist. The sign-in pages that the user's browser opens, `/consent`, `/confirm` and `/verify`, are not for agents and answer in their own format. `code` names the problem and `hint` says what to do next:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "This endpoint needs an OAuth 2.1 access token in the Authorization header.",
+  "code": "unauthorized",
+  "hint": "Read https://mcp.withlily.app/.well-known/oauth-protected-resource, then get a token as https://withlily.app/auth.md describes."
+}
+```
+
+A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 
 | Code | Where | What to do |
 |---|---|---|
-| `invalid_request` (400) | `/oauth/register` | The body is not valid. `redirect_uris` must be a nonempty array of absolute, non-script URIs. |
+| `invalid_request` (400) | `/oauth/register` | The body is not JSON, or not valid. Send `Content-Type: application/json` and an object whose `redirect_uris` is a nonempty array of absolute, non-script URIs. |
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
+| `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown. Register again (Step 3). |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
-| `invalid_request` | `/oauth/token` | A required form field is missing. |
+| `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
 | `unsupported_grant_type` | `/oauth/token` | Use `authorization_code` or `refresh_token`. |
-| `invalid_request` | `/oauth/revoke` | The `token` field is missing. |
+| `invalid_request` | `/oauth/revoke` | The `token` field is missing, or the server could not read the body. |
 | `server_error` (500) | any | Retry later with backoff. |
-| 401, no body | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `unauthorized` (401) | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `session_not_found` (404) | `/mcp` | The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again without that header. |
+| `not_found` (404) | any other path | No route matches the method and path. https://mcp.withlily.app/openapi.json lists every route. |
 | `invalid_token` | `tools/call` result | The access token is unknown or expired, or the user's session ended. Refresh once. If that fails with `invalid_grant`, start again at Step 4. |
 | `api_refresh_failed` | `tools/call` result | Lily could not renew the user's session. Start again at Step 4. |
 | `insufficient_scope` | `tools/call` result | The token lacks the scope the tool needs. Start again at Step 4 with that scope. |
 
-Do not retry a 4xx with the same request. Retry a 5xx with exponential backoff.
+Do not retry a 4xx with the same request, except a 429 after `Retry-After`. Retry a 5xx with exponential backoff.
+
+## Rate limits
+
+Two quotas apply to each client IP address, in fixed windows:
+
+| Policy | Quota | Routes |
+|---|---|---|
+| `discovery` | 120 requests per 60 seconds, shared by the routes | `GET` or `HEAD` of `/openapi.json`, `/mcp/server-card`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp.json` |
+| `oauth-register` | 10 requests per 3600 seconds | `POST /oauth/register` |
+
+Their responses, except a 304 or a 5xx, carry the `RateLimit-Policy` and `RateLimit` fields of the IETF draft [RateLimit header fields for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) (draft 12, not yet an RFC). `q` is the quota, `a` is what is left of it, and `w` is in seconds:
+
+```http
+RateLimit-Policy: "discovery";q=120;w=60
+RateLimit: "discovery";a=117;w=42
+```
+
+The server counts at most 10,000 addresses for `discovery` in one window. A new address past that is not counted, and its responses carry no `RateLimit` fields.
+
+Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`.
+
+## Versions and deprecation
+
+The MCP protocol version is agreed at `initialize`, and you send it back in the `MCP-Protocol-Version` header on every later request (Step 6).
+
+Lily removes a tool, a scope or an endpoint only after at least 30 days of notice. During that time, the responses it affects carry:
+
+- `Deprecation` (RFC 9745): the date it was deprecated, such as `Deprecation: @1798761600`.
+- `Sunset` (RFC 8594): the date it goes away, such as `Sunset: Sat, 06 Feb 2027 00:00:00 GMT`.
+- `Link` with `rel="deprecation"` (RFC 9745) to the policy: `Link: <https://withlily.app/en/mcp>; rel="deprecation"; type="text/html"`.
+
+Nothing is deprecated today, so no response carries these headers.
 
 ## Revocation
 

@@ -87,6 +87,7 @@ function Mcp() {
           {t.sourceLink}
         </a>
       </Section>
+      <Section section={t.versioning} />
     </DocPage>
   )
 }

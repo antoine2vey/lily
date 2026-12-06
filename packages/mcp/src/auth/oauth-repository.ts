@@ -109,14 +109,15 @@ export interface IOAuthRepository {
   readonly getUserApiCredentials: (
     userId: string
   ) => Effect.Effect<Option.Option<UserApiCredentials>, SqlError>
-  /**
-   * Count one attempt against `key` in a fixed window (the API's
-   * `rate_limits` table) and return the attempts so far in that window.
-   */
   readonly countAttempt: (
     key: string,
     windowSeconds: number
-  ) => Effect.Effect<number, SqlError>
+  ) => Effect.Effect<AttemptCount, SqlError>
+}
+
+export interface AttemptCount {
+  readonly count: number
+  readonly windowStart: DateTime.Utc
 }
 
 export class OAuthRepository extends Context.Service<
@@ -407,10 +408,19 @@ export const OAuthRepositoryLive = Layer.effect(
               windowStart: sql`CASE WHEN ${windowExpired} THEN excluded.window_start ELSE ${rateLimits.windowStart} END`,
             },
           })
-          .returning({ count: rateLimits.count })
+          .returning({
+            count: rateLimits.count,
+            windowStart: rateLimits.windowStart,
+          })
         return pipe(
           Array.head(rows),
-          Option.match({ onNone: () => 1, onSome: (row) => row.count })
+          Option.match({
+            onNone: (): AttemptCount => ({ count: 1, windowStart: now }),
+            onSome: (row) => ({
+              count: row.count,
+              windowStart: DateTime.fromDateUnsafe(row.windowStart),
+            }),
+          })
         )
       }),
     }

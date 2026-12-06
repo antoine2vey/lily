@@ -9,7 +9,7 @@ import {
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { failureOf } from '@lily/shared/testing'
-import { Array, Effect, Layer, Option, pipe } from 'effect'
+import { Array, DateTime, Effect, Layer, Option, pipe } from 'effect'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 const createInMemoryOAuthRepository = () => {
@@ -25,7 +25,7 @@ const createInMemoryOAuthRepository = () => {
       Effect.sync(() => {
         const count = (attempts.get(key) ?? 0) + 1
         attempts.set(key, count)
-        return count
+        return { count, windowStart: DateTime.nowUnsafe() }
       }),
     getClient: (clientId) =>
       Effect.succeed(Array.findFirst(clients, (c) => c.client_id === clientId)),

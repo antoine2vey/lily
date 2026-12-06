@@ -1,4 +1,9 @@
 import { McpAllowedOrigins, McpServerUrl } from '@lily/mcp/config'
+import { makeProblemDetailsMiddleware } from '@lily/mcp/problem'
+import {
+  makeDiscoveryRateLimit,
+  RATE_LIMIT_HEADER_NAMES,
+} from '@lily/mcp/rate-limit'
 import { SecurityHeadersMiddleware } from '@lily/mcp/security-headers'
 import { makeServerCardMiddleware } from '@lily/mcp/server-card'
 import { Effect, String as EffectString, Layer, pipe } from 'effect'
@@ -51,12 +56,8 @@ const makeMcpEndpointMiddleware = (resourceMetadataUrl: string) =>
     })
   )
 
-/**
- * CORS and the security headers wrap the endpoint guard so 401 responses carry both, and
- * preflights are answered before auth. The public server card sits outside that stack, so
- * it skips the allowlist CORS and the guard. One middleware keeps that order explicit;
- * separately registered global middlewares have no build order.
- */
+// Separately registered global middlewares have no build order:
+// Layer.mergeAll builds them concurrently.
 export const MiddlewareLayer = Layer.unwrap(
   Effect.gen(function* () {
     const serverUrl = yield* McpServerUrl
@@ -72,14 +73,28 @@ export const MiddlewareLayer = Layer.unwrap(
         'Mcp-Session-Id',
         'MCP-Protocol-Version',
       ],
-      exposedHeaders: ['Mcp-Session-Id', 'MCP-Protocol-Version'],
+      exposedHeaders: [
+        'Mcp-Session-Id',
+        'MCP-Protocol-Version',
+        ...RATE_LIMIT_HEADER_NAMES,
+      ],
       allowedMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       maxAge: 86400,
       credentials: true,
     })
-    const publicServerCard = makeServerCardMiddleware(serverUrl, MCP_PATH)
+    const problemDetails = makeProblemDetailsMiddleware(serverUrl)
+    const rateLimit = yield* makeDiscoveryRateLimit(serverUrl)
+    const publicServerCard = makeServerCardMiddleware(
+      serverUrl,
+      MCP_PATH,
+      rateLimit.limit
+    )
     const guarded: typeof guard = (app) =>
-      cors(SecurityHeadersMiddleware(guard(app)))
+      cors(
+        SecurityHeadersMiddleware(
+          problemDetails(rateLimit.limitRoutes(guard(app)))
+        )
+      )
     return HttpRouter.middleware((app) => publicServerCard(guarded(app)), {
       global: true,
     })
