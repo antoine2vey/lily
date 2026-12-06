@@ -147,6 +147,11 @@ export const USER_DEPENDENTS = {
     purge: Cascade(),
     departure: personal,
   },
+  'oauth_connection_api_credentials.user_id': {
+    release: Keep({ reason: 'its api refresh token is revoked with the rest' }),
+    purge: Cascade(),
+    departure: personal,
+  },
   'oauth_identities.user_id': {
     release: Keep({ reason: 'a restored account signs in with it again' }),
     purge: Cascade(),
