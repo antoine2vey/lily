@@ -1228,7 +1228,7 @@ export const fr = {
           title: 'Portées',
           list: [
             'plants:read : lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
-            'plants:write : noter un soin, ajouter et modifier une plante, et créer une pièce',
+            'plants:write : noter un soin, ajouter et modifier une plante, chercher son espèce dans le catalogue de plantes, et créer une pièce',
             'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté',
             'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
             'knowledge:read : chercher dans la base de connaissances de Lily',
@@ -1297,7 +1297,7 @@ export const fr = {
         {
           tool: 'create_plant',
           scope: 'plants:write',
-          does: 'Ajoute une plante avec un calendrier d’arrosage. Son premier arrosage est dû aujourd’hui.',
+          does: 'Ajoute une plante avec un calendrier d’arrosage. Avec une espèce, par exemple celle que l’assistant reconnaît sur une photo que vous partagez, elle prend le reste de ses soins dans le catalogue de plantes. Son premier arrosage est dû aujourd’hui.',
         },
         {
           tool: 'update_plant',

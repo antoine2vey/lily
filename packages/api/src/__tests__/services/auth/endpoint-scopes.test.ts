@@ -10,7 +10,10 @@ import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
 import { Api } from '@lily/api/api'
 import { AdminAuthBase } from '@lily/api/services/admin/middleware.impl'
-import { ENDPOINT_SCOPES } from '@lily/api/services/auth/endpoint-scopes'
+import {
+  ENDPOINT_SCOPES,
+  scopesOpening,
+} from '@lily/api/services/auth/endpoint-scopes'
 import { AuthenticationBase } from '@lily/api/services/auth/middleware.impl'
 import {
   Authentication,
@@ -118,6 +121,7 @@ type Row = {
   readonly method: string
   readonly path: string
   readonly scope: EndpointScope
+  readonly opens: ReadonlyArray<Scope>
 }
 
 const rowNames = pipe(
@@ -148,13 +152,23 @@ const rows: ReadonlyArray<Row> = Array.flatMap(
       Array.flatMap((groupRows) =>
         Array.fromOption(Record.get(groupRows, endpoint.identifier))
       ),
-      Array.map((scope) => ({
-        name: `${group.identifier}.${endpoint.identifier}`,
-        group: group.identifier,
-        method: endpoint.method,
-        path: endpoint.path,
-        scope,
-      }))
+      Array.flatMap((row) => {
+        const opens = scopesOpening(row)
+        return Array.map(
+          Array.match(opens, {
+            onEmpty: (): ReadonlyArray<EndpointScope> => ['app-only'],
+            onNonEmpty: (scopes): ReadonlyArray<EndpointScope> => scopes,
+          }),
+          (scope) => ({
+            name: `${group.identifier}.${endpoint.identifier}`,
+            group: group.identifier,
+            method: endpoint.method,
+            path: endpoint.path,
+            scope,
+            opens,
+          })
+        )
+      })
     )
 )
 
@@ -233,7 +247,7 @@ describe('TOOL_ACCESS and RESOURCE_ACCESS', () => {
   it.each(toolCalls)(
     '$tool calls $endpoint, whose row opens to $scope',
     ({ endpoint, scope }) => {
-      expect(scopesOf([endpoint])).toEqual([scope])
+      expect(scopesOf([endpoint])).toContain(scope)
     }
   )
 
@@ -243,7 +257,8 @@ describe('TOOL_ACCESS and RESOURCE_ACCESS', () => {
       Array.filter((row) => row.name === name),
       Array.map(
         (row) => `${row.method} ${String.replace(API_PREFIX, '')(row.path)}`
-      )
+      ),
+      Array.dedupe
     )
 
     expect(served).toEqual([route])
@@ -312,20 +327,24 @@ describe('scope enforcement on the wire', () => {
   )
 
   it.each(scopedRows)(
-    '$name ($method $path) refuses a token with every scope but $scope',
+    '$name ($method $path) refuses a token with every scope that does not open it',
     async (row) => {
+      const [first] = row.opens
       const result = await call(
         row,
         await scopedTokenFor(
           user,
-          Array.filter(SCOPES_SUPPORTED, (scope) => scope !== row.scope)
+          Array.filter(
+            SCOPES_SUPPORTED,
+            (scope) => !Array.contains(row.opens, scope)
+          )
         )
       )
 
       expect(result).toMatchObject({
         status: 403,
-        challenge: `Bearer error="insufficient_scope", scope="${row.scope}"`,
-        body: { _tag: 'InsufficientScopeError', required: row.scope },
+        challenge: `Bearer error="insufficient_scope", scope="${first}"`,
+        body: { _tag: 'InsufficientScopeError', required: first },
       })
     }
   )

@@ -1211,7 +1211,7 @@ export const en = {
           title: 'Scopes',
           list: [
             'plants:read: read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
-            'plants:write: log a care action, add and edit a plant, and create a room',
+            'plants:write: log a care action, add and edit a plant, look up its species in the plant catalog, and create a room',
             'plants:delete: delete a plant, mark a plant as dead, and delete a care log',
             'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
             "knowledge:read: search Lily's plant care knowledge base",
@@ -1280,7 +1280,7 @@ export const en = {
         {
           tool: 'create_plant',
           scope: 'plants:write',
-          does: 'Adds a plant with a watering schedule. Its first watering is due today.',
+          does: "Adds a plant with a watering schedule. Given a species, such as one the assistant recognises in a photo you share, it takes the plant's other care from the plant catalog. Its first watering is due today.",
         },
         {
           tool: 'update_plant',
