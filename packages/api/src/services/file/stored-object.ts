@@ -89,6 +89,14 @@ const hostOf = (authority: string): string =>
     String.replace(TRAILING_DOTS, '')
   )
 
+/**
+ * Whether a spelling may be the key of an object of ours. A key holding
+ * U+0000 is not: the API stores each key it writes in a text column, which
+ * cannot hold the character, and the jsonb of an outbox event refuses it.
+ */
+const mayBeOurKey = (key: string): boolean =>
+  String.isNonEmpty(key) && !String.includes('\u0000')(key)
+
 const unescapings = (key: string): ReadonlyArray<string> =>
   Array.unfold(key, (current) => {
     const next = unescaped(current)
@@ -139,7 +147,7 @@ export const namedObjects = (bucketNames: Record<BucketRole, string>) => {
         String.normalize('NFC')(k),
         String.normalize('NFD')(k),
       ]),
-      Array.filter(String.isNonEmpty),
+      Array.filter(mayBeOurKey),
       Array.dedupe
     )
 

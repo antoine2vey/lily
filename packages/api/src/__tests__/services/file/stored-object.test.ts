@@ -88,6 +88,15 @@ describe('namedObjects', () => {
     ])
   })
 
+  it.each([
+    ['an escaped NUL', 'a%00.jpg', ['a%00.jpg']],
+    ['an escaped NUL escaped again', 'a%2500.jpg', ['a%2500.jpg', 'a%00.jpg']],
+  ])('names no spelling of %s that holds U+0000', (_case, name, keys) => {
+    expect(
+      named(`https://storage.googleapis.com/lily-plants/plants/p1/${name}`)
+    ).toEqual(keys.map((key) => ({ bucket: 'plant', key: `plants/p1/${key}` })))
+  })
+
   it('names a bare key in both buckets', () => {
     expect(named('1700000000000-chat/c1/a.png')).toEqual([
       { bucket: 'plant', key: '1700000000000-chat/c1/a.png' },

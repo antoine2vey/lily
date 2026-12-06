@@ -570,6 +570,43 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
       })
 
+      it.each([
+        [
+          'its older key (B1)',
+          'plant',
+          (fern: string) => `1700000000000-plants/${fern}/a%00.jpg`,
+          (fern: string, key: string) => photoOf(fern, key),
+        ],
+        [
+          "another member's chat image of it (B2)",
+          'ai',
+          () => `users/${sam}/chat/c1/a%00.jpg`,
+          (fern: string, key: string) => conversationOf(sam, fern, [key]),
+        ],
+      ] as const)(
+        'removes a plant when %s escapes a NUL, and deletes the key as stored',
+        async (_case, bucket, keyOf, refer) => {
+          const fern = await plantOf(alex)
+          const key = keyOf(fern)
+          await refer(fern, key)
+          stored(bucket, key)
+
+          const exit = await as(alex, removeAsCurrentUser(fern))
+
+          expect({
+            succeeded: Exit.isSuccess(exit),
+            plants: await db.select().from(schema.plants),
+            objects: [...gcs.objects[bucket]],
+            pending: await storageRows(),
+          }).toEqual({
+            succeeded: true,
+            plants: [],
+            objects: [],
+            pending: [{ attempts: 1, processed: true, lastError: null }],
+          })
+        }
+      )
+
       it('still removes the plant when the storage client has a bug', async () => {
         const fern = await plantOf(alex)
         await photoOf(fern, `plants/${fern}/photo.jpg`)
@@ -933,6 +970,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           conversations: await db.select().from(schema.chatConversations),
           diagnosisImages: await diagnosisImages(),
         }).toEqual({ conversations: [], diagnosisImages: ['none'] })
+      })
+
+      it('deletes a chat image whose reference escapes a NUL', async () => {
+        const leaf = `users/${alex}/chat/c1/a%00.jpg`
+        const conversation = await conversationOf(alex, null, [leaf])
+        stored('ai', leaf)
+
+        await done(alex, deleteConversation(conversation))
+
+        expect([...gcs.objects.ai]).toEqual([])
       })
 
       it('leaves the images of a conversation the caller does not own', async () => {
