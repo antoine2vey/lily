@@ -66,6 +66,7 @@ const listTools = async () => {
       tools: ReadonlyArray<{
         name: string
         title?: string
+        description?: string
         annotations?: Record<string, unknown>
       }>
     }
@@ -157,6 +158,18 @@ describe('tools/list annotations', () => {
       )
     )
     expect(Array.length(destructive)).toBe(3)
+  })
+
+  it('tells the model to confirm delete_plant and to offer mark_plant_dead', async () => {
+    const tools = await listTools()
+    const description = Option.flatMap(
+      Array.findFirst(tools, (tool) => tool.name === 'delete_plant'),
+      (tool) => Option.fromUndefinedOr(tool.description)
+    )
+
+    expect(Option.getOrUndefined(description)).toContain(
+      'ask the user to confirm, and offer mark_plant_dead instead'
+    )
   })
 
   it('repeats the title at the top level of each tool', async () => {
