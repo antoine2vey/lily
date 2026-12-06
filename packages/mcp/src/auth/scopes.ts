@@ -1,10 +1,7 @@
-import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
-import { Array, Option, pipe, String } from 'effect'
+import { SCOPES_SUPPORTED, Scope } from '@lily/shared/auth'
+import { Array, Option, pipe, Schema, String } from 'effect'
 
-export { SCOPES_SUPPORTED, type Scope }
-
-const isScope = (scope: string): scope is Scope =>
-  Array.contains(SCOPES_SUPPORTED, scope)
+const isScope = Schema.is(Scope)
 
 /**
  * Scopes to bind to an authorization from the request's `scope` parameter.
@@ -13,17 +10,18 @@ const isScope = (scope: string): scope is Scope =>
  */
 export const grantScopes = (
   requested: string | null
-): Option.Option<readonly Scope[]> => {
-  const scopes = pipe(
+): Option.Option<Array.NonEmptyReadonlyArray<Scope>> => {
+  const named = pipe(
     Option.fromNullishOr(requested),
     Option.map(String.split(' ')),
     Option.getOrElse((): readonly string[] => []),
     Array.filter(String.isNonEmpty)
   )
-  if (Array.isReadonlyArrayEmpty(scopes)) {
-    return Option.some(SCOPES_SUPPORTED)
-  }
+  const scopes = Array.isReadonlyArrayEmpty(named) ? SCOPES_SUPPORTED : named
   return Array.every(scopes, isScope)
-    ? Option.some(Array.dedupe(scopes))
+    ? Array.match(Array.dedupe(scopes), {
+        onEmpty: () => Option.none(),
+        onNonEmpty: Option.some,
+      })
     : Option.none()
 }

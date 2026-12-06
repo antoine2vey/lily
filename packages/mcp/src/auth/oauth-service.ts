@@ -110,10 +110,11 @@ export interface IOAuthService {
     readonly token_type_hint?: 'access_token' | 'refresh_token'
   }) => Effect.Effect<void, SqlError>
 
-  /** Validate a bearer token. Returns its user, its scopes and the redirect URIs of its client. */
+  /** Validate a bearer token. Returns its user and client, its scopes and the redirect URIs of its client. */
   readonly validateBearerToken: (token: string) => Effect.Effect<
     {
       readonly userId: string
+      readonly clientId: string
       readonly scopes: readonly string[]
       readonly clientRedirectUris: readonly string[]
     },
@@ -503,6 +504,7 @@ export const OAuthServiceLive = Layer.effect(
 
           return {
             userId: accessToken.userId,
+            clientId: accessToken.clientId,
             scopes: accessToken.scopes,
             clientRedirectUris: accessToken.clientRedirectUris,
           }

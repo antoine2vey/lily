@@ -12,10 +12,14 @@ import {
   TokenState,
   unauthorized,
 } from '@lily/mcp/auth/challenge'
-import type { UserApiCredentials } from '@lily/mcp/auth/oauth-repository'
-import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
+import {
+  type ConnectionApiCredentials,
+  type ConnectionKey,
+  OAuthRepository,
+} from '@lily/mcp/auth/oauth-repository'
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
 import type { ExternalServiceError } from '@lily/shared'
+import type { Scope } from '@lily/shared/auth'
 import {
   Array,
   Context,
@@ -26,27 +30,56 @@ import {
   Option,
   pipe,
   Result,
+  Schema,
 } from 'effect'
 
+const ApiJwtClaims = Schema.fromJsonString(
+  Schema.Struct({
+    exp: Schema.optionalKey(Schema.Finite),
+    scope: Schema.optionalKey(Schema.String),
+  })
+)
+
 /**
- * Decode the `exp` claim from a JWT payload without signature verification.
- * This is a heuristic for proactive refresh only — the API server is the
- * authoritative verifier of JWT validity and signature.
+ * The claims of an API JWT, decoded without signature verification. The API
+ * server is the authoritative verifier: `exp` only renews the token early,
+ * and `scope` only checks what the API issued.
  */
-const getJwtExp = (jwt: string): Option.Option<number> => {
-  const parts = EffectString.split(jwt, '.')
-  return pipe(
-    Array.get(parts, 1),
+const claimsOf = (jwt: string) =>
+  pipe(
+    Array.get(EffectString.split(jwt, '.'), 1),
     Option.flatMap((payload) => {
       try {
-        const json = JSON.parse(atob(payload)) as { exp?: number }
-        return Option.fromNullishOr(json.exp)
+        return Option.some(atob(payload))
       } catch {
         return Option.none()
       }
-    })
+    }),
+    Option.flatMap(Schema.decodeUnknownOption(ApiJwtClaims))
   )
-}
+
+const getJwtExp = (jwt: string): Option.Option<number> =>
+  Option.flatMap(claimsOf(jwt), (claims) => Option.fromNullishOr(claims.exp))
+
+/**
+ * Whether the API signed `jwt` for exactly `scopes`. An API that predates
+ * scoped sessions ignores them and signs an app token, which the server must
+ * not keep for a connection.
+ */
+export const isScopedTo = (
+  jwt: string,
+  scopes: ReadonlyArray<Scope>
+): boolean =>
+  pipe(
+    claimsOf(jwt),
+    Option.flatMap((claims) => Option.fromNullishOr(claims.scope)),
+    Option.map(EffectString.split(' ')),
+    Option.exists(
+      (claimed) =>
+        Array.every(claimed, (scope) => Array.contains(scopes, scope)) &&
+        Array.every(scopes, (scope) => Array.contains(claimed, scope))
+    )
+  )
 
 /**
  * Compute JWT expiry status in a single pass: parses `exp` once,
@@ -70,15 +103,16 @@ const isJwtExpired = (jwt: string): boolean => {
  * and persist the new credentials.
  */
 const refreshApiJwt = Effect.fn('MCP.refreshApiJwt')(function* (
-  creds: UserApiCredentials
+  creds: ConnectionApiCredentials
 ) {
   const apiClient = yield* ApiClient
   const repo = yield* OAuthRepository
 
   const result = yield* apiClient.refreshToken(creds.apiRefreshToken)
 
-  yield* repo.upsertUserApiCredentials({
+  yield* repo.upsertConnectionApiCredentials({
     userId: creds.userId,
+    clientId: creds.clientId,
     apiJwt: result.accessToken,
     apiRefreshToken: result.refreshToken,
   })
@@ -87,13 +121,13 @@ const refreshApiJwt = Effect.fn('MCP.refreshApiJwt')(function* (
 })
 
 /**
- * Refresh the API JWT for a user if it's expired.
+ * Refresh the API JWT of a connection if it's expired.
  * Called from the OAuth token refresh endpoint.
  */
 export const refreshApiJwtIfNeeded = Effect.fn('MCP.refreshApiJwtIfNeeded')(
-  function* (userId: string) {
+  function* (connection: ConnectionKey) {
     const repo = yield* OAuthRepository
-    const maybeCreds = yield* repo.getUserApiCredentials(userId)
+    const maybeCreds = yield* repo.getConnectionApiCredentials(connection)
 
     yield* Option.match(maybeCreds, {
       onNone: () => Effect.void,
@@ -121,15 +155,18 @@ export const refreshApiJwtIfNeeded = Effect.fn('MCP.refreshApiJwtIfNeeded')(
 type ApiJwt = Result.Result<string, ExternalServiceError>
 
 /**
- * The user's API JWT, renewed when it expired. It succeeds with the failure
- * when the API is down, so the tool reports it to the model, and fails only
- * when the user has to sign in again. Two requests may renew the same
- * credentials at once: the API accepts a rotated refresh token again for 60
- * seconds, so both get a session.
+ * The connection's API JWT, renewed when it expired. It succeeds with the
+ * failure when the API is down, so the tool reports it to the model, and
+ * fails only when the user has to sign in again. A connection signed in
+ * before it had its own API session has none, and signs in again. Two
+ * requests may renew the same credentials at once: the API accepts a rotated
+ * refresh token again for 60 seconds, so both get a session.
  */
-const apiSession = Effect.fn('MCP.apiSession')(function* (userId: string) {
+const apiSession = Effect.fn('MCP.apiSession')(function* (
+  connection: ConnectionKey
+) {
   const repo = yield* OAuthRepository
-  const stored = yield* repo.getUserApiCredentials(userId)
+  const stored = yield* repo.getConnectionApiCredentials(connection)
   if (Option.isNone(stored)) {
     return yield* Effect.fail(TokenState.NoApiSession())
   }
@@ -156,8 +193,8 @@ export class Connection extends Context.Service<
     readonly scopes: ReadonlyArray<string>
     readonly clientKind: ClientKind
     /**
-     * The user's API JWT, or the failure of the API that could not renew
-     * it. `None` when the request calls no tool and reads no resource.
+     * The connection's API JWT, or the failure of the API that could not
+     * renew it. `None` when the request calls no tool and reads no resource.
      */
     readonly apiJwt: Option.Option<ApiJwt>
   }
@@ -187,7 +224,7 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
   granted: BearerGrant,
   readTargets: Effect.Effect<ReadonlyArray<Target>>
 ) {
-  const { userId, scopes, clientRedirectUris } = granted
+  const { userId, clientId, scopes, clientRedirectUris } = granted
   const clientKind = clientKindOf(clientRedirectUris)
   const token = TokenState.Valid({ scopes })
   const targets = yield* readTargets
@@ -209,7 +246,7 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
     })
   }
 
-  return yield* apiSession(userId).pipe(
+  return yield* apiSession({ userId, clientId }).pipe(
     Effect.map((apiJwt) =>
       Admission.Admitted({
         connection: { userId, scopes, clientKind, apiJwt: Option.some(apiJwt) },
