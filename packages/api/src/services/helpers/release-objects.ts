@@ -57,8 +57,6 @@ export interface Held {
 
 /** What a committed write let go of. */
 export interface Release {
-  /** Scopes whose every object goes. */
-  readonly scopes: ReadonlyArray<ObjectScope>
   /** References the write may have dropped. */
   readonly dropped: ReadonlyArray<Held>
   /** References on rows that may still name a dropped object. */
@@ -117,20 +115,14 @@ const withinTimeLimit = (
     })
   )
 
-/** What a committed write lets go of, once the references still held are read. */
-interface Released {
-  readonly scopes: ReadonlyArray<ObjectScope>
-  readonly objects: ReadonlyArray<StoredObject>
-}
-
 /**
  * The objects of `release` that no kept reference names. An object a kept
  * reference too long to read may name stays, and the warning lists it.
  */
 const unheld = (
   readRef: ReturnType<typeof readStoredRef>,
-  { scopes, dropped, kept }: Release
-): Effect.Effect<Released> =>
+  { dropped, kept }: Release
+): Effect.Effect<ReadonlyArray<StoredObject>> =>
   Effect.gen(function* () {
     const [named, unreadable] = Array.partition(kept, (ref) =>
       Result.fromOption(readRef(ref), () => ref)
@@ -145,11 +137,6 @@ const unheld = (
     )
     const mayStillBeNamed = ({ key }: StoredObject) =>
       Array.some(unreadable, (ref) => mayNameKey(ref)(key))
-    // A scope's delete takes every object under it, in both buckets. Deleting
-    // one of them again beside it races the prefix delete, which then fails
-    // on the object the other delete removed first.
-    const inReleasedScope = ({ key }: StoredObject) =>
-      Array.some(scopes, (scope) => String.startsWith(scopePrefix(scope))(key))
     const blocked = Array.filter(released, mayStillBeNamed)
     if (Array.isReadonlyArrayNonEmpty(blocked)) {
       yield* Effect.logWarning(
@@ -161,57 +148,35 @@ const unheld = (
         })
       )
     }
-    return {
-      scopes,
-      objects: Array.filter(
-        released,
-        (object) => !mayStillBeNamed(object) && !inReleasedScope(object)
-      ),
-    }
+    return Array.filter(released, (object) => !mayStillBeNamed(object))
   })
 
 /**
  * Deletes the objects a committed write let go of. Storage failing does not
- * fail the write: the objects stay until the account purge deletes the
- * owner's scope, and the error is logged with what was left. Nothing storage
- * does may fail the caller, whose write is already committed, so a defect of
- * the storage client is logged here as well.
+ * fail the write: the objects stay, and the error is logged with what was
+ * left. Nothing storage does may fail the caller, whose write is already
+ * committed, so a defect of the storage client is logged here as well.
  */
 export const releaseObjects = (
   release: Release
 ): Effect.Effect<void, never, GCSService> =>
   Effect.gen(function* () {
     const gcs = yield* GCSService
-    const { scopes, objects } = yield* unheld(gcs.readRef, release)
-
-    const deleteScopes = Array.map(scopes, (scope) =>
-      withinTimeLimit(gcs.deleteScope(scope)).pipe(
+    const objects = yield* unheld(gcs.readRef, release)
+    if (Array.isReadonlyArrayNonEmpty(objects)) {
+      yield* withinTimeLimit(gcs.deleteObjects(objects)).pipe(
         Effect.catchTag('GCSDeleteError', (error) =>
-          Effect.logError('Could not delete a scope', error).pipe(
-            Effect.annotateLogs({ prefix: scopePrefix(scope) })
+          Effect.logError('Could not delete released objects', error).pipe(
+            Effect.annotateLogs({
+              objects: Array.map(
+                objects,
+                ({ bucket, key }) => `${bucket}:${key}`
+              ),
+            })
           )
         )
       )
-    )
-    const deleteObjects = Array.isReadonlyArrayNonEmpty(objects)
-      ? withinTimeLimit(gcs.deleteObjects(objects)).pipe(
-          Effect.catchTag('GCSDeleteError', (error) =>
-            Effect.logError('Could not delete released objects', error).pipe(
-              Effect.annotateLogs({
-                objects: Array.map(
-                  objects,
-                  ({ bucket, key }) => `${bucket}:${key}`
-                ),
-              })
-            )
-          )
-        )
-      : Effect.void
-
-    yield* Effect.all([...deleteScopes, deleteObjects], {
-      concurrency: 'unbounded',
-      discard: true,
-    })
+    }
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logError('Releasing stored objects died', defect)
@@ -270,8 +235,7 @@ export const storageConsumer = (
 /** The write, and what it let go of: the references `held` read before it that no row points at any more. */
 const releasedBy = <A, E, R>(
   held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
-  write: Effect.Effect<A, E, R>,
-  scopes: ReadonlyArray<ObjectScope>
+  write: Effect.Effect<A, E, R>
 ) =>
   Effect.gen(function* () {
     const refs = yield* StoredRefRepository
@@ -281,18 +245,17 @@ const releasedBy = <A, E, R>(
     const kept = yield* refs.stillHeld(
       Array.flatMap(dropped, releasable(gcs.readRef))
     )
-    return { result, release: { scopes, dropped, kept } }
+    return { result, release: { dropped, kept } }
   })
 
 /**
  * Runs `write` in the caller's transaction and, once it commits, deletes the
  * objects behind the references `held` read before it that no row points at
- * any more, along with `scopes`. The caller waits for storage.
+ * any more. The caller waits for storage.
  */
 export const releasing = <A, E, R>(
   held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
-  write: Effect.Effect<A, E, R>,
-  scopes: ReadonlyArray<ObjectScope> = []
+  write: Effect.Effect<A, E, R>
 ): Effect.Effect<
   A,
   E | SqlError,
@@ -300,17 +263,17 @@ export const releasing = <A, E, R>(
 > =>
   Effect.gen(function* () {
     const transaction = yield* Transaction
-    const { result, release } = yield* releasedBy(held, write, scopes)
+    const { result, release } = yield* releasedBy(held, write)
     yield* transaction.afterCommit(releaseObjects(release))
     return result
   })
 
 /**
- * `releasing`, with the deletes recorded in the outbox in the caller's
- * transaction instead of run after its commit, so the caller does not wait
- * for storage. The storage consumer deletes them once the transaction
- * commits, and tries again until storage answers. For a write that lets go
- * of a whole scope, whose prefix delete takes longer than a request should.
+ * `releasing` for a write that also lets go of whole scopes, whose prefix
+ * delete takes longer than a request should. The deletes are recorded in the
+ * outbox in the caller's transaction instead of run after its commit, so the
+ * caller does not wait for storage. The storage consumer deletes them once
+ * the transaction commits, and tries again until storage answers.
  */
 export const releasingThroughOutbox = <A, E, R>(
   held: Effect.Effect<ReadonlyArray<Held>, SqlError, StoredRefRepository>,
@@ -324,10 +287,20 @@ export const releasingThroughOutbox = <A, E, R>(
   Effect.gen(function* () {
     const gcs = yield* GCSService
     const outbox = yield* Outbox
-    const { result, release } = yield* releasedBy(held, write, scopes)
-    const released = yield* unheld(gcs.readRef, release)
+    const { result, release } = yield* releasedBy(held, write)
+    const unheldObjects = yield* unheld(gcs.readRef, release)
+    // A scope's delete takes every object under it, in both buckets. Deleting
+    // one of them again beside it races the prefix delete, which then fails
+    // on the object the other delete removed first.
+    const objects = Array.filter(
+      unheldObjects,
+      ({ key }) =>
+        !Array.some(scopes, (scope) =>
+          String.startsWith(scopePrefix(scope))(key)
+        )
+    )
     yield* outbox
-      .append(StorageTopic, [{ _tag: 'ObjectsReleased', ...released }])
+      .append(StorageTopic, [{ _tag: 'ObjectsReleased', scopes, objects }])
       .pipe(Effect.catchTag('SchemaError', Effect.die))
     return result
   })
@@ -389,5 +362,5 @@ export const releasingRefusedUpload =
     Effect.tapError(write, (error) =>
       isSqlError(error)
         ? Effect.void
-        : releaseObjects({ scopes: [], dropped: [{ holder, ref }], kept: [] })
+        : releaseObjects({ dropped: [{ holder, ref }], kept: [] })
     )

@@ -761,15 +761,15 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'the outbox release records nothing',
     file: 'packages/api/src/services/helpers/release-objects.ts',
-    from: "      .append(StorageTopic, [{ _tag: 'ObjectsReleased', ...released }])",
+    from: "      .append(StorageTopic, [{ _tag: 'ObjectsReleased', scopes, objects }])",
     to: '      .append(StorageTopic, [])',
     suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
   },
   {
     name: 'an object inside a released scope is deleted again beside the scope',
     file: 'packages/api/src/services/helpers/release-objects.ts',
-    from: '        (object) => !mayStillBeNamed(object) && !inReleasedScope(object)',
-    to: '        (object) => !mayStillBeNamed(object)',
+    from: "{ _tag: 'ObjectsReleased', scopes, objects }",
+    to: "{ _tag: 'ObjectsReleased', scopes, objects: unheldObjects }",
     suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
   },
   {

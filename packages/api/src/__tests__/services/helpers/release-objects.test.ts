@@ -54,7 +54,6 @@ const release = (kept: ReadonlyArray<string>) => {
   })
   return Effect.runPromise(
     releaseObjects({
-      scopes: [],
       dropped: [
         { holder: Holder.Plant({ plantId: FERN }), ref: mockPublicUrl(PHOTO) },
         { holder: Holder.Chat({ userId: ALEX }), ref: LEAF },
