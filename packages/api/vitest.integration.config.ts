@@ -1,10 +1,10 @@
 import { configDefaults, defineConfig } from 'vitest/config'
-import unit from './vitest.config'
+import { base } from './vitest.config'
 
 export default defineConfig({
-  ...unit,
+  ...base,
   test: {
-    ...unit.test,
+    ...base.test,
     include: ['src/__tests__/integration/**/*.test.ts'],
     exclude: configDefaults.exclude,
     fileParallelism: false,
