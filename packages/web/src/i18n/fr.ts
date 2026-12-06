@@ -1228,15 +1228,15 @@ export const fr = {
           title: 'Portées',
           list: [
             'plants:read : lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
-            'plants:write : noter un soin et ajouter une plante',
-            'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté ou une photo',
+            'plants:write : noter un soin, ajouter et modifier une plante, et créer une pièce',
+            'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté',
             'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
             'knowledge:read : chercher dans la base de connaissances de Lily',
             'account:read : lire votre profil, vos réglages, vos vacances et votre abonnement',
-            'account:write : modifier vos réglages de rappels, votre nom d’utilisateur et vos vacances',
+            'account:write : modifier vos réglages de rappels et vos vacances',
           ],
         },
-        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore plants:delete, photos:write ni account:write.',
+        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore photos:write.',
       ],
     },
     metadata: {
@@ -1251,7 +1251,7 @@ export const fr = {
     tools: {
       heading: 'Outils',
       intro:
-        'Le serveur propose douze outils. Chacun demande la portée indiquée à côté.',
+        'Le serveur propose dix-neuf outils. Chacun demande la portée indiquée à côté.',
       columns: { tool: 'Outil', scope: 'Portée', does: 'Ce qu’il fait' },
       rows: [
         {
@@ -1300,6 +1300,31 @@ export const fr = {
           does: 'Ajoute une plante avec un calendrier d’arrosage. Son premier arrosage est dû aujourd’hui.',
         },
         {
+          tool: 'update_plant',
+          scope: 'plants:write',
+          does: 'Renomme une plante, la change de pièce, ou change la fréquence de son arrosage, de son engrais, de sa brumisation ou de son rempotage.',
+        },
+        {
+          tool: 'create_room',
+          scope: 'plants:write',
+          does: 'Crée une pièce, dans votre Canopy si vous le demandez, pour regrouper vos plantes.',
+        },
+        {
+          tool: 'mark_plant_dead',
+          scope: 'plants:delete',
+          does: 'Déclare une plante morte, avec une cause et une note. Vous pouvez la ranimer dans l’app.',
+        },
+        {
+          tool: 'undo_care_log',
+          scope: 'plants:delete',
+          does: 'Supprime un soin noté par erreur. Lily recalcule ensuite la date du prochain soin.',
+        },
+        {
+          tool: 'delete_plant',
+          scope: 'plants:delete',
+          does: 'Supprime une plante avec ses photos et son historique. L’assistant vous demande d’abord et propose de la déclarer morte à la place.',
+        },
+        {
           tool: 'ask_plant_question',
           scope: 'knowledge:read',
           does: 'Cherche dans la base de connaissances sur l’entretien des plantes et renvoie des conseils de sources communautaires et expertes.',
@@ -1313,6 +1338,16 @@ export const fr = {
           tool: 'get_account',
           scope: 'account:read',
           does: 'Affiche votre nom, votre fuseau horaire, l’heure de vos rappels et vos réglages de notifications, votre offre et sa limite de plantes.',
+        },
+        {
+          tool: 'set_vacation',
+          scope: 'account:write',
+          does: 'Enregistre vos vacances avec leur premier et leur dernier jour, ou les annule. Lily suspend vos rappels de soins pendant votre absence.',
+        },
+        {
+          tool: 'update_reminders',
+          scope: 'account:write',
+          does: 'Change l’heure de vos rappels, active ou coupe les rappels de soins, et règle les heures de silence.',
         },
       ],
     },

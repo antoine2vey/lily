@@ -1211,15 +1211,15 @@ export const en = {
           title: 'Scopes',
           list: [
             'plants:read: read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
-            'plants:write: log a care action and add a plant',
-            'plants:delete: delete a plant, mark a plant as dead, and delete a care log or a photo',
+            'plants:write: log a care action, add and edit a plant, and create a room',
+            'plants:delete: delete a plant, mark a plant as dead, and delete a care log',
             'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
             "knowledge:read: search Lily's plant care knowledge base",
             'account:read: read your profile, your settings, your vacation and your subscription plan',
-            'account:write: change your reminder settings, your username and your vacation',
+            'account:write: change your reminder settings and your vacation',
           ],
         },
-        'A client that asks for no scope gets all seven. No tool needs plants:delete, photos:write or account:write yet.',
+        'A client that asks for no scope gets all seven. No tool needs photos:write yet.',
       ],
     },
     metadata: {
@@ -1234,7 +1234,7 @@ export const en = {
     tools: {
       heading: 'Tools',
       intro:
-        'The server offers twelve tools. Each one needs the scope next to it.',
+        'The server offers nineteen tools. Each one needs the scope next to it.',
       columns: { tool: 'Tool', scope: 'Scope', does: 'What it does' },
       rows: [
         {
@@ -1283,6 +1283,31 @@ export const en = {
           does: 'Adds a plant with a watering schedule. Its first watering is due today.',
         },
         {
+          tool: 'update_plant',
+          scope: 'plants:write',
+          does: 'Renames a plant, moves it to another room, or changes how often it needs watering, fertilising, misting or repotting.',
+        },
+        {
+          tool: 'create_room',
+          scope: 'plants:write',
+          does: 'Creates a room, in your Canopy if you ask for it, to group your plants.',
+        },
+        {
+          tool: 'mark_plant_dead',
+          scope: 'plants:delete',
+          does: 'Marks a plant as dead, with a cause and a note. You can revive it in the app.',
+        },
+        {
+          tool: 'undo_care_log',
+          scope: 'plants:delete',
+          does: 'Deletes a care log you added by mistake. Lily then recalculates when the care is next due.',
+        },
+        {
+          tool: 'delete_plant',
+          scope: 'plants:delete',
+          does: 'Deletes a plant with its photos and history. The assistant asks you first and offers to mark the plant as dead instead.',
+        },
+        {
           tool: 'ask_plant_question',
           scope: 'knowledge:read',
           does: 'Searches the plant care knowledge base and returns advice from community and expert sources.',
@@ -1296,6 +1321,16 @@ export const en = {
           tool: 'get_account',
           scope: 'account:read',
           does: 'Shows your name, timezone, reminder time and notification settings, your plan and its plant limit.',
+        },
+        {
+          tool: 'set_vacation',
+          scope: 'account:write',
+          does: 'Sets your vacation with its first and last day, or cancels it. Lily holds your care reminders while you are away.',
+        },
+        {
+          tool: 'update_reminders',
+          scope: 'account:write',
+          does: 'Changes your reminder time, turns care reminders on or off, and sets quiet hours.',
         },
       ],
     },

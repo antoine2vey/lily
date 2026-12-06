@@ -224,12 +224,12 @@ What each scope allows:
 | Scope | Tools |
 |---|---|
 | `plants:read` | `list_plants`, `get_plant_details`, `get_care_tasks`, `get_overdue_plants`, `list_rooms`, `get_care_history`, `search_plant_catalog` |
-| `plants:write` | `care_plant`, `create_plant` |
-| `plants:delete` | None yet |
+| `plants:write` | `care_plant`, `create_plant`, `update_plant`, `create_room` |
+| `plants:delete` | `mark_plant_dead`, `undo_care_log`, `delete_plant` |
 | `photos:write` | None yet |
 | `knowledge:read` | `ask_plant_question` |
 | `account:read` | `get_vacation`, `get_account` |
-| `account:write` | None yet |
+| `account:write` | `set_vacation`, `update_reminders` |
 
 The server checks the token and its scopes before a tool runs, and answers a failed check over HTTP.
 

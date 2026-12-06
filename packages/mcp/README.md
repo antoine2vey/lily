@@ -31,6 +31,11 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_plant_details` | A plant's details and its recent care logs. Widget. |
 | `care_plant` | Records a watering, fertilization, misting or repotting. Widget. |
 | `create_plant` | Adds a plant with a watering schedule, to the user's canopy when `canopy` is true. Text only. |
+| `update_plant` | Changes a plant's name, room and care intervals. A `null` fertilization, misting or repotting interval stops that care. Text only. |
+| `create_room` | Creates a room, in the user's canopy when `canopy` is true. Text only. |
+| `mark_plant_dead` | Marks a plant as dead with a cause and a note. Destructive. Text only. |
+| `undo_care_log` | Deletes a care log by the ID that `get_care_history` prints. Destructive. Text only. |
+| `delete_plant` | Deletes a plant, its photos and its history. Destructive, and its description tells the model to confirm and to offer `mark_plant_dead`. Text only. |
 | `get_care_tasks` | Pending tasks grouped as overdue, today and upcoming. Widget. |
 | `get_overdue_plants` | Only the overdue plants. Widget. |
 | `ask_plant_question` | A question to the knowledge base. Text only. |
@@ -39,6 +44,8 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `search_plant_catalog` | The catalog species that match a name, with their care needs. Text only. |
 | `get_vacation` | The user's vacation and its first and last day. Text only. |
 | `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |
+| `set_vacation` | Sets the user's vacation from its first and last day, or cancels it. Text only. |
+| `update_reminders` | Changes the reminder time, the care reminders switch and the quiet hours. Text only. |
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 
@@ -49,7 +56,7 @@ The server also exposes two resources, `plant://{plantId}` and `care-schedule://
 3. The link opens `/verify` in the same browser. The server trades the link's code for an API token, stores it, and redirects to the client with an authorization code.
 4. The client exchanges the code at `/oauth/token` with PKCE (S256 only).
 
-Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. No tool needs `plants:delete`, `photos:write` or `account:write` yet.
+Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. No tool needs `photos:write` yet.
 
 ## Protocol behavior
 
