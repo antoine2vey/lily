@@ -89,10 +89,10 @@ export const launchChrome = async (
   running.add(entry)
   const close = async () => {
     if (!running.delete(entry)) return
-    signalGroup(proc, 'SIGTERM')
-    await proc.exited
-    // Helpers outlive the browser by seconds and can recreate the profile directory after it is deleted.
+    // On Linux Chrome takes 5 s to exit on SIGTERM, and the profile it would save is deleted here anyway. The signal
+    // goes to the whole group, because a helper that outlives the browser can recreate the profile directory.
     signalGroup(proc, 'SIGKILL')
+    await proc.exited
     removeProfile(profile)
   }
 
@@ -150,5 +150,61 @@ export const launchChrome = async (
     throw new Error(
       `${reason}. ${CHROME} wrote to stderr:\n${tail.length === 0 ? '(nothing)' : Array.join(tail, '\n')}`
     )
+  }
+}
+
+const CLOCK_RAN = 'Emulation.virtualTimeBudgetExpired'
+// Chrome runs the page clock ahead in milliseconds, and only waits on the requests the page sends meanwhile.
+const CLOCK_LIMIT_MS = 60_000
+// Work that is neither a timer nor a request, such as a storage or worker round trip, takes real time however far
+// the clock runs. It gets this long.
+const OFF_CLOCK_MS = 100
+
+// Puts the page on Chrome's virtual time, where its clock runs only when the script says so. run() takes the clock
+// a span ahead in place of waiting that long. Every timer due in the span fires, in order, and the clock stops
+// while a request is in flight, so what a wait of that length would have seen has happened. No idle period comes
+// on this clock: an idle callback runs when its timeout does, and one without a timeout at once. After a run the
+// clock stands still, so no timer fires between two steps of a script.
+export const pageClock = (
+  send: <T>(method: string, params?: object) => Promise<T>
+) => {
+  let onRan = () => {}
+  const now = async () =>
+    (
+      await send<{ result: { value: number } }>('Runtime.evaluate', {
+        expression: 'performance.now()',
+        returnByValue: true,
+      })
+    ).result.value
+  return {
+    onMessage: (method: string | undefined) => {
+      if (method === CLOCK_RAN) onRan()
+    },
+    run: async (ms: number) => {
+      const before = await now()
+      const ran = new Promise<true>((resolve) => {
+        onRan = () => resolve(true)
+      })
+      await send('Emulation.setVirtualTimePolicy', {
+        policy: 'pauseIfNetworkFetchesPending',
+        budget: ms,
+      })
+      if (!(await Promise.race([ran, delay(CLOCK_LIMIT_MS)])))
+        throw new Error(
+          `the page clock did not run ${ms} ms within ${CLOCK_LIMIT_MS} ms, so a request never finished`
+        )
+      // Chrome leaves the policy at pause, under which a navigation never finishes. Without a budget this one
+      // keeps the clock still and lets the page load.
+      await send('Emulation.setVirtualTimePolicy', {
+        policy: 'pauseIfNetworkFetchesPending',
+      })
+      // performance.now() is rounded, so a clock that ran the whole span can read a fraction short of it.
+      const elapsed = Math.ceil((await now()) - before)
+      if (elapsed < ms)
+        throw new Error(
+          `the page clock ran ${elapsed} ms of the ${ms} asked, so Chrome's virtual time no longer works as pageClock expects`
+        )
+      await delay(OFF_CLOCK_MS)
+    },
   }
 }
