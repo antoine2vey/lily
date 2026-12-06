@@ -180,8 +180,8 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'every 404 answers with the plant text',
     file: 'packages/mcp/src/api-client.ts',
-    from: 'Match.when(Match.is(403, 404), () => notFound),',
-    to: 'Match.when(Match.is(403, 404), () => PLANT_NOT_FOUND),',
+    from: '    Match.when(404, () => notFound),',
+    to: '    Match.when(404, () => PLANT_NOT_FOUND),',
     suite: MCP,
   },
   {
