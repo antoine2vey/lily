@@ -1,0 +1,183 @@
+import { callToolOn, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
+import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
+import { ApiClientLive } from '@lily/mcp/api-client'
+import { API_PREFIX } from '@lily/shared'
+import type { Scope } from '@lily/shared/auth'
+import { Plant } from '@lily/shared/plant'
+import { ConfigProvider, Layer, Schema } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { describe, expect, it } from 'vitest'
+
+const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
+
+const PLANT_BODY = Schema.encodeSync(Schema.toCodecJson(Plant))(
+  makePlant({ id: PLANT_ID })
+)
+
+/** The real API client on a fetch that answers every request with `answer`. */
+const call = async (
+  name: string,
+  args: Record<string, unknown>,
+  scope: Scope,
+  answer: () => Response
+) => {
+  const requests: Request[] = []
+  const client = ApiClientLive.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, ((
+        input: RequestInfo | URL,
+        init?: RequestInit
+      ) => {
+        requests.push(new Request(input, init))
+        return Promise.resolve(answer())
+      }) as typeof fetch)
+    ),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          API_BASE_URL: 'http://api.test',
+          SERVICE_TOKEN_SECRET: 'secret',
+        })
+      )
+    )
+  )
+  const result = await callToolOn(client, name, args, connectionWith([scope]))
+  return { requests, result }
+}
+
+describe('a write the API refuses', () => {
+  it('reads a repeated care as the reason the API gives', async () => {
+    const { result } = await call(
+      'care_plant',
+      { plantId: PLANT_ID, type: 'watering' },
+      'plants:write',
+      () =>
+        Response.json(
+          {
+            _tag: 'AlreadyCaredTodayError',
+            careType: 'watering',
+            message: 'This care action was already logged today',
+          },
+          { status: 409 }
+        )
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'This care action was already logged today',
+    })
+  })
+
+  it('escapes the reason', async () => {
+    const { result } = await call(
+      'mark_plant_dead',
+      { plantId: PLANT_ID },
+      'plants:delete',
+      () =>
+        Response.json({ message: 'Already **dead** [x](y)' }, { status: 409 })
+    )
+
+    expect(result.text).toBe('Already \\*\\*dead\\*\\* \\[x\\]\\(y\\)')
+  })
+
+  it.each([
+    ['a 409 without a reason', () => new Response('conflict', { status: 409 })],
+    [
+      'a 500 with a reason',
+      () => Response.json({ message: 'db down at 10.0.0.3' }, { status: 500 }),
+    ],
+  ])('keeps the generic text for %s', async (_, answer) => {
+    const { result } = await call(
+      'care_plant',
+      { plantId: PLANT_ID, type: 'watering' },
+      'plants:write',
+      answer
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'The Lily service could not complete this request. Try again later.',
+    })
+  })
+
+  it('keeps the not-found text for a 404 with a reason', async () => {
+    const { result } = await call(
+      'delete_plant',
+      { plantId: PLANT_ID },
+      'plants:delete',
+      () =>
+        Response.json(
+          { _tag: 'PlantNotFoundError', message: `no plant ${PLANT_ID}` },
+          { status: 404 }
+        )
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Not found, or not one of your plants.',
+    })
+  })
+})
+
+describe('what each write sends', () => {
+  it('update_plant sends the changes as the multipart data field', async () => {
+    const { requests } = await call(
+      'update_plant',
+      { plantId: PLANT_ID, name: 'Fern', roomId: null },
+      'plants:write',
+      () => Response.json(PLANT_BODY)
+    )
+    const [request] = requests
+    const form = await request?.formData()
+
+    expect(request?.method).toBe('PUT')
+    expect(new URL(request?.url ?? '').pathname).toBe(
+      `${API_PREFIX}/plants/${PLANT_ID}`
+    )
+    expect(JSON.parse(String(form?.get('data')))).toEqual({
+      name: 'Fern',
+      roomId: null,
+    })
+    expect(form?.has('image')).toBe(false)
+  })
+
+  it('set_vacation sends each picked day as its UTC midnight', async () => {
+    const { requests } = await call(
+      'set_vacation',
+      { startDate: '2026-12-20', endDate: '2026-12-27' },
+      'account:write',
+      () =>
+        Response.json({
+          status: 'scheduled',
+          startDate: '2026-12-20T00:00:00.000Z',
+          endDate: '2026-12-27T00:00:00.000Z',
+        })
+    )
+
+    expect(await requests[0]?.json()).toEqual({
+      startDate: '2026-12-20T00:00:00.000Z',
+      endDate: '2026-12-27T00:00:00.000Z',
+    })
+  })
+
+  it('update_reminders reads the keys an older API answers with the whole settings document', async () => {
+    const { requests, result } = await call(
+      'update_reminders',
+      { reminderTime: '08:30' },
+      'account:write',
+      () =>
+        Response.json({
+          email: 'fern@example.test',
+          preferredNotificationTime: '08:30',
+          notifications: { careReminders: true, ads: false },
+        })
+    )
+
+    expect(await requests[0]?.json()).toEqual({
+      preferredNotificationTime: '08:30',
+    })
+    expect(result.text).not.toContain('fern@example.test')
+    expect(result.text).toContain('- Reminder time: 08:30')
+  })
+})
