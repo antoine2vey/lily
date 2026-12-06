@@ -1,12 +1,18 @@
 import { ServiceAuthentication } from '@lily/api/services/internal/middleware'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import { AuthError } from '@lily/shared'
-import { AuthResponse } from '@lily/shared/auth'
+import { AuthResponse, Scope } from '@lily/shared/auth'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
 export const ServiceTokenRequest = Schema.Struct({
   magicLinkCode: Schema.String,
+  /**
+   * The scopes the user granted the connection. The session is held to
+   * them. Absent signs an app session, as before the field existed, so the
+   * MCP server and the api can deploy in either order.
+   */
+  scopes: Schema.optionalKey(Schema.NonEmptyArray(Scope)),
 })
 
 export type ServiceTokenRequest = typeof ServiceTokenRequest.Type

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { AuthorizationRequest } from '@lily/mcp/auth/authorization-request'
-import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
+import { Scope } from '@lily/shared/auth'
 import { Config, Duration, Option, Redacted, Schema } from 'effect'
 
 export const PENDING_COOKIE = 'lily_mcp_pending'
@@ -20,7 +20,7 @@ const PendingAuthorizationSchema = Schema.fromJsonString(
     clientId: Schema.String,
     redirectUri: Schema.String,
     codeChallenge: Schema.String,
-    scopes: Schema.Array(Schema.Literals(SCOPES_SUPPORTED)),
+    scopes: Schema.NonEmptyArray(Scope),
     state: Schema.optionalKey(Schema.String),
     resource: Schema.optionalKey(Schema.String),
   })

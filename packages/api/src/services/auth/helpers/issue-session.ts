@@ -20,6 +20,7 @@ export const issueSession = (user: UserRow) =>
       email: user.email,
       role: user.role,
       status: user.status,
+      scopes: Option.none(),
     })
 
     const refreshToken = yield* jwtService.generateRefreshToken

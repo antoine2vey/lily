@@ -343,6 +343,15 @@ const SEEDS: Record<UserDependentColumn, Seed> = {
     })
     return eq(schema.oauthAccessTokens.token, 'mcp-access')
   },
+  'oauth_connection_api_credentials.user_id': async (db, w) => {
+    await db.insert(schema.oauthConnectionApiCredentials).values({
+      userId: w.subject,
+      clientId: w.clientId,
+      apiJwt: 'jwt',
+      apiRefreshToken: 'api-refresh',
+    })
+    return eq(schema.oauthConnectionApiCredentials.userId, w.subject)
+  },
   'oauth_identities.user_id': async (db, w) => {
     const row = returned(
       await db

@@ -251,7 +251,7 @@ HTTP/1.1 403 Forbidden
 WWW-Authenticate: Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which this connection was not granted.", scope="plants:read plants:write", resource_metadata="https://mcp.withlily.app/.well-known/oauth-protected-resource"
 ```
 
-`scope` lists every scope the connection needs: the ones it holds and the missing one. Start again at Step 4 with exactly that `scope`, then send the same call with the new token. In a JSON-RPC batch, one call refused with a 401 or 403 refuses the whole batch, and no call in it runs.
+`scope` lists every scope the connection needs: the ones it holds and the missing one. Start again at Step 4 with exactly that `scope`, then send the same call with the new token. The same 403 answers a token that holds the scope when a later sign-in of the same `client_id` granted fewer scopes, because the server keeps one Lily session per user and client. Its `error_description` then says that the Lily session does not carry the scope. In a JSON-RPC batch, one call refused with a 401 or 403 refuses the whole batch, and no call in it runs.
 
 A client whose registered redirect URI is on `chatgpt.com` gets the same challenge for a tool inside a 200 result instead, because that is the form ChatGPT acts on:
 

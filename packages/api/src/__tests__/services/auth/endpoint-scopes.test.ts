@@ -27,6 +27,7 @@ import {
   ConfigProvider,
   Effect,
   Layer,
+  Option,
   Order,
   pipe,
   Record,
@@ -83,7 +84,7 @@ const scopedTokenFor = (
 ): Promise<string> =>
   Array.match(scopes, {
     onEmpty: () => Promise.reject(new Error('A scoped token names a scope')),
-    onNonEmpty: (held) => sign({ ...who, scopes: held }),
+    onNonEmpty: (held) => sign({ ...who, scopes: Option.some(held) }),
   })
 
 const tokenWithRawScopeClaim = (scope: unknown): Promise<string> =>
@@ -240,7 +241,7 @@ describe('scope enforcement on the wire', () => {
     web = placeholderApi(MiddlewareLive, {
       'plants.getPlant': Effect.fail(new PlantNotAuthorizedError()),
     })
-    appToken = await sign(user)
+    appToken = await sign({ ...user, scopes: Option.none() })
     everyScopeToken = await scopedTokenFor(user, SCOPES_SUPPORTED)
   })
 
@@ -328,7 +329,10 @@ describe('scope enforcement on the wire', () => {
       adminRoute,
       await scopedTokenFor(admin, ['plants:read', 'account:read'])
     )
-    const app = await call(adminRoute, await sign(admin))
+    const app = await call(
+      adminRoute,
+      await sign({ ...admin, scopes: Option.none() })
+    )
 
     expect(scoped).toMatchObject({
       status: 403,

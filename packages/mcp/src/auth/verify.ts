@@ -1,6 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
+import { isScopedTo } from '@lily/mcp/auth/api-jwt'
 import { errorPage } from '@lily/mcp/auth/html'
-import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
@@ -15,6 +15,8 @@ import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 const errorHtml = (message: string) =>
   errorPage('Authentication failed', message)
 
+const SERVICE_UNAVAILABLE = 'Service unavailable — please try again'
+
 const SAME_BROWSER_MESSAGE =
   'This link must be opened in the same browser where you started connecting. Go back to that browser and request a new link.'
 
@@ -27,17 +29,18 @@ const SAME_BROWSER_MESSAGE =
  *
  * Flow:
  * 1. Matches the cookie against the pending id in the URL
- * 2. Calls ApiClient.issueServiceToken({ magicLinkCode }) to validate the
- *    magic link and obtain an API JWT + user profile
- * 3. Upserts API credentials into oauth_user_api_credentials
- * 4. Creates an OAuth authorization code
- * 5. Redirects back to the MCP client with the auth code
+ * 2. Calls ApiClient.issueServiceToken({ magicLinkCode, scopes }) to
+ *    validate the magic link and obtain an API JWT limited to the scopes of
+ *    the authorization, with the user profile
+ * 3. Creates an OAuth authorization code that keeps that API session. The
+ *    code exchange makes it the session of this user and client, so an
+ *    authorization the client never redeems changes nothing
+ * 4. Redirects back to the MCP client with the auth code
  */
 export const verifyHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
   const apiClient = yield* ApiClient
   const oauthService = yield* OAuthService
-  const repo = yield* OAuthRepository
 
   const serverUrl = yield* McpServerUrl
   const url = new URL(request.url, serverUrl)
@@ -62,7 +65,7 @@ export const verifyHandler = Effect.gen(function* () {
     pending.value
 
   const authResponse = yield* apiClient
-    .issueServiceToken({ magicLinkCode: code })
+    .issueServiceToken({ magicLinkCode: code, scopes })
     .pipe(
       Effect.catchTag('ExternalServiceError', (err) =>
         Effect.fail(
@@ -73,31 +76,32 @@ export const verifyHandler = Effect.gen(function* () {
                 ? 'Invalid or expired code'
                 : err.statusCode != null
                   ? `API error (${err.statusCode})`
-                  : 'Service unavailable — please try again',
+                  : SERVICE_UNAVAILABLE,
           })
         )
       )
     )
 
-  const [, authCode] = yield* Effect.all(
-    [
-      repo.upsertUserApiCredentials({
-        userId: authResponse.user.id,
-        apiJwt: authResponse.accessToken,
-        apiRefreshToken: authResponse.refreshToken,
-      }),
-      oauthService.createAuthorizationCode({
-        clientId,
-        userId: authResponse.user.id,
-        redirectUri,
-        codeChallenge,
-        scopes,
-        ...(state != null ? { state } : {}),
-        ...(resource != null ? { resource } : {}),
-      }),
-    ],
-    { concurrency: 'unbounded' }
-  )
+  if (!isScopedTo(authResponse.accessToken, scopes)) {
+    yield* Effect.logWarning(
+      'The API session does not carry the scopes of the authorization, so sign-in stops'
+    ).pipe(Effect.annotateLogs({ clientId, scopes }))
+    return errorHtml(SERVICE_UNAVAILABLE)
+  }
+
+  const authCode = yield* oauthService.createAuthorizationCode({
+    clientId,
+    userId: authResponse.user.id,
+    redirectUri,
+    codeChallenge,
+    scopes,
+    ...(state != null ? { state } : {}),
+    ...(resource != null ? { resource } : {}),
+    apiSession: {
+      apiJwt: authResponse.accessToken,
+      apiRefreshToken: authResponse.refreshToken,
+    },
+  })
 
   const redirectUrl = new URL(redirectUri)
   redirectUrl.searchParams.set('code', authCode)

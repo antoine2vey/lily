@@ -1,5 +1,5 @@
-import { grantScopes, SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
-import { Scope } from '@lily/shared/auth'
+import { grantScopes } from '@lily/mcp/auth/scopes'
+import { SCOPES_SUPPORTED, Scope } from '@lily/shared/auth'
 import { Option, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 

@@ -32,11 +32,19 @@ export type TokenState = Data.TaggedEnum<{
   /** Never issued, revoked, or replaced by a refresh. */
   Unknown: Record<never, never>
   Expired: Record<never, never>
-  /** The token is valid and the server holds no API credentials for its user. */
+  /** The token is valid and the server holds no API credentials for its connection. */
   NoApiSession: Record<never, never>
   /** The token is valid and the API refused to renew the user's API credentials. */
   ApiSessionEnded: Record<never, never>
-  Valid: { readonly scopes: ReadonlyArray<string> }
+  /**
+   * `scopes` are the ones the token was granted. `usable` are those the API
+   * session of its connection also carries, which a call can use. A later
+   * authorization of the same client may have narrowed that session.
+   */
+  Valid: {
+    readonly scopes: ReadonlyArray<string>
+    readonly usable: ReadonlyArray<string>
+  }
 }>
 export const TokenState = Data.taggedEnum<TokenState>()
 
@@ -145,7 +153,9 @@ const scopeChallenge = (
     SCOPES_SUPPORTED,
     (scope) => scope === needed || Array.contains(granted, scope)
   ),
-  description: `${subject} needs the ${needed} scope, which this connection was not granted.`,
+  description: Array.contains(granted, needed)
+    ? `${subject} needs the ${needed} scope, which the Lily session of this connection does not carry.`
+    : `${subject} needs the ${needed} scope, which this connection was not granted.`,
 })
 
 /** The 401 of a request whose token cannot be used. */
@@ -172,8 +182,8 @@ const decideScoped = (
       'ApiSessionEnded',
       unauthorized
     ),
-    Match.tag('Valid', ({ scopes }) =>
-      Array.contains(scopes, needed)
+    Match.tag('Valid', ({ scopes, usable }) =>
+      Array.contains(usable, needed)
         ? Decision.Allow()
         : refuse(scopeChallenge(subject, needed, scopes))
     ),

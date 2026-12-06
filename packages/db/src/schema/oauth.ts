@@ -1,5 +1,13 @@
 import { users } from '@lily/db/schema/users'
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import {
+  foreignKey,
+  index,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 /**
  * OAuth client registrations — dynamic client registration per MCP spec.
@@ -80,6 +88,11 @@ export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
   scopes: text('scopes').array().notNull(),
   state: text('state'),
   resource: text('resource'),
+  // The API session the sign-in obtained. The code exchange makes it the
+  // connection's, so an authorization never redeemed changes nothing. A code
+  // issued before these columns has none.
+  apiJwt: text('api_jwt'),
+  apiRefreshToken: text('api_refresh_token'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
@@ -87,9 +100,40 @@ export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
 })
 
 /**
- * Per-user API credentials for the MCP→API bridge.
- * Upserted once during magic link auth, updated when the API JWT is refreshed.
- * Decoupled from OAuth tokens so credentials survive token rotation cleanly.
+ * The MCP server's API session for one connection, a user signed in through
+ * one OAuth client. Its API JWT carries the scopes that connection was
+ * granted, so the API refuses what the connection may not do. The code
+ * exchange of a new authorization of the same client replaces the row.
+ */
+export const oauthConnectionApiCredentials = pgTable(
+  'oauth_connection_api_credentials',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
+    apiJwt: text('api_jwt').notNull(),
+    apiRefreshToken: text('api_refresh_token').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.clientId] }),
+    // The generated name passes the 63-byte limit, which Postgres truncates.
+    foreignKey({
+      name: 'oauth_connection_api_credentials_client_id_fk',
+      columns: [table.clientId],
+      foreignColumns: [oauthClients.clientId],
+    }).onDelete('cascade'),
+    index('oauth_connection_api_credentials_client_id_idx').on(table.clientId),
+  ]
+)
+
+/**
+ * The MCP server's API session per user, shared by every connection, from
+ * before `oauthConnectionApiCredentials`. No code reads or writes it. It stays
+ * until no running release reads it, and its refresh tokens are app sessions.
  */
 export const oauthUserApiCredentials = pgTable('oauth_user_api_credentials', {
   userId: uuid('user_id')

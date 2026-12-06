@@ -6,6 +6,8 @@ import {
   ACCESS_TOKEN_EXPIRY_SECONDS,
   REFRESH_TOKEN_EXPIRY,
 } from '@lily/api/services/auth/constants'
+import { normalizeGrantScopes } from '@lily/api/services/auth/middleware.types'
+import type { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { JWTService } from '@lily/api/services/jwt/service'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { AuthError, nowAsDate } from '@lily/shared'
@@ -20,11 +22,13 @@ import type { SqlError } from 'effect/sql/SqlError'
  * Rejects unknown emails — only existing users can authenticate through MCP.
  *
  * This is the core of the MCP → API auth bridge: the MCP server calls this
- * after a user completes the OAuth consent flow to obtain an API JWT.
+ * after a user completes the OAuth consent flow to obtain an API JWT. The
+ * access token and the refresh token carry the scopes of the request, so
+ * every refresh keeps them. A request without scopes gets an app session.
  */
-export const issueServiceToken = (input: {
-  magicLinkCode: string
-}): Effect.Effect<
+export const issueServiceToken = (
+  input: ServiceTokenRequest
+): Effect.Effect<
   AuthResponse,
   AuthError | SqlError,
   | MagicLinkRepository
@@ -76,11 +80,13 @@ export const issueServiceToken = (input: {
       return yield* new AuthError({ message: `Account is ${user.status}` })
     }
 
+    const scopes = normalizeGrantScopes(Option.fromNullishOr(input.scopes))
     const accessToken = yield* jwtService.signAccessToken({
       userId: user.id,
       email: user.email,
       role: user.role,
       status: user.status,
+      scopes,
     })
 
     const refreshToken = yield* jwtService.generateRefreshToken
@@ -93,7 +99,7 @@ export const issueServiceToken = (input: {
       user.id,
       refreshTokenHash,
       refreshTokenExpiry,
-      Option.none()
+      scopes
     )
 
     return {
