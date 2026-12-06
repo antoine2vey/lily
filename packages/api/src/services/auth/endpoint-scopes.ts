@@ -64,9 +64,9 @@ export const ENDPOINT_SCOPES: Readonly<
     aiIdentify: 'app-only',
     careMultiplePlants: 'app-only',
     getPlant: 'plants:read',
-    updatePlant: 'app-only',
+    updatePlant: 'plants:write',
     deletePlant: 'plants:delete',
-    markPlantDead: 'app-only',
+    markPlantDead: 'plants:delete',
     revivePlant: 'app-only',
     getPlantPhotos: 'plants:read',
     uploadPlantPhoto: 'app-only',
@@ -84,7 +84,7 @@ export const ENDPOINT_SCOPES: Readonly<
   },
   rooms: {
     getRooms: 'plants:read',
-    createRoom: 'app-only',
+    createRoom: 'plants:write',
     updateRoom: 'app-only',
     deleteRoom: 'app-only',
   },
@@ -94,7 +94,7 @@ export const ENDPOINT_SCOPES: Readonly<
     createCareLog: 'app-only',
     getCareLog: 'plants:read',
     updateCareLog: 'app-only',
-    deleteCareLog: 'app-only',
+    deleteCareLog: 'plants:delete',
   },
   careTasks: {
     getCareTasks: 'plants:read',
@@ -191,8 +191,8 @@ export const ENDPOINT_SCOPES: Readonly<
   },
   vacation: {
     getVacation: 'account:read',
-    setVacation: 'app-only',
-    cancelVacation: 'app-only',
+    setVacation: 'account:write',
+    cancelVacation: 'account:write',
   },
   weather: {
     getWeather: 'app-only',

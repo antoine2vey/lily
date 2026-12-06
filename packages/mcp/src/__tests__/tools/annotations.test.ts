@@ -2,7 +2,8 @@ import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
-import { Array, Layer, Option, Record } from 'effect'
+import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
+import { Array, Layer, Option, Order, Record } from 'effect'
 import { McpProtocol, McpServer } from 'effect/ai'
 import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -88,6 +89,22 @@ const add = (title: string) => ({
   openWorldHint: false,
 })
 
+const change = (title: string) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+})
+
+const remove = (title: string) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: false,
+})
+
 describe('tools/list annotations', () => {
   it('gives every tool a title and all four hints', async () => {
     const tools = await listTools()
@@ -109,7 +126,37 @@ describe('tools/list annotations', () => {
       search_plant_catalog: read('Search the plant catalog'),
       get_vacation: read('Get vacation'),
       get_account: read('Get account'),
+      update_plant: change('Change a plant'),
+      create_room: add('Create a room'),
+      set_vacation: change('Set vacation'),
+      update_reminders: change('Change reminders'),
+      mark_plant_dead: remove('Mark a plant as dead'),
+      undo_care_log: remove('Undo a care log'),
+      delete_plant: remove('Delete a plant'),
     })
+  })
+
+  it('marks as destructive exactly the tools that need plants:delete', async () => {
+    const tools = await listTools()
+    const destructive = Array.filter(
+      tools,
+      (tool) => tool.annotations?.destructiveHint === true
+    )
+
+    expect(
+      Array.sort(
+        Array.map(destructive, (tool) => tool.name),
+        Order.String
+      )
+    ).toEqual(
+      Array.sort(
+        Record.keys(
+          Record.filter(TOOL_SCOPES, (scope) => scope === 'plants:delete')
+        ),
+        Order.String
+      )
+    )
+    expect(Array.length(destructive)).toBe(3)
   })
 
   it('repeats the title at the top level of each tool', async () => {

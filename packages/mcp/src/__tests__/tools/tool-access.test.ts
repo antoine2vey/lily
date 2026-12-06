@@ -6,7 +6,7 @@ import {
 import { callToolOn, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import { ApiClientLive } from '@lily/mcp/api-client'
-import { API_PREFIX, SubscriptionInfo } from '@lily/shared'
+import { API_PREFIX, Room, SubscriptionInfo } from '@lily/shared'
 import {
   MCP_ENDPOINTS,
   type McpEndpoint,
@@ -30,6 +30,8 @@ import { FetchHttpClient } from 'effect/http'
 import { describe, expect, it } from 'vitest'
 
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
+const ROOM_ID = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const CARE_LOG_ID = '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e'
 
 /** A body each endpoint answers with, which its schema in the client decodes. */
 const BODIES: Record<McpEndpoint, unknown> = {
@@ -50,6 +52,40 @@ const BODIES: Record<McpEndpoint, unknown> = {
     makePlant()
   ),
   'plants.carePlant': Schema.encodeSync(Schema.toCodecJson(Plant))(makePlant()),
+  'plants.updatePlant': Schema.encodeSync(Schema.toCodecJson(Plant))(
+    makePlant()
+  ),
+  'plants.markPlantDead': Schema.encodeSync(Schema.toCodecJson(Plant))(
+    makePlant()
+  ),
+  'plants.deletePlant': Schema.encodeSync(Schema.toCodecJson(Plant))(
+    makePlant()
+  ),
+  'careLogs.deleteCareLog': { message: 'Care log deleted successfully' },
+  'rooms.createRoom': Schema.encodeSync(Schema.toCodecJson(Room))({
+    id: ROOM_ID,
+    name: 'Kitchen',
+    icon: '🏠',
+    luminosity: null,
+    orientation: null,
+    isOutdoor: false,
+    order: 1,
+    userId: 'user-1',
+    canopyId: null,
+    createdAt: new Date('2026-12-01'),
+    updatedAt: new Date('2026-12-01'),
+  }),
+  'vacation.setVacation': {
+    status: 'scheduled',
+    startDate: '2026-12-20T00:00:00.000Z',
+    endDate: '2026-12-27T00:00:00.000Z',
+  },
+  'vacation.cancelVacation': {
+    status: 'none',
+    startDate: null,
+    endDate: null,
+  },
+  'users.updateUserSettings': { preferredNotificationTime: '08:30' },
   'careLogs.getCareLogs': {
     items: [],
     hasMore: false,
@@ -95,6 +131,16 @@ const CASES: {
   search_plant_catalog: [{ query: 'fern' }],
   get_vacation: [{}],
   get_account: [{}],
+  update_plant: [{ plantId: PLANT_ID, name: 'Kitchen fern', roomId: ROOM_ID }],
+  create_room: [{ name: 'Kitchen' }],
+  set_vacation: [
+    { startDate: '2026-12-20', endDate: '2026-12-27' },
+    { cancel: true },
+  ],
+  update_reminders: [{ reminderTime: '08:30' }],
+  mark_plant_dead: [{ plantId: PLANT_ID, cause: 'overwatering' }],
+  undo_care_log: [{ plantId: PLANT_ID, careLogId: CARE_LOG_ID }],
+  delete_plant: [{ plantId: PLANT_ID }],
 }
 
 const routeMatches = (route: string, method: string, path: string) => {

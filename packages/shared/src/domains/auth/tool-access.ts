@@ -10,15 +10,23 @@ export const MCP_ENDPOINTS = {
   'plants.getPlants': 'GET /plants',
   'plants.getPlant': 'GET /plants/:id',
   'plants.createPlant': 'POST /plants',
+  'plants.updatePlant': 'PUT /plants/:id',
+  'plants.deletePlant': 'DELETE /plants/:id',
+  'plants.markPlantDead': 'POST /plants/:id/death',
   'plants.carePlant': 'POST /plants/:id/care',
   'careLogs.getCareLogs': 'GET /plants/:plantId/logs',
+  'careLogs.deleteCareLog': 'DELETE /plants/:plantId/logs/:logId',
   'careLogs.getRecentActivities': 'GET /care-logs/recent',
   'careTasks.getCareTasks': 'GET /care-tasks',
   'knowledge.queryKnowledge': 'POST /knowledge/query',
   'rooms.getRooms': 'GET /rooms',
+  'rooms.createRoom': 'POST /rooms',
   'plantCatalog.getPlantCatalog': 'GET /plant-catalog',
   'vacation.getVacation': 'GET /vacation',
+  'vacation.setVacation': 'PUT /vacation',
+  'vacation.cancelVacation': 'DELETE /vacation',
   'users.getUserSettings': 'GET /users/settings',
+  'users.updateUserSettings': 'PUT /users/settings',
   'subscriptions.getCurrentSubscription': 'GET /subscriptions/current',
 } as const
 
@@ -66,6 +74,25 @@ export const TOOL_ACCESS = {
       'subscriptions.getCurrentSubscription',
     ],
   },
+  update_plant: { scope: 'plants:write', endpoints: ['plants.updatePlant'] },
+  create_room: { scope: 'plants:write', endpoints: ['rooms.createRoom'] },
+  set_vacation: {
+    scope: 'account:write',
+    endpoints: ['vacation.setVacation', 'vacation.cancelVacation'],
+  },
+  update_reminders: {
+    scope: 'account:write',
+    endpoints: ['users.updateUserSettings'],
+  },
+  mark_plant_dead: {
+    scope: 'plants:delete',
+    endpoints: ['plants.markPlantDead'],
+  },
+  undo_care_log: {
+    scope: 'plants:delete',
+    endpoints: ['careLogs.deleteCareLog'],
+  },
+  delete_plant: { scope: 'plants:delete', endpoints: ['plants.deletePlant'] },
 } as const satisfies Record<
   string,
   {

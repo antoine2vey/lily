@@ -206,19 +206,20 @@ describe('ENDPOINT_SCOPES', () => {
   })
 
   it('gives a scope to a write only where a tool of the MCP server calls it', () => {
-    const scopedWrites = pipe(
+    const toolEndpoints = Array.flatMap(
+      Record.values(TOOL_ACCESS),
+      ({ endpoints }): ReadonlyArray<string> => endpoints
+    )
+    const scopedWritesNoToolCalls = pipe(
       scopedRows,
-      Array.filter((row) => row.method !== 'GET'),
+      Array.filter(
+        (row) =>
+          row.method !== 'GET' && !Array.contains(toolEndpoints, row.name)
+      ),
       Array.map((row) => `${row.name}: ${row.scope}`)
     )
 
-    expect(Array.sort(scopedWrites, Order.String)).toEqual([
-      'knowledge.queryKnowledge: knowledge:read',
-      'plants.carePlant: plants:write',
-      'plants.createPlant: plants:write',
-      'plants.deletePlant: plants:delete',
-      'users.updateUserSettings: account:write',
-    ])
+    expect(scopedWritesNoToolCalls).toEqual([])
   })
 })
 

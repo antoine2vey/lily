@@ -242,6 +242,13 @@ describe('targetsOf', () => {
     ['search_plant_catalog', 'plants:read'],
     ['get_vacation', 'account:read'],
     ['get_account', 'account:read'],
+    ['update_plant', 'plants:write'],
+    ['create_room', 'plants:write'],
+    ['set_vacation', 'account:write'],
+    ['update_reminders', 'account:write'],
+    ['mark_plant_dead', 'plants:delete'],
+    ['undo_care_log', 'plants:delete'],
+    ['delete_plant', 'plants:delete'],
   ] as const)('reads a call of %s as needing %s', (name, scope) => {
     expect(targetsOf(call(name))).toEqual([Target.Tool({ name, scope })])
   })
@@ -712,6 +719,13 @@ describe('the MCP endpoint', () => {
         search_plant_catalog: [{ type: 'oauth2', scopes: ['plants:read'] }],
         get_vacation: [{ type: 'oauth2', scopes: ['account:read'] }],
         get_account: [{ type: 'oauth2', scopes: ['account:read'] }],
+        update_plant: [{ type: 'oauth2', scopes: ['plants:write'] }],
+        create_room: [{ type: 'oauth2', scopes: ['plants:write'] }],
+        set_vacation: [{ type: 'oauth2', scopes: ['account:write'] }],
+        update_reminders: [{ type: 'oauth2', scopes: ['account:write'] }],
+        mark_plant_dead: [{ type: 'oauth2', scopes: ['plants:delete'] }],
+        undo_care_log: [{ type: 'oauth2', scopes: ['plants:delete'] }],
+        delete_plant: [{ type: 'oauth2', scopes: ['plants:delete'] }],
       })
     })
 

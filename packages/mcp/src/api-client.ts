@@ -1,9 +1,10 @@
-import type { CareType, LanguageCode } from '@lily/shared'
+import type { CareDay, CareType, LanguageCode } from '@lily/shared'
 import {
   API_PREFIX,
   CareTasksResponse,
   CatalogPlantListResponse,
   ExternalServiceError,
+  Room,
   RoomListWithCountsResponse,
   SubscriptionInfo,
   VacationState,
@@ -20,12 +21,14 @@ import {
 import {
   type EnhancedPlantCreateRequest,
   Plant,
+  type PlantDeathCause,
   PlantDetail,
   PlantsListResponse,
+  type PlantUpdateRequest,
 } from '@lily/shared/plant'
 import { UserSettings } from '@lily/shared/user'
 import {
-  type Array,
+  Array,
   Config,
   Context,
   Duration,
@@ -67,6 +70,50 @@ export type KnowledgeQueryResult = typeof KnowledgeQueryResult.Type
 
 const MagicLinkSent = Schema.Struct({ message: Schema.String })
 
+const CareLogDeleted = Schema.Struct({ message: Schema.String })
+
+/**
+ * The reminder settings a connection may change through `PUT
+ * /users/settings`. The API answers a connection with only the keys it set.
+ */
+export interface ReminderSettingsUpdate {
+  readonly notifications?: {
+    readonly careReminders?: boolean
+    readonly doNotDisturb?: boolean
+    readonly doNotDisturbStart?: string
+    readonly doNotDisturbEnd?: string
+  }
+  readonly preferredNotificationTime?: string
+}
+
+export const ReminderSettings = Schema.Struct({
+  notifications: Schema.optionalKey(
+    Schema.Struct({
+      careReminders: Schema.optionalKey(Schema.Boolean),
+      doNotDisturb: Schema.optionalKey(Schema.Boolean),
+      doNotDisturbStart: Schema.optionalKey(Schema.String),
+      doNotDisturbEnd: Schema.optionalKey(Schema.String),
+    })
+  ),
+  preferredNotificationTime: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type ReminderSettings = typeof ReminderSettings.Type
+
+/**
+ * The API refused a write with a 400 or a 409 and said why, as in "This care
+ * action was already logged today". Its `message` is the API's own sentence,
+ * which names no internal URL.
+ */
+export class ApiRefusedError extends Schema.TaggedError<
+  ApiRefusedError,
+  { readonly brand: unique symbol }
+>()('ApiRefusedError', {
+  statusCode: Schema.Finite,
+  message: Schema.String,
+}) {}
+
+type WriteFailure = ExternalServiceError | ApiRefusedError
+
 export interface IApiClient {
   readonly sendMagicLink: (params: {
     readonly email: string
@@ -96,7 +143,7 @@ export interface IApiClient {
 
   readonly createPlant: (
     body: EnhancedPlantCreateRequest
-  ) => Effect.Effect<Plant, ExternalServiceError, CurrentJwt>
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
 
   readonly getCareLogs: (
     plantId: string,
@@ -109,7 +156,51 @@ export interface IApiClient {
       readonly careType: CareType
       readonly notes?: string | undefined
     }
-  ) => Effect.Effect<Plant, ExternalServiceError, CurrentJwt>
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
+
+  readonly updatePlant: (
+    plantId: string,
+    body: PlantUpdateRequest
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
+
+  readonly markPlantDead: (
+    plantId: string,
+    body: {
+      readonly cause: PlantDeathCause
+      readonly note?: string | undefined
+    }
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
+
+  readonly deletePlant: (
+    plantId: string
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
+
+  readonly deleteCareLog: (
+    plantId: string,
+    careLogId: string
+  ) => Effect.Effect<typeof CareLogDeleted.Type, WriteFailure, CurrentJwt>
+
+  readonly createRoom: (body: {
+    readonly name: string
+    readonly isOutdoor: boolean
+    readonly owner: 'me' | 'canopy'
+  }) => Effect.Effect<Room, WriteFailure, CurrentJwt>
+
+  /** The days are the calendar days the user picked. */
+  readonly setVacation: (days: {
+    readonly start: CareDay
+    readonly end: CareDay
+  }) => Effect.Effect<VacationState, WriteFailure, CurrentJwt>
+
+  readonly cancelVacation: Effect.Effect<
+    VacationState,
+    WriteFailure,
+    CurrentJwt
+  >
+
+  readonly updateReminders: (
+    body: ReminderSettingsUpdate
+  ) => Effect.Effect<ReminderSettings, WriteFailure, CurrentJwt>
 
   readonly getCareTasks: Effect.Effect<
     CareTasksResponse,
@@ -191,6 +282,10 @@ export const publicApiFailure = (
     )
   )
 
+const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]
+
+const RefusalBody = Schema.Struct({ message: Schema.String })
+
 const includeEveryPlant = {
   includeCaretaking: 'true',
   includeCanopy: 'true',
@@ -242,26 +337,64 @@ export const ApiClientLive = Layer.unwrap(
             message: err.message,
           })
 
+        const failWith = (err: HttpClientError.HttpClientError) =>
+          Effect.fail(wrapHttpError(err))
+
+        /**
+         * A 400 or a 409 whose body says why becomes `ApiRefusedError`, so
+         * the model reads the API's reason. Any other failure stays an
+         * `ExternalServiceError`.
+         */
+        const refusedWithReason = (err: HttpClientError.HttpClientError) =>
+          pipe(
+            Option.fromNullishOr(err.response),
+            Option.filter((response) =>
+              Array.contains(REFUSAL_STATUSES, response.status)
+            ),
+            Option.match({
+              onNone: () => failWith(err),
+              onSome: (response) =>
+                pipe(
+                  response,
+                  HttpClientResponse.schemaBodyJson(RefusalBody),
+                  Effect.flatMap(({ message }) =>
+                    Effect.fail(
+                      new ApiRefusedError({
+                        statusCode: response.status,
+                        message,
+                      })
+                    )
+                  ),
+                  Effect.catchTags({
+                    HttpClientError: () => failWith(err),
+                    SchemaError: () => failWith(err),
+                  })
+                ),
+            })
+          )
+
         const send =
-          <R>(
+          <R, E = never>(
             client: HttpClient.HttpClient.With<
               HttpClientError.HttpClientError,
               R
-            >
+            >,
+            onHttpError: (
+              err: HttpClientError.HttpClientError
+            ) => Effect.Effect<never, ExternalServiceError | E> = failWith
           ) =>
           <S extends Schema.Decoder<unknown>>(schema: S) =>
           (
             request: HttpClientRequest.HttpClientRequest,
             timeout: Duration.Duration = API_TIMEOUT
-          ): Effect.Effect<S['Type'], ExternalServiceError, R> =>
+          ): Effect.Effect<S['Type'], ExternalServiceError | E, R> =>
             pipe(
               request,
               client.execute,
               Effect.flatMap(HttpClientResponse.filterStatusOk),
               Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-              Effect.scoped,
               Effect.catchTags({
-                HttpClientError: (err) => Effect.fail(wrapHttpError(err)),
+                HttpClientError: onHttpError,
                 SchemaError: (err) =>
                   Effect.fail(
                     new ExternalServiceError({
@@ -272,6 +405,7 @@ export const ApiClientLive = Layer.unwrap(
                     })
                   ),
               }),
+              Effect.scoped,
               Effect.timeoutOrElse({
                 duration: timeout,
                 orElse: () =>
@@ -290,6 +424,8 @@ export const ApiClientLive = Layer.unwrap(
         const internal = send(internalClient)
         // JWT from the CurrentJwt context
         const authed = send(authedClient)
+        // A write the API refuses with a reason reaches the model as that reason
+        const authedWrite = send(authedClient, refusedWithReason)
         // No auth headers, for public endpoints like token refresh
         const unauthenticated = send(baseClient)
 
@@ -328,7 +464,7 @@ export const ApiClientLive = Layer.unwrap(
           createPlant: (body) =>
             HttpClientRequest.post(`${baseUrl}${API_PREFIX}/plants`).pipe(
               HttpClientRequest.bodyJsonUnsafe(body),
-              authed(Plant),
+              authedWrite(Plant),
               Effect.withSpan('ApiClient.createPlant')
             ),
 
@@ -349,8 +485,77 @@ export const ApiClientLive = Layer.unwrap(
               `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}/care`
             ).pipe(
               HttpClientRequest.bodyJsonUnsafe(body),
-              authed(Plant),
+              authedWrite(Plant),
               Effect.withSpan('ApiClient.carePlant')
+            ),
+
+          updatePlant: (plantId, body) =>
+            HttpClientRequest.put(
+              `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}`
+            ).pipe(
+              HttpClientRequest.bodyFormDataRecord({
+                data: JSON.stringify(body),
+              }),
+              authedWrite(Plant),
+              Effect.withSpan('ApiClient.updatePlant')
+            ),
+
+          markPlantDead: (plantId, body) =>
+            HttpClientRequest.post(
+              `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}/death`
+            ).pipe(
+              HttpClientRequest.bodyJsonUnsafe(body),
+              authedWrite(Plant),
+              Effect.withSpan('ApiClient.markPlantDead')
+            ),
+
+          deletePlant: (plantId) =>
+            HttpClientRequest.delete(
+              `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}`
+            ).pipe(
+              authedWrite(Plant),
+              Effect.withSpan('ApiClient.deletePlant')
+            ),
+
+          deleteCareLog: (plantId, careLogId) =>
+            HttpClientRequest.delete(
+              `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}/logs/${encodeURIComponent(careLogId)}`
+            ).pipe(
+              authedWrite(CareLogDeleted),
+              Effect.withSpan('ApiClient.deleteCareLog')
+            ),
+
+          createRoom: (body) =>
+            HttpClientRequest.post(`${baseUrl}${API_PREFIX}/rooms`).pipe(
+              HttpClientRequest.bodyJsonUnsafe(body),
+              authedWrite(Room),
+              Effect.withSpan('ApiClient.createRoom')
+            ),
+
+          setVacation: ({ start, end }) =>
+            HttpClientRequest.put(`${baseUrl}${API_PREFIX}/vacation`).pipe(
+              HttpClientRequest.bodyJsonUnsafe({
+                startDate: `${start}T00:00:00.000Z`,
+                endDate: `${end}T00:00:00.000Z`,
+              }),
+              authedWrite(VacationState),
+              Effect.withSpan('ApiClient.setVacation')
+            ),
+
+          cancelVacation: HttpClientRequest.delete(
+            `${baseUrl}${API_PREFIX}/vacation`
+          ).pipe(
+            authedWrite(VacationState),
+            Effect.withSpan('ApiClient.cancelVacation')
+          ),
+
+          updateReminders: (body) =>
+            HttpClientRequest.put(
+              `${baseUrl}${API_PREFIX}/users/settings`
+            ).pipe(
+              HttpClientRequest.bodyJsonUnsafe(body),
+              authedWrite(ReminderSettings),
+              Effect.withSpan('ApiClient.updateReminders')
             ),
 
           getCareTasks: HttpClientRequest.get(
