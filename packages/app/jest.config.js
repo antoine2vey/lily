@@ -7,6 +7,7 @@ module.exports = {
   preset: 'jest-expo',
   // jest-expo forces one worker under Turbo (TURBO_HASH). CI runs the app's
   // tasks on a runner of their own, so the whole suite takes every core there.
+  // The two far-zone reruns share the cores.
   maxWorkers: process.env.CI && !process.env.JEST_FAR_ZONE ? '100%' : '50%',
   // A test that passes only after another one fails here on some seed. Jest
   // prints the seed; rerun with `--seed=<n>` to get the same order.
