@@ -21,7 +21,8 @@ import type { SqlError } from 'effect/sql/SqlError'
  *
  * Validates + consumes the magic link, resolves the email, and issues a JWT.
  * An email without an account gets one, with the browser's zone and language,
- * as the app's sign-up creates it (`verify-magic-link.ts`).
+ * as the app's sign-up creates it (`verify-magic-link.ts`). Two links of one
+ * new email opened at once both sign in to that one account.
  *
  * This is the core of the MCP → API auth bridge: the MCP server calls this
  * after a user completes the OAuth consent flow to obtain an API JWT. The
@@ -47,13 +48,13 @@ export const issueServiceToken = (
 
     const email: string = yield* resolveEmail(input)
 
-    const existingUser = yield* userRepo.findByEmail(email)
-    const user = yield* pipe(
-      Option.fromNullishOr(existingUser),
+    const found = yield* pipe(
+      Option.fromNullishOr(yield* userRepo.findByEmail(email)),
       Option.match({
+        onSome: Effect.succeed,
         onNone: () =>
           userRepo
-            .create({
+            .createOrGetByEmail({
               email,
               emailVerified: true,
               ...deviceTimezone(input.timezone),
@@ -68,28 +69,21 @@ export const issueServiceToken = (
                 )
               )
             ),
-        onSome: (existing) =>
-          Effect.gen(function* () {
-            if (existing.emailVerified) return existing
-
-            const updated = yield* writeAccount(
-              db,
-              existing.id,
-              {
-                emailVerified: true,
-                updatedAt: nowAsDate(),
-              },
-              (written) => written.returning()
-            )
-
-            return pipe(
-              updated,
-              Array.head,
-              Option.getOrElse(() => existing)
-            )
-          }),
       })
     )
+
+    const user = found.emailVerified
+      ? found
+      : pipe(
+          yield* writeAccount(
+            db,
+            found.id,
+            { emailVerified: true, updatedAt: nowAsDate() },
+            (written) => written.returning()
+          ),
+          Array.head,
+          Option.getOrElse(() => found)
+        )
 
     if (user.status !== 'active') {
       return yield* new AuthError({ message: `Account is ${user.status}` })

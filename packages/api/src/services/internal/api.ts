@@ -2,6 +2,7 @@ import { ServiceAuthentication } from '@lily/api/services/internal/middleware'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import { AuthError, LanguageCode } from '@lily/shared'
 import { AuthResponse, Scope } from '@lily/shared/auth'
+import { IpAddress } from '@lily/shared/services/http/client-ip'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
@@ -41,9 +42,10 @@ export const InternalMagicLinkRequest = Schema.Struct({
   language: Schema.optional(LanguageCode),
   /**
    * The address of the browser that asked for the link. The link counts
-   * against that address's quota, shared with the app's sign-in.
+   * against that address's quota, shared with the app's sign-in. Without
+   * it, only the email's limits apply.
    */
-  clientIp: Schema.optionalKey(Schema.String),
+  clientIp: Schema.optionalKey(IpAddress),
 })
 
 export type InternalMagicLinkRequest = typeof InternalMagicLinkRequest.Type

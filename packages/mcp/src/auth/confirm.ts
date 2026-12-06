@@ -1,7 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import { browserLanguage, formLanguage } from '@lily/mcp/auth/language'
-import { TOO_MANY_DOCUMENT_FETCHES } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
   PENDING_COOKIE,
@@ -10,28 +9,56 @@ import {
   PendingSecret,
   seal,
 } from '@lily/mcp/auth/pending-authorization'
+import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
 import { type LanguageCode, ZoneName } from '@lily/shared'
-import { clientIp } from '@lily/shared/services/http/client-ip'
+import { clientAddress, IpAddress } from '@lily/shared/services/http/client-ip'
 import { Console, DateTime, Effect, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
-const MESSAGES = {
+const minutes = (count: number) => (count === 1 ? 'minute' : 'minutes')
+
+/** What the consent form shows when Lily sends no link, in its language. */
+export const MESSAGES = {
   en: {
     emailRequired: 'Email is required',
-    tooManyLinks:
-      'Too many sign-in links were requested. Wait a few minutes, then try again.',
+    tooManyLinks: (wait: number) =>
+      `Too many sign-in links were requested. Wait ${wait} ${minutes(wait)}, then try again.`,
     failed: 'Request failed. Please try again.',
   },
   fr: {
     emailRequired: 'L’adresse e-mail est obligatoire',
-    tooManyLinks:
-      'Trop de liens de connexion ont été demandés. Patientez quelques minutes, puis réessayez.',
+    tooManyLinks: (wait: number) =>
+      `Trop de liens de connexion ont été demandés. Patientez ${wait} ${minutes(wait)}, puis réessayez.`,
     failed: 'La demande a échoué. Veuillez réessayer.',
   },
 } satisfies Record<LanguageCode, unknown>
 
 const decodeZone = Schema.decodeUnknownOption(ZoneName)
+const decodeAddress = Schema.decodeUnknownOption(IpAddress)
+
+/**
+ * Without the address of the browser, a link counts only against the limits
+ * of its email. Logged once, so a deployment whose edge sets no `x-real-ip`
+ * says so without a line per sign-in.
+ */
+const warnNoAddress = Effect.runSync(
+  Effect.cached(
+    Effect.logWarning(
+      'POST /confirm got no client address (x-real-ip), so sign-in links count only against the limits of their email'
+    )
+  )
+)
+
+/** The browser's address for the per-address limit, when the edge says it. */
+const browserAddress = (request: HttpServerRequest.HttpServerRequest) =>
+  Option.flatMap(
+    clientAddress({
+      'x-real-ip': request.headers['x-real-ip'],
+      'cf-connecting-ip': request.headers['cf-connecting-ip'],
+    }),
+    decodeAddress
+  )
 
 /**
  * Handles POST /confirm — email submission for magic link auth.
@@ -49,35 +76,35 @@ export const confirmHandler = Effect.gen(function* () {
     browserLanguage(request.headers['accept-language'])
   )
   const messages = MESSAGES[language]
+  const refusals = REFUSALS[language]
 
   return yield* sendLink(request, form, language).pipe(
     Effect.catchTags({
       OAuthError: (err) =>
         HttpServerResponse.json(
-          { error: err.error_description },
+          { error: refusalOf(language, err) },
           { status: 400 }
         ),
       TooManyDocumentFetches: ({ headers }) =>
         HttpServerResponse.json(
-          { error: TOO_MANY_DOCUMENT_FETCHES },
+          { error: refusals.tooManyFetches },
           { status: 429, headers }
         ),
+      ApiRateLimitedError: ({ retryAfter }) => {
+        const seconds = Math.max(1, Math.ceil(retryAfter))
+        return HttpServerResponse.json(
+          { error: messages.tooManyLinks(Math.ceil(seconds / 60)) },
+          { status: 429, headers: { 'Retry-After': `${seconds}` } }
+        )
+      },
       SqlError: () =>
         HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       ExternalServiceError: (err) =>
-        err.statusCode === 429
-          ? HttpServerResponse.json(
-              { error: messages.tooManyLinks },
-              { status: 429 }
-            )
-          : Effect.flatMap(
-              Effect.logError('POST /confirm failed', { error: err.message }),
-              () =>
-                HttpServerResponse.json(
-                  { error: messages.failed },
-                  { status: 500 }
-                )
-            ),
+        Effect.flatMap(
+          Effect.logError('POST /confirm failed', { error: err.message }),
+          () =>
+            HttpServerResponse.json({ error: messages.failed }, { status: 500 })
+        ),
     })
   )
 }).pipe(Effect.withSpan('MCP.confirm'))
@@ -126,13 +153,18 @@ const sendLink = (
       yield* Console.log(`${'='.repeat(50)}\n`)
     }
 
+    const address = browserAddress(request)
+    if (Option.isNone(address)) {
+      yield* warnNoAddress
+    }
+
     yield* apiClient.sendMagicLink({
       email,
       callbackUrl: callbackUrl.toString(),
       language,
-      clientIp: clientIp({
-        'x-real-ip': request.headers['x-real-ip'],
-        'cf-connecting-ip': request.headers['cf-connecting-ip'],
+      ...Option.match(address, {
+        onNone: () => ({}),
+        onSome: (clientIp) => ({ clientIp }),
       }),
     })
 

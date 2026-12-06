@@ -1,6 +1,12 @@
+import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
+import {
+  MagicLinkConfig,
+  sendMagicLink,
+} from '@lily/api/services/auth/endpoints/send-magic-link'
+import { InternalMagicLinkRequest } from '@lily/api/services/internal/api'
 import { sendInternalMagicLink } from '@lily/api/services/internal/endpoints/send-magic-link'
 import { failureOf } from '@lily/shared/testing'
-import { Array, Effect, Layer } from 'effect'
+import { Array, Effect, Exit, Layer, Schema } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mockUser1, mockUsers } from '../../fixtures/users'
 import {
@@ -31,7 +37,27 @@ describe('sendInternalMagicLink', () => {
           ? { shouldExceedLimit: options.shouldExceedRateLimit }
           : {}
       ),
-      createMockEmailService()
+      createMockEmailService(),
+      MockAlerterLive,
+      Layer.succeed(MagicLinkConfig, {
+        disableVerification: false,
+        reviewerEmails: [],
+      })
+    )
+
+  /** Sends `count` links, each to its own email, and answers each outcome. */
+  const sendFrom = (clientIp: string | undefined, count: number) =>
+    Effect.forEach(Array.range(1, count), (n) =>
+      sendInternalMagicLink({
+        email: `person-${n}@example.com`,
+        callbackUrl: 'https://example.com/callback',
+        ...(clientIp === undefined ? {} : { clientIp }),
+      }).pipe(
+        Effect.match({
+          onSuccess: (r) => r.message,
+          onFailure: (e) => e._tag,
+        })
+      )
     )
 
   it('should return success for existing user', async () => {
@@ -113,25 +139,116 @@ describe('sendInternalMagicLink', () => {
   })
 
   it('counts the link against the address of the browser that asked for it', async () => {
-    const layer = createTestLayer()
     const outcomes = await Effect.runPromise(
-      Effect.forEach(Array.range(1, 31), (n) =>
-        sendInternalMagicLink({
-          email: `person-${n}@example.com`,
-          callbackUrl: 'https://example.com/callback',
-          clientIp: '203.0.113.7',
-        }).pipe(
-          Effect.match({
-            onSuccess: (r) => r.message,
-            onFailure: (e) => e._tag,
-          })
-        )
-      ).pipe(Effect.provide(layer))
+      sendFrom('203.0.113.7', 31).pipe(Effect.provide(createTestLayer()))
     )
 
     expect(Array.dedupe(Array.take(outcomes, 30))).toEqual(['Magic link sent'])
     expect(outcomes[30]).toBe('RateLimitExceededError')
     expect(getMagicLinkStore()).toHaveLength(30)
+  })
+
+  it("shares each address's quota with the app's sign-in", async () => {
+    const appSignIn = (ip: string) =>
+      sendMagicLink(
+        { email: 'app-user@example.com' },
+        { 'x-real-ip': ip }
+      ).pipe(
+        Effect.match({
+          onSuccess: () => 'sent',
+          onFailure: (e) => e._tag,
+        })
+      )
+
+    const [, fromSameAddress, fromOtherAddress] = await Effect.runPromise(
+      Effect.all([
+        sendFrom('203.0.113.7', 30),
+        appSignIn('203.0.113.7'),
+        appSignIn('198.51.100.23'),
+      ]).pipe(Effect.provide(createTestLayer()))
+    )
+
+    expect(fromSameAddress).toBe('RateLimitExceededError')
+    expect(fromOtherAddress).toBe('sent')
+  })
+
+  it("turns an address over its limit away before it spends the email's quota", async () => {
+    const send = (clientIp: string) =>
+      sendInternalMagicLink({
+        email: 'kept@example.com',
+        callbackUrl: 'https://example.com/callback',
+        clientIp,
+      }).pipe(
+        Effect.match({
+          onSuccess: (r) => r.message,
+          onFailure: (e) => e._tag,
+        })
+      )
+
+    const [, fromFullAddress, fromOtherAddress] = await Effect.runPromise(
+      Effect.all([
+        sendFrom('203.0.113.7', 30),
+        Effect.forEach(Array.range(1, 3), () => send('203.0.113.7')),
+        send('198.51.100.23'),
+      ]).pipe(Effect.provide(createTestLayer()))
+    )
+
+    expect(Array.dedupe(fromFullAddress)).toEqual(['RateLimitExceededError'])
+    expect(fromOtherAddress).toBe('Magic link sent')
+  })
+
+  it('counts a link without an address only against its email', async () => {
+    const outcomes = await Effect.runPromise(
+      sendFrom(undefined, 40).pipe(Effect.provide(createTestLayer()))
+    )
+
+    expect(Array.dedupe(outcomes)).toEqual(['Magic link sent'])
+  })
+
+  it('sends the link to the email as the account stores it', async () => {
+    await Effect.runPromise(
+      sendInternalMagicLink({
+        email: '  Person@Example.COM ',
+        callbackUrl: 'https://example.com/callback',
+      }).pipe(Effect.provide(createTestLayer()))
+    )
+
+    expect(getSentEmails()).toMatchObject([{ to: 'person@example.com' }])
+    expect(getMagicLinkStore()).toMatchObject([{ email: 'person@example.com' }])
+  })
+
+  describe('the address the request names', () => {
+    const decode = (clientIp: string) =>
+      Schema.decodeExit(InternalMagicLinkRequest)({
+        email: 'a@example.com',
+        callbackUrl: 'https://example.com/callback',
+        clientIp,
+      })
+
+    it.each([
+      ['IPv4', '203.0.113.7'],
+      ['IPv6', '2001:db8::7'],
+      [
+        'IPv6 address of 45 characters',
+        '0000:0000:0000:0000:0000:ffff:255.255.255.255',
+      ],
+    ])('takes an %s address', (_, clientIp) => {
+      expect(Exit.isSuccess(decode(clientIp))).toBe(true)
+    })
+
+    it.each([
+      ['the fallback word', 'unknown'],
+      ['an empty string', ''],
+      ['a host name', 'example.com'],
+      ['an address with a port', '203.0.113.7:443'],
+      [
+        'an IPv6 address with a zone, past 45 characters',
+        'fe80:0000:0000:0000:0000:0000:0000:0001%abcdefghijklm',
+      ],
+      ['a 5,000-character string', 'a'.repeat(5000)],
+    ])('refuses %s', (_, clientIp) => {
+      expect(failureOf(decode(clientIp))._tag).toBe('SchemaError')
+    })
   })
 
   it('should create magic link token for existing user', async () => {

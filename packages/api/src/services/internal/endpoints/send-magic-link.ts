@@ -1,5 +1,6 @@
 import type { MagicLinkRepository } from '@lily/api/repositories/magic-link.repository'
 import {
+  checkMagicLinkAddressLimit,
   checkMagicLinkEmailLimits,
   createMagicLinkToken,
   normalizeEmail,
@@ -9,10 +10,7 @@ import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
 import type { InternalMagicLinkRequest } from '@lily/api/services/internal/api'
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
-import {
-  RATE_LIMITS,
-  RateLimiterService,
-} from '@lily/api/services/rate-limiter/service'
+import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import type { AuthError } from '@lily/shared'
 import { Console, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -41,14 +39,9 @@ export const sendInternalMagicLink = (
 
     yield* validateEmail(normalized)
 
-    const rateLimiter = yield* RateLimiterService
     yield* Option.match(Option.fromUndefinedOr(input.clientIp), {
       onNone: () => Effect.void,
-      onSome: (ip) =>
-        rateLimiter.checkRateLimit(
-          `magic-link-ip:${ip}`,
-          RATE_LIMITS.MAGIC_LINK_PER_IP
-        ),
+      onSome: checkMagicLinkAddressLimit,
     })
     yield* checkMagicLinkEmailLimits(normalized)
 

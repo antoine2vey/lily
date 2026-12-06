@@ -84,6 +84,14 @@ export interface IUserRepository {
   readonly create: (
     data: CreateUserData
   ) => Effect.Effect<typeof users.$inferSelect | null, SqlError>
+  /**
+   * Creates the account of `data.email`, or answers the account that email
+   * already has, in one statement. Two sign-ins that create one account at
+   * the same time both get it. An account that exists keeps its fields.
+   */
+  readonly createOrGetByEmail: (
+    data: CreateUserData
+  ) => Effect.Effect<typeof users.$inferSelect | null, SqlError>
   readonly update: (
     id: string,
     data: UpdateUserData
@@ -209,6 +217,26 @@ export const UserRepositoryLive = Layer.effect(
           .returning()
         return Option.getOrNull(Option.fromNullishOr(user))
       }),
+
+      createOrGetByEmail: Effect.fn('UserRepository.createOrGetByEmail')(
+        function* (data: CreateUserData) {
+          const [user] = yield* db
+            .insert(users)
+            .values({
+              ...data,
+              emailVerified: pipe(
+                Option.fromNullishOr(data.emailVerified),
+                Option.getOrElse(() => false)
+              ),
+            })
+            .onConflictDoUpdate({
+              target: users.email,
+              set: { email: data.email },
+            })
+            .returning()
+          return Option.getOrNull(Option.fromNullishOr(user))
+        }
+      ),
 
       update: Effect.fn('UserRepository.update')(function* (
         id: string,

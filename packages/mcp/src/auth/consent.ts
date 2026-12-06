@@ -1,11 +1,11 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import { errorPage, escapeHtml } from '@lily/mcp/auth/html'
 import { browserLanguage } from '@lily/mcp/auth/language'
-import { TOO_MANY_DOCUMENT_FETCHES } from '@lily/mcp/auth/oauth-service'
+import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
 import type { LanguageCode } from '@lily/shared'
 import { LOCALIZED_SCOPE_DESCRIPTIONS, type Scope } from '@lily/shared/auth'
-import { Array, Data, Effect, pipe, String } from 'effect'
+import { Array, Data, Effect, Option, pipe, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /**
@@ -72,7 +72,7 @@ const LEGAL_BASE_URL = 'https://withlily.app'
  * The text of the consent page in each language. The terms notice is the
  * app's own (`termsNotice` on its sign-in screen), linked to the same pages.
  */
-const COPY = {
+export const COPY = {
   en: {
     title: 'Connect to Lily',
     wantsAccess: 'wants to access your plants',
@@ -201,18 +201,51 @@ const scriptString = (text: string) =>
  */
 export const consentHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
-  const serverUrl = yield* McpServerUrl
-  const url = new URL(request.url, serverUrl)
-  const qs = url.searchParams
-
-  const authorization = yield* parseAuthorizationRequest(qs)
   const language = browserLanguage(request.headers['accept-language'])
-  const copy = COPY[language]
-  const { headline, detail, handoff } = describeDestination(copy)(
-    toDestination(authorization.redirectUri)
-  )
+  const refusals = REFUSALS[language]
+  const refusal = (message: string, status: number) =>
+    errorPage({ language, heading: refusals.heading, message, status })
 
-  return HttpServerResponse.html(`<!DOCTYPE html>
+  const response = yield* consentPage(request, language).pipe(
+    Effect.catchTags({
+      OAuthError: (err) =>
+        Effect.succeed(
+          errorPage({
+            language,
+            heading: refusals.heading,
+            message: refusalOf(language, err),
+            detail: Option.some(err.error_description),
+          })
+        ),
+      TooManyDocumentFetches: ({ headers }) =>
+        Effect.succeed(
+          HttpServerResponse.setHeaders(
+            refusal(refusals.tooManyFetches, 429),
+            headers
+          )
+        ),
+      SqlError: () => Effect.succeed(refusal(refusals.failed, 500)),
+    })
+  )
+  return HttpServerResponse.setHeader(response, 'Vary', 'Accept-Language')
+}).pipe(Effect.withSpan('MCP.consent'))
+
+const consentPage = (
+  request: HttpServerRequest.HttpServerRequest,
+  language: LanguageCode
+) =>
+  Effect.gen(function* () {
+    const serverUrl = yield* McpServerUrl
+    const url = new URL(request.url, serverUrl)
+    const qs = url.searchParams
+
+    const authorization = yield* parseAuthorizationRequest(qs)
+    const copy = COPY[language]
+    const { headline, detail, handoff } = describeDestination(copy)(
+      toDestination(authorization.redirectUri)
+    )
+
+    return HttpServerResponse.html(`<!DOCTYPE html>
 <html lang="${language}">
 <head>
   <meta charset="UTF-8">
@@ -368,23 +401,4 @@ export const consentHandler = Effect.gen(function* () {
   </script>
 </body>
 </html>`)
-}).pipe(
-  Effect.catchTags({
-    OAuthError: (err) =>
-      Effect.succeed(
-        errorPage('Cannot connect to Lily', err.error_description)
-      ),
-    TooManyDocumentFetches: ({ headers }) =>
-      Effect.succeed(
-        HttpServerResponse.setHeaders(
-          errorPage('Cannot connect to Lily', TOO_MANY_DOCUMENT_FETCHES, 429),
-          headers
-        )
-      ),
-    SqlError: () =>
-      Effect.succeed(
-        errorPage('Cannot connect to Lily', 'Something went wrong.', 500)
-      ),
-  }),
-  Effect.withSpan('MCP.consent')
-)
+  })

@@ -1,0 +1,211 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GET /consent > the words of the page > renders the English page 1`] = `
+"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connect to Lily</title>
+  <style>…</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">&#127793;</div>
+    <h1><span class="host-lead"></span><strong>chatgpt.com</strong> wants to access your plants</h1>
+    
+    <p class="scopes-lead">This connection will be able to:</p>
+    <ul class="scopes">
+      <li>Read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog <code>plants:read</code></li>
+      <li>Log a care action, add and edit a plant, look up its species in the plant catalog, and create a room <code>plants:write</code></li>
+      <li>Delete a plant, mark a plant as dead, and delete a care log <code>plants:delete</code></li>
+      <li>Scan and identify plants from photos and upload plant photos, which uses your scan quota <code>photos:write</code></li>
+      <li>Search Lily&#39;s plant care knowledge base <code>knowledge:read</code></li>
+      <li>Read your profile, your settings, your vacation and your subscription plan <code>account:read</code></li>
+      <li>Change your reminder settings and your vacation <code>account:write</code></li>
+    </ul>
+
+    <form id="login-form" action="/confirm?client_id=client-1&amp;redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&amp;code_challenge=challenge-1&amp;code_challenge_method=S256&amp;state=state-1" method="POST">
+      <label for="email">Email address</label>
+      <input type="email" id="email" name="email" placeholder="you@example.com" required autocomplete="email">
+      <input type="hidden" name="language" value="en">
+      <input type="hidden" id="timezone" name="timezone" value="">
+      <button type="submit">Send magic link</button>
+    </form>
+
+    <div id="sent-message">
+      <div class="check">&#9989;</div>
+      <p>Check your email for a magic link.<br>Click it to complete the connection.</p>
+    </div>
+
+    <div class="info">
+      A magic link will be sent to your email. Click it to connect, and Lily will send you on to that website.
+    </div>
+    <p class="new-account">No Lily account yet? The same link creates one.</p>
+    <p class="terms">By continuing, you agree to our <a href="https://withlily.app/en/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a> and <a href="https://withlily.app/en/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a></p>
+  </div>
+
+  <script>
+    try {
+      document.getElementById('timezone').value =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    } catch {}
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const form = e.target
+      const button = form.querySelector('button')
+      button.disabled = true
+      button.textContent = "Sending..."
+
+      try {
+        const res = await fetch(form.action, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(new FormData(form)),
+        })
+
+        if (res.ok) {
+          form.style.display = 'none'
+          document.getElementById('sent-message').style.display = 'block'
+        } else {
+          const data = await res.json().catch(() => ({}))
+          alert(data.error || "Something went wrong. Please try again.")
+          button.disabled = false
+          button.textContent = "Send magic link"
+        }
+      } catch {
+        alert("Network error. Please try again.")
+        button.disabled = false
+        button.textContent = "Send magic link"
+      }
+    })
+  </script>
+</body>
+</html>"
+`;
+
+exports[`GET /consent > the words of the page > renders the French page 1`] = `
+"<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connexion à Lily</title>
+  <style>…</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">&#127793;</div>
+    <h1><span class="host-lead"></span><strong>chatgpt.com</strong> veut accéder à vos plantes</h1>
+    
+    <p class="scopes-lead">Cette connexion pourra :</p>
+    <ul class="scopes">
+      <li>Lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes <code>plants:read</code></li>
+      <li>Noter un soin, ajouter et modifier une plante, chercher son espèce dans le catalogue de plantes, et créer une pièce <code>plants:write</code></li>
+      <li>Supprimer une plante, la déclarer morte, et supprimer un soin noté <code>plants:delete</code></li>
+      <li>Scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans <code>photos:write</code></li>
+      <li>Chercher dans la base de connaissances de Lily <code>knowledge:read</code></li>
+      <li>Lire votre profil, vos réglages, vos vacances et votre abonnement <code>account:read</code></li>
+      <li>Modifier vos réglages de rappels et vos vacances <code>account:write</code></li>
+    </ul>
+
+    <form id="login-form" action="/confirm?client_id=client-1&amp;redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&amp;code_challenge=challenge-1&amp;code_challenge_method=S256&amp;state=state-1" method="POST">
+      <label for="email">Adresse e-mail</label>
+      <input type="email" id="email" name="email" placeholder="vous@exemple.com" required autocomplete="email">
+      <input type="hidden" name="language" value="fr">
+      <input type="hidden" id="timezone" name="timezone" value="">
+      <button type="submit">Envoyer le lien magique</button>
+    </form>
+
+    <div id="sent-message">
+      <div class="check">&#9989;</div>
+      <p>Un lien magique vous attend dans votre boîte mail.<br>Cliquez dessus pour terminer la connexion.</p>
+    </div>
+
+    <div class="info">
+      Un lien magique sera envoyé à votre adresse e-mail. Cliquez dessus pour vous connecter, et Lily vous renverra vers ce site.
+    </div>
+    <p class="new-account">Pas encore de compte Lily ? Le même lien en crée un.</p>
+    <p class="terms">En continuant, vous acceptez nos <a href="https://withlily.app/fr/terms" target="_blank" rel="noopener noreferrer">Conditions d&#39;utilisation</a> et notre <a href="https://withlily.app/fr/privacy" target="_blank" rel="noopener noreferrer">Politique de confidentialité</a></p>
+  </div>
+
+  <script>
+    try {
+      document.getElementById('timezone').value =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    } catch {}
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const form = e.target
+      const button = form.querySelector('button')
+      button.disabled = true
+      button.textContent = "Envoi..."
+
+      try {
+        const res = await fetch(form.action, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(new FormData(form)),
+        })
+
+        if (res.ok) {
+          form.style.display = 'none'
+          document.getElementById('sent-message').style.display = 'block'
+        } else {
+          const data = await res.json().catch(() => ({}))
+          alert(data.error || "Une erreur est survenue. Veuillez réessayer.")
+          button.disabled = false
+          button.textContent = "Envoyer le lien magique"
+        }
+      } catch {
+        alert("Erreur réseau. Veuillez réessayer.")
+        button.disabled = false
+        button.textContent = "Envoyer le lien magique"
+      }
+    })
+  </script>
+</body>
+</html>"
+`;
+
+exports[`GET /consent > the words of the page > says in en where each kind of destination sends the user 1`] = `
+{
+  "link": {
+    "details": [
+      "Lily will open this link, which the app chose:",
+      "Your device picks the app that opens this link, and that app may load a website. Lily cannot check which app it is.",
+    ],
+    "handoff": "A magic link will be sent to your email. Click it to connect, and Lily will open that link.",
+    "headline": "An app wants to access your plants",
+  },
+  "loopback": {
+    "details": [
+      "It is waiting at localhost:6274.",
+    ],
+    "handoff": "A magic link will be sent to your email. Click it to connect, and Lily will hand the connection to that app.",
+    "headline": "An app on this device wants to access your plants",
+  },
+}
+`;
+
+exports[`GET /consent > the words of the page > says in fr where each kind of destination sends the user 1`] = `
+{
+  "link": {
+    "details": [
+      "Lily ouvrira ce lien, choisi par l’app :",
+      "Votre appareil choisit l’app qui ouvre ce lien, et cette app peut charger un site web. Lily ne peut pas vérifier de quelle app il s’agit.",
+    ],
+    "handoff": "Un lien magique sera envoyé à votre adresse e-mail. Cliquez dessus pour vous connecter, et Lily ouvrira ce lien.",
+    "headline": "Une app veut accéder à vos plantes",
+  },
+  "loopback": {
+    "details": [
+      "Elle attend à l’adresse localhost:6274.",
+    ],
+    "handoff": "Un lien magique sera envoyé à votre adresse e-mail. Cliquez dessus pour vous connecter, et Lily confiera la connexion à cette app.",
+    "headline": "Une app sur cet appareil veut accéder à vos plantes",
+  },
+}
+`;

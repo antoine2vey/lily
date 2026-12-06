@@ -1,33 +1,60 @@
 import { LanguageCode } from '@lily/shared'
-import { Array, Number, Option, pipe, Schema, String } from 'effect'
+import { Array, Match, Number, Option, pipe, Schema, String } from 'effect'
 
 const decodeLanguage = Schema.decodeUnknownOption(LanguageCode)
 
 interface Preference {
-  readonly tag: string
+  readonly primary: string
   readonly weight: number
 }
 
-const preferenceOf = (entry: string): Preference => {
-  const [tag = '', ...params] = pipe(
+// RFC 9110 sections 12.4.2 and 12.5.4: a language range or `*`, and a
+// weight from 0 to 1 with at most three decimals
+const LANGUAGE_RANGE = /^(?:[a-z]{1,8}(?:-[a-z0-9]{1,8})*|\*)$/i
+const WEIGHT = /^q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i
+
+const weightOf = (params: ReadonlyArray<string>): Option.Option<number> =>
+  Match.value(params.length).pipe(
+    Match.when(0, () => Option.some(1)),
+    Match.when(1, () =>
+      pipe(
+        Array.head(params),
+        Option.flatMap(String.match(WEIGHT)),
+        Option.flatMap(Array.get(1)),
+        Option.flatMap(Number.parse)
+      )
+    ),
+    Match.orElse(() => Option.none())
+  )
+
+/** One entry of the header, or none when it is malformed. */
+const preferenceOf = (entry: string): Option.Option<Preference> => {
+  const [range = '', ...params] = pipe(
     entry,
     String.split(';'),
     Array.map(String.trim)
   )
-  const weight = pipe(
-    params,
-    Array.findFirst(String.startsWith('q=')),
-    Option.map(String.slice(2)),
-    Option.flatMap(Number.parse),
-    Option.getOrElse(() => 1)
+  return pipe(
+    Option.liftPredicate(range, (tag) => LANGUAGE_RANGE.test(tag)),
+    Option.flatMap((tag) =>
+      Option.map(weightOf(params), (weight) => ({
+        primary: pipe(
+          tag,
+          String.toLowerCase,
+          String.split('-'),
+          Array.headNonEmpty
+        ),
+        weight,
+      }))
+    )
   )
-  return { tag: String.toLowerCase(tag), weight }
 }
 
 /**
  * The language of the sign-in pages for a browser, from its `Accept-Language`.
- * Its first preference picks it with the rule the app applies to its legal
- * links: French when the language tag starts with `fr`, English otherwise.
+ * The entry with the highest weight picks it, the first one on a tie, with
+ * the rule the app applies to its legal links: French when its primary
+ * language subtag is `fr`, English otherwise. A malformed entry is ignored.
  */
 export const browserLanguage = (
   acceptLanguage: string | undefined
@@ -37,7 +64,8 @@ export const browserLanguage = (
     Option.map(String.split(',')),
     Option.getOrElse((): readonly string[] => []),
     Array.map(preferenceOf),
-    Array.filter(({ tag, weight }) => String.isNonEmpty(tag) && weight > 0),
+    Array.getSomes,
+    Array.filter(({ weight }) => weight > 0),
     Array.reduce(Option.none<Preference>(), (best, preference) =>
       Option.match(best, {
         onNone: () => Option.some(preference),
@@ -47,8 +75,7 @@ export const browserLanguage = (
     ),
     Option.match({
       onNone: (): LanguageCode => 'en',
-      onSome: ({ tag }): LanguageCode =>
-        pipe(tag, String.startsWith('fr')) ? 'fr' : 'en',
+      onSome: ({ primary }): LanguageCode => (primary === 'fr' ? 'fr' : 'en'),
     })
   )
 

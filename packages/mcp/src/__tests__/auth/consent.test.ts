@@ -1,11 +1,16 @@
 import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
-import { consentHandler } from '@lily/mcp/auth/consent'
+import { COPY, consentHandler } from '@lily/mcp/auth/consent'
+import { escapeHtml } from '@lily/mcp/auth/html'
 import {
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { SCOPES_SUPPORTED } from '@lily/shared/auth'
+import type { LanguageCode } from '@lily/shared'
+import {
+  LOCALIZED_SCOPE_DESCRIPTIONS,
+  SCOPES_SUPPORTED,
+} from '@lily/shared/auth'
 import {
   Array,
   ConfigProvider,
@@ -13,6 +18,7 @@ import {
   Layer,
   Option,
   pipe,
+  Record,
   String,
 } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -56,9 +62,11 @@ const render = async (
       )
     )
   )
+  const web = HttpServerResponse.toWeb(response)
   return {
     status: response.status,
-    html: await HttpServerResponse.toWeb(response).text(),
+    vary: web.headers.get('vary'),
+    html: await web.text(),
   }
 }
 
@@ -540,6 +548,19 @@ describe('GET /consent', () => {
       ['a language Lily does not speak', 'de-DE,de;q=0.9', 'en'],
       ['French refused', 'fr;q=0', 'en'],
       ['an empty header', '', 'en'],
+      ['German in France', 'de-FR', 'en'],
+      ['a language whose code starts with fr', 'fro, fra', 'en'],
+      ['French in Canada, in capitals', 'FR-CA', 'fr'],
+      ['the first of equal weights', 'en, fr', 'en'],
+      ['an entry without a weight over one with 0.9', 'en, fr;q=0.9', 'en'],
+      ['a weight with three decimals', 'en;q=0.5, fr;q=0.501', 'fr'],
+      ['any language above French', '*;q=0.5, fr;q=0.4', 'en'],
+      ['an infinite weight, ignored', 'fr;q=1e999, en;q=0.5', 'en'],
+      ['a weight that is not a number, ignored', 'fr;q=abc, en;q=0.5', 'en'],
+      ['a weight above 1, ignored', 'fr;q=1.5, en;q=0.5', 'en'],
+      ['a weight with four decimals, ignored', 'fr;q=0.9999, en;q=0.5', 'en'],
+      ['a tag that is not a language range, ignored', 'en_US, fr;q=0.5', 'fr'],
+      ['garbage around a valid entry', ';;;q=,,*;q=abc,fr;q=0.7', 'fr'],
     ])('picks %s', async (_, acceptLanguage, language) => {
       const { html } = await pageIn(acceptLanguage)
 
@@ -549,5 +570,211 @@ describe('GET /consent', () => {
       )
       expect(html).toContain(`href="https://withlily.app/${language}/terms"`)
     })
+  })
+  describe('the words of the page', () => {
+    const LANGUAGES: ReadonlyArray<LanguageCode> = ['en', 'fr']
+    const pageFor = (redirectUri: string, language: LanguageCode) =>
+      render(
+        () =>
+          Effect.succeedSome({
+            client_id: CLIENT_ID,
+            redirect_uris: [redirectUri],
+          }),
+        paramsFor(redirectUri),
+        { 'accept-language': language }
+      )
+
+    type Text = readonly [name: string, text: string]
+
+    /** Every text of `COPY` in `language`, with `info` for each hand-off. */
+    const texts = (language: LanguageCode): ReadonlyArray<Text> => {
+      const copy = COPY[language]
+      return Array.flatMap(
+        Record.toEntries(copy),
+        ([key, value]): ReadonlyArray<Text> =>
+          typeof value === 'function'
+            ? Array.map(
+                [copy.toWebsite, copy.toApp, copy.toLink],
+                (handoff) => [`${key}(${handoff})`, value(handoff)]
+              )
+            : typeof value === 'string'
+              ? [[key, value]]
+              : Array.map(Record.toEntries(value), ([part, text]) => [
+                  `${key}.${part}`,
+                  text,
+                ])
+      )
+    }
+
+    it('has every text in both languages', () => {
+      expect(Record.keys(COPY.fr)).toEqual(Record.keys(COPY.en))
+      expect(Record.keys(COPY.fr.terms)).toEqual(Record.keys(COPY.en.terms))
+    })
+
+    it.each(LANGUAGES)(
+      'writes each text of the %s table on a page in that language',
+      async (language) => {
+        const pages = await Promise.all([
+          pageFor(CHATGPT, language),
+          pageFor('http://localhost:6274/cb', language),
+          pageFor(
+            'cursor://anysphere.cursor-retrieval/oauth/callback',
+            language
+          ),
+        ])
+        const html = Array.map(pages, (page) => page.html).join('\n')
+
+        const missing = Array.filter(
+          texts(language),
+          ([, text]) =>
+            !html.includes(escapeHtml(text)) &&
+            !html.includes(JSON.stringify(text))
+        )
+        expect(missing).toEqual([])
+      }
+    )
+
+    it('writes no French text in English', () => {
+      const english = new Set(Array.map(texts('en'), ([, text]) => text))
+      expect(
+        Array.filter(texts('fr'), ([, text]) => english.has(text))
+      ).toEqual([])
+    })
+
+    it('lists the seven scopes in French on a French page', async () => {
+      const { html } = await render(
+        () =>
+          Effect.succeedSome({
+            client_id: CLIENT_ID,
+            redirect_uris: [CHATGPT],
+          }),
+        paramsFor(CHATGPT),
+        { 'accept-language': 'fr' }
+      )
+
+      for (const scope of SCOPES_SUPPORTED) {
+        const text = LOCALIZED_SCOPE_DESCRIPTIONS.fr[scope]
+        expect(html).toContain(
+          `<li>${escapeHtml(text)} <code>${scope}</code></li>`
+        )
+        expect(text).not.toBe(LOCALIZED_SCOPE_DESCRIPTIONS.en[scope])
+      }
+    })
+
+    /** The page without its style sheet: every word and attribute a person gets. */
+    const pageWithoutStyle = async (language: LanguageCode) => {
+      const { html } = await pageFor(CHATGPT, language)
+      return html.replace(/<style>[\s\S]*?<\/style>/, '<style>…</style>')
+    }
+
+    it('renders the English page', async () => {
+      expect(await pageWithoutStyle('en')).toMatchSnapshot()
+    })
+
+    it('renders the French page', async () => {
+      expect(await pageWithoutStyle('fr')).toMatchSnapshot()
+    })
+
+    it.each(LANGUAGES)(
+      'says in %s where each kind of destination sends the user',
+      async (language) => {
+        const describe = async (redirectUri: string) => {
+          const { html } = await pageFor(redirectUri, language)
+          return {
+            headline: headline(html),
+            details: details(html),
+            handoff: handoff(html),
+          }
+        }
+
+        expect({
+          loopback: await describe('http://localhost:6274/cb'),
+          link: await describe(
+            'cursor://anysphere.cursor-retrieval/oauth/callback'
+          ),
+        }).toMatchSnapshot()
+      }
+    )
+  })
+
+  describe('the zone the form sends', () => {
+    /** Runs the page's script against a document with only the form's fields. */
+    const runScript = async (zone: string | undefined) => {
+      const { html } = await consentPage(CHATGPT)
+      const script = pipe(
+        inner(html, /<script>([\s\S]*?)<\/script>/),
+        Option.getOrElse(() => '')
+      )
+      const fields: Record<string, { value: string }> = {
+        timezone: { value: '' },
+      }
+      const document = {
+        getElementById: (id: string) =>
+          fields[id] ?? { addEventListener: () => {}, style: {} },
+      }
+      const intl = {
+        DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }),
+      }
+      new Function('document', 'Intl', script)(document, intl)
+      return fields.timezone?.value
+    }
+
+    it("fills the hidden field with the browser's zone", async () => {
+      expect(await runScript('Europe/Paris')).toBe('Europe/Paris')
+    })
+
+    it('leaves the field empty when the browser reports no zone', async () => {
+      expect(await runScript(undefined)).toBe('')
+    })
+  })
+
+  describe('a page that depends on the language', () => {
+    it('tells caches that it varies with Accept-Language', async () => {
+      const page = await consentPage(CHATGPT)
+      const refused = await render(() => Effect.succeedNone, paramsFor(CHATGPT))
+
+      expect([page.vary, refused.vary]).toEqual([
+        'Accept-Language',
+        'Accept-Language',
+      ])
+    })
+
+    it.each([
+      [
+        'an unknown client',
+        () => Effect.succeedNone,
+        400,
+        'Lily ne connaît pas cette app.',
+      ],
+      [
+        'a failed lookup',
+        () =>
+          Effect.fail(
+            new SqlError({
+              reason: new UnknownError({
+                cause: new Error('down'),
+                message: 'down',
+              }),
+            })
+          ),
+        500,
+        'Une erreur est survenue.',
+      ],
+    ] as const)(
+      'refuses %s in French for a French browser',
+      async (_, getClient, status, message) => {
+        const page = await render(getClient, paramsFor(CHATGPT), {
+          'accept-language': 'fr-FR',
+        })
+
+        expect(page.status).toBe(status)
+        expect(page.html).toContain('<html lang="fr">')
+        expect(page.html).toContain('<h2>Connexion à Lily impossible</h2>')
+        expect(page.html).toContain(`<p>${escapeHtml(message)}</p>`)
+        expect(page.html).toContain(
+          '<p>Fermez cette fenêtre, puis réessayez.</p>'
+        )
+      }
+    )
   })
 })

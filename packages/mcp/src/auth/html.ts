@@ -1,3 +1,5 @@
+import type { LanguageCode } from '@lily/shared'
+import { Option } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 
 export const escapeHtml = (s: string) =>
@@ -8,15 +10,41 @@ export const escapeHtml = (s: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 
-export const errorPage = (heading: string, message: string, status = 400) =>
+const CLOSING = {
+  en: 'Please close this window and try again.',
+  fr: 'Fermez cette fenêtre, puis réessayez.',
+} satisfies Record<LanguageCode, string>
+
+/**
+ * A sign-in page that says why the sign-in stopped, in `language`. `detail`
+ * is the protocol's own description, for whoever wrote the app.
+ */
+export const errorPage = ({
+  language,
+  heading,
+  message,
+  detail = Option.none(),
+  status = 400,
+}: {
+  readonly language: LanguageCode
+  readonly heading: string
+  readonly message: string
+  readonly detail?: Option.Option<string>
+  readonly status?: number
+}) =>
   HttpServerResponse.text(
-    `<html><body style="font-family:sans-serif;padding:2rem;text-align:center">
+    `<!DOCTYPE html>
+<html lang="${language}"><head><meta charset="UTF-8"></head>
+<body style="font-family:sans-serif;padding:2rem;text-align:center">
       <h2>${escapeHtml(heading)}</h2>
-      <p>${escapeHtml(message)}</p>
-      <p>Please close this window and try again.</p>
-    </body></html>`,
+      <p>${escapeHtml(message)}</p>${Option.match(detail, {
+        onNone: () => '',
+        onSome: (text) => `\n      <p><code>${escapeHtml(text)}</code></p>`,
+      })}
+      <p>${CLOSING[language]}</p>
+</body></html>`,
     {
       status,
-      contentType: 'text/html',
+      contentType: 'text/html; charset=utf-8',
     }
   )

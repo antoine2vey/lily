@@ -1,4 +1,9 @@
-import { ApiClient, ApiClientLive, CurrentJwt } from '@lily/mcp/api-client'
+import {
+  ApiClient,
+  ApiClientLive,
+  type ApiRateLimitedError,
+  CurrentJwt,
+} from '@lily/mcp/api-client'
 import { ExternalServiceError } from '@lily/shared'
 import {
   ConfigProvider,
@@ -46,7 +51,11 @@ const cases: ReadonlyArray<{
   readonly name: string
   readonly call: (
     api: typeof ApiClient.Service
-  ) => Effect.Effect<unknown, ExternalServiceError, CurrentJwt>
+  ) => Effect.Effect<
+    unknown,
+    ExternalServiceError | ApiRateLimitedError,
+    CurrentJwt
+  >
   readonly deadline: Duration.Duration
 }> = [
   {

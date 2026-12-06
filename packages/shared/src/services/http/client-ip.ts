@@ -1,5 +1,5 @@
-import { BlockList, isIPv6 } from 'node:net'
-import { Array, Option, pipe, String } from 'effect'
+import { BlockList, isIP, isIPv6 } from 'node:net'
+import { Array, Option, pipe, Schema, String } from 'effect'
 
 // https://www.cloudflare.com/ips-v4/ and /ips-v6/, fetched 2026-10-24
 const CLOUDFLARE_RANGES = [
@@ -40,17 +40,26 @@ Array.forEach(CLOUDFLARE_RANGES, (range) => {
 const isCloudflare = (ip: string) =>
   cloudflare.check(ip, isIPv6(ip) ? 'ipv6' : 'ipv4')
 
+/** An IPv4 or IPv6 address as text: what a rate limit may key on. */
+export const IpAddress = Schema.String.check(
+  Schema.isMaxLength(45),
+  Schema.makeFilter((text) => isIP(text) !== 0, {
+    message: 'Expected an IPv4 or IPv6 address',
+  })
+)
+
 /**
- * The caller's IP for rate limiting. Railway's edge overwrites `x-real-ip`
- * with whoever connected to it: a Cloudflare edge for proxied traffic, the
- * caller for a direct hit on the origin. `cf-connecting-ip`
- * is only believed when that peer really is Cloudflare, so a direct caller
- * can't pick their own rate-limit key.
+ * The caller's IP for rate limiting, when the request says it. Railway's
+ * edge overwrites `x-real-ip` with whoever connected to it: a Cloudflare edge
+ * for proxied traffic, the caller for a direct hit on the origin.
+ * `cf-connecting-ip` is only believed when that peer really is Cloudflare, so
+ * a direct caller can't pick their own rate-limit key. A request that reached
+ * the server through no such edge has none.
  */
-export const clientIp = (headers: {
+export const clientAddress = (headers: {
   readonly 'x-real-ip'?: string | undefined
   readonly 'cf-connecting-ip'?: string | undefined
-}): string =>
+}): Option.Option<string> =>
   pipe(
     Option.fromNullishOr(headers['x-real-ip']),
     Option.map((peer) =>
@@ -60,6 +69,14 @@ export const clientIp = (headers: {
             Option.getOrElse(() => peer)
           )
         : peer
-    ),
-    Option.getOrElse(() => 'unknown')
+    )
   )
+
+/**
+ * `clientAddress`, with every request that has none counted as the one
+ * address `unknown`.
+ */
+export const clientIp = (headers: {
+  readonly 'x-real-ip'?: string | undefined
+  readonly 'cf-connecting-ip'?: string | undefined
+}): string => Option.getOrElse(clientAddress(headers), () => 'unknown')

@@ -158,7 +158,7 @@ https://mcp.withlily.app/oauth/authorize?response_type=code
 - `code_challenge_method` defaults to `S256`. Any other value is refused.
 - `resource` is optional. Send the MCP endpoint.
 
-The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI), lists each scope the authorization grants with what it allows, and asks for the user's email. It does not show your `client_name`. Tell the user what the page will ask for. The page is in English, or in French when the browser's first `Accept-Language` preference is French.
+The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI), lists each scope the authorization grants with what it allows, and asks for the user's email. It does not show your `client_name`. Tell the user what the page will ask for. The page and its error pages are in English, or in French when the browser's highest-weighted `Accept-Language` preference is French (primary subtag `fr`).
 
 Lily emails the user a magic link, in the language of the page. An email with no Lily account gets a link too, and opening it creates the account, with the time zone and language of the browser. The user must open the link in the same browser, within 10 minutes. Lily then redirects to your redirect URI:
 
@@ -329,7 +329,7 @@ The server counts at most 10,000 addresses for `discovery` in one window. A new 
 
 Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`.
 
-The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 and the page tells the user to wait a few minutes.
+The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 with `Retry-After`, and the page tells the user how many minutes to wait.
 
 ## Versions and deprecation
 

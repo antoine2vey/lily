@@ -1,4 +1,5 @@
 import { errorPage, escapeHtml } from '@lily/mcp/auth/html'
+import { Option } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { describe, expect, it } from 'vitest'
 
@@ -12,7 +13,12 @@ describe('escapeHtml', () => {
 
 describe('errorPage', () => {
   it('escapes its heading and its message and answers 400', async () => {
-    const response = errorPage('<b>Stop</b>', '<i>Not & "this"</i>')
+    const response = errorPage({
+      language: 'en',
+      heading: '<b>Stop</b>',
+      message: '<i>Not & "this"</i>',
+      detail: Option.some('<u>x</u>'),
+    })
     const html = await HttpServerResponse.toWeb(response).text()
 
     expect(response.status).toBe(400)
@@ -20,13 +26,31 @@ describe('errorPage', () => {
     expect(html).toContain(
       '<p>&lt;i&gt;Not &amp; &quot;this&quot;&lt;/i&gt;</p>'
     )
+    expect(html).toContain('<p><code>&lt;u&gt;x&lt;/u&gt;</code></p>')
     expect(html).toContain('<p>Please close this window and try again.</p>')
   })
 
-  it('answers with the status it is given, as HTML', () => {
-    const web = HttpServerResponse.toWeb(errorPage('Failed', 'Later', 500))
+  it('writes the page in the language it is given', async () => {
+    const html = await HttpServerResponse.toWeb(
+      errorPage({ language: 'fr', heading: 'Échec', message: 'Plus tard' })
+    ).text()
+
+    expect(html).toContain('<html lang="fr">')
+    expect(html).toContain('<p>Fermez cette fenêtre, puis réessayez.</p>')
+    expect(html).not.toContain('<code>')
+  })
+
+  it('answers with the status it is given, as UTF-8 HTML', () => {
+    const web = HttpServerResponse.toWeb(
+      errorPage({
+        language: 'en',
+        heading: 'Failed',
+        message: 'Later',
+        status: 500,
+      })
+    )
 
     expect(web.status).toBe(500)
-    expect(web.headers.get('content-type')).toContain('text/html')
+    expect(web.headers.get('content-type')).toBe('text/html; charset=utf-8')
   })
 })

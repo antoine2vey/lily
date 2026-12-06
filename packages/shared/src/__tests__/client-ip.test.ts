@@ -1,5 +1,6 @@
+import { Option, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { clientIp } from '../services/http/client-ip'
+import { clientAddress, clientIp, IpAddress } from '../services/http/client-ip'
 
 describe('clientIp', () => {
   it('takes the visitor from cf-connecting-ip when Cloudflare connected', () => {
@@ -38,5 +39,38 @@ describe('clientIp', () => {
 
   it('shares one key when no proxy header is present', () => {
     expect(clientIp({ 'cf-connecting-ip': '203.0.113.9' })).toBe('unknown')
+  })
+})
+
+describe('clientAddress', () => {
+  it('answers the address clientIp keys on', () => {
+    expect(
+      clientAddress({
+        'x-real-ip': '172.68.10.4',
+        'cf-connecting-ip': '203.0.113.9',
+      })
+    ).toEqual(Option.some('203.0.113.9'))
+  })
+
+  it('answers none without the edge header, whatever else the request says', () => {
+    expect(clientAddress({ 'cf-connecting-ip': '203.0.113.9' })).toEqual(
+      Option.none()
+    )
+  })
+})
+
+describe('IpAddress', () => {
+  const is = Schema.is(IpAddress)
+
+  it.each([
+    ['203.0.113.7', true],
+    ['2001:db8::7', true],
+    ['0000:0000:0000:0000:0000:ffff:255.255.255.255', true],
+    ['fe80:0000:0000:0000:0000:0000:0000:0001%abcdefghijklm', false],
+    ['unknown', false],
+    ['', false],
+    ['203.0.113.7:443', false],
+  ])('%s is an address: %s', (text, expected) => {
+    expect(is(text)).toBe(expected)
   })
 })
