@@ -3,6 +3,8 @@ import { Schema } from 'effect'
 import { StoredZoneName } from '../common/date/zone-name'
 import { LanguageCode, UserRole, UserStatus } from '../user/schema'
 
+export * from './scopes'
+
 export const MagicLinkRequest = Schema.Struct({
   email: Schema.String,
   language: Schema.optional(LanguageCode),

@@ -1,4 +1,3 @@
-import type { Scope } from '@lily/mcp/auth/scopes'
 import {
   AskPlantQuestion,
   CarePlant,
@@ -8,6 +7,7 @@ import {
   GetPlantDetails,
   ListPlants,
 } from '@lily/mcp/tools/definitions'
+import type { Scope } from '@lily/shared/auth'
 
 export const TOOL_SCOPES = {
   [ListPlants.name]: 'plants:read',

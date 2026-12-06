@@ -2,10 +2,10 @@ import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { OpenApiRoute } from '@lily/mcp/openapi'
 import { RATE_LIMITED_ROUTES } from '@lily/mcp/rate-limit'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import { SCOPE_DESCRIPTIONS } from '@lily/shared/auth'
 import { Validator } from '@seriousme/openapi-schema-validator'
 import Ajv2020 from 'ajv/dist/2020'
 import {
@@ -90,11 +90,20 @@ describe('GET /openapi.json', () => {
     expect(document.servers).toEqual([{ url: SERVER_URL }])
   })
 
-  it('declares every supported scope in the oauth2 scheme, with a description', async () => {
+  it('declares all seven scopes in the oauth2 scheme, with the shared descriptions', async () => {
     const { components } = await getJson('/openapi.json')
     const { scopes } = components.securitySchemes.oauth2.flows.authorizationCode
 
-    expect(Record.keys(scopes)).toEqual(SCOPES_SUPPORTED)
+    expect(Record.keys(scopes)).toEqual([
+      'plants:read',
+      'plants:write',
+      'plants:delete',
+      'photos:write',
+      'knowledge:read',
+      'account:read',
+      'account:write',
+    ])
+    expect(scopes).toEqual(SCOPE_DESCRIPTIONS)
     for (const description of Record.values(scopes)) {
       expect(description).toEqual(expect.stringMatching(/\S/))
     }

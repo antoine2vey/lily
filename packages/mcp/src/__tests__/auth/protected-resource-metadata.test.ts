@@ -8,6 +8,16 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 const SERVER_URL = 'http://localhost:3001'
 
+const SEVEN_SCOPES = [
+  'plants:read',
+  'plants:write',
+  'plants:delete',
+  'photos:write',
+  'knowledge:read',
+  'account:read',
+  'account:write',
+]
+
 const { handler, dispose } = HttpRouter.toWebHandler(
   OAuthRoutes.pipe(
     Layer.provideMerge(
@@ -46,7 +56,7 @@ describe('protected resource metadata', () => {
     expect(metadata).toMatchObject({
       resource: `${SERVER_URL}/mcp`,
       authorization_servers: [SERVER_URL],
-      scopes_supported: ['plants:read', 'plants:write', 'knowledge:read'],
+      scopes_supported: SEVEN_SCOPES,
       bearer_methods_supported: ['header'],
     })
   })
@@ -55,6 +65,15 @@ describe('protected resource metadata', () => {
     expect(
       await getJson(`${SERVER_URL}/.well-known/oauth-protected-resource`)
     ).toEqual(await getJson(derivedMetadataUrl(`${SERVER_URL}/mcp`)))
+  })
+})
+
+describe('authorization server metadata', () => {
+  it('declares the same seven scopes as the protected resource metadata', async () => {
+    const metadata = await getJson(
+      `${SERVER_URL}/.well-known/oauth-authorization-server`
+    )
+    expect(metadata.scopes_supported).toEqual(SEVEN_SCOPES)
   })
 })
 
