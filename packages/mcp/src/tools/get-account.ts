@@ -1,5 +1,5 @@
 import { ApiClient } from '@lily/mcp/api-client'
-import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import { Array, Effect, Option, pipe } from 'effect'
 
 const NOT_SET = 'not set'
@@ -12,12 +12,8 @@ const onOff = (on: boolean) => (on ? 'on' : 'off')
 /** Names the plan and its plant limit, never a price or another plan. */
 export const getAccountEffect = Effect.fn('MCP.getAccount')(function* () {
   const apiClient = yield* ApiClient
-  const [settings, user, { tierConfig }] = yield* Effect.all(
-    [
-      apiClient.getUserSettings,
-      apiClient.getCurrentUser,
-      apiClient.getSubscription,
-    ],
+  const [settings, { tierConfig }] = yield* Effect.all(
+    [apiClient.getUserSettings, apiClient.getSubscription],
     { concurrency: 'unbounded' }
   )
 
@@ -27,10 +23,15 @@ export const getAccountEffect = Effect.fn('MCP.getAccount')(function* () {
       Option.fromNullishOr(settings.lastName),
     ]),
     Array.match({
-      onEmpty: () => orNotSet(settings.name),
-      onNonEmpty: (parts) => Array.join(parts, ' '),
+      onEmpty: () => NOT_SET,
+      onNonEmpty: (parts) => escapeInlineMarkdown(Array.join(parts, ' ')),
     })
   )
+  // `settings.name` is the username, the handle others see in Lily.
+  const username = Option.match(Option.fromNullishOr(settings.name), {
+    onNone: () => NOT_SET,
+    onSome: inlineCode,
+  })
   const { notifications } = settings
   const doNotDisturb = notifications.doNotDisturb
     ? `on, ${notifications.doNotDisturbStart} to ${notifications.doNotDisturbEnd}`
@@ -45,14 +46,9 @@ export const getAccountEffect = Effect.fn('MCP.getAccount')(function* () {
       [
         '## Your Lily Account',
         '',
-        `- **Name**: ${escapeInlineMarkdown(name)}`,
-        ...Option.toArray(
-          Option.map(
-            Option.fromNullishOr(user.username),
-            (username) => `- **Username**: ${escapeInlineMarkdown(username)}`
-          )
-        ),
-        `- **Email**: ${escapeInlineMarkdown(settings.email)}`,
+        `- **Name**: ${name}`,
+        `- **Username**: ${username}`,
+        `- **Email**: ${inlineCode(settings.email)}`,
         `- **Timezone**: ${orNotSet(settings.timezone)}`,
         `- **Reminder time**: ${escapeInlineMarkdown(orNotSet(settings.preferredNotificationTime))}`,
         `- **Care reminders**: ${onOff(notifications.careReminders)}`,

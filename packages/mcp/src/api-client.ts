@@ -12,7 +12,6 @@ import {
   AuthResponse,
   RefreshTokenResponse,
   type Scope,
-  UserProfile,
 } from '@lily/shared/auth'
 import {
   CareLogsListResponse,
@@ -149,12 +148,6 @@ export interface IApiClient {
 
   readonly getUserSettings: Effect.Effect<
     UserSettings,
-    ExternalServiceError,
-    CurrentJwt
-  >
-
-  readonly getCurrentUser: Effect.Effect<
-    UserProfile,
     ExternalServiceError,
     CurrentJwt
   >
@@ -420,13 +413,6 @@ export const ApiClientLive = Layer.unwrap(
           ).pipe(
             authed(UserSettings),
             Effect.withSpan('ApiClient.getUserSettings')
-          ),
-
-          getCurrentUser: HttpClientRequest.get(
-            `${baseUrl}${API_PREFIX}/auth/me`
-          ).pipe(
-            authed(UserProfile),
-            Effect.withSpan('ApiClient.getCurrentUser')
           ),
 
           getSubscription: HttpClientRequest.get(
