@@ -10,6 +10,7 @@ import {
 import type { ClientMetadataUrl } from '@lily/mcp/auth/client-metadata'
 import { and, eq, sql } from 'drizzle-orm'
 import { Array, Context, DateTime, Effect, Layer, Option, pipe } from 'effect'
+import * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface OAuthClient {
@@ -37,6 +38,12 @@ export interface AuthorizationCode {
   readonly expiresAt: Date
   readonly state?: string | undefined
   readonly resource?: string | undefined
+  /**
+   * The API session the sign-in obtained for this authorization. It becomes
+   * the connection's only when the code is exchanged. A code issued by a
+   * release before this one has none.
+   */
+  readonly apiSession: Option.Option<ApiSession>
 }
 
 export interface AccessToken {
@@ -68,10 +75,21 @@ export interface ConnectionKey {
   readonly clientId: string
 }
 
-/** The API session of one connection, limited to the scopes it was granted. */
-export interface ConnectionApiCredentials extends ConnectionKey {
+/** An API JWT limited to the scopes of one authorization, and its refresh token. */
+export interface ApiSession {
   readonly apiJwt: string
   readonly apiRefreshToken: string
+}
+
+/** The API session of one connection, limited to the scopes it was granted. */
+export interface ConnectionApiCredentials extends ConnectionKey, ApiSession {}
+
+/** The tokens one grant issues to a client. */
+export interface IssuedTokens {
+  readonly accessToken: AccessToken
+  readonly refreshToken: RefreshToken
+  /** Replaces the connection's API session when the grant brings one. */
+  readonly apiSession: Option.Option<ApiSession>
 }
 
 export interface IOAuthRepository {
@@ -105,16 +123,10 @@ export interface IOAuthRepository {
   readonly consumeAuthorizationCode: (
     code: string
   ) => Effect.Effect<Option.Option<AuthorizationCode>, SqlError>
-  readonly saveAccessToken: (
-    token: AccessToken
-  ) => Effect.Effect<void, SqlError>
   readonly getAccessToken: (
     token: string
   ) => Effect.Effect<Option.Option<IssuedAccessToken>, SqlError>
   readonly revokeAccessToken: (token: string) => Effect.Effect<void, SqlError>
-  readonly saveRefreshToken: (
-    token: RefreshToken
-  ) => Effect.Effect<void, SqlError>
   readonly getRefreshToken: (
     token: string
   ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
@@ -123,10 +135,22 @@ export interface IOAuthRepository {
   readonly consumeRefreshToken: (
     token: string
   ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
-  /** Writes the connection's API session, replacing the one it had. */
-  readonly upsertConnectionApiCredentials: (
-    creds: ConnectionApiCredentials
+  /**
+   * Saves the access and refresh tokens of one grant and, when it brings
+   * one, replaces the API session of their connection. All of it, or none.
+   */
+  readonly saveIssuedTokens: (
+    tokens: IssuedTokens
   ) => Effect.Effect<void, SqlError>
+  /**
+   * Stores a renewed API session, only while the connection still holds the
+   * refresh token `used`. `false` when another write replaced it first: a
+   * concurrent renewal, or a new authorization of the client.
+   */
+  readonly renewConnectionApiCredentials: (
+    renewed: ConnectionApiCredentials,
+    used: string
+  ) => Effect.Effect<boolean, SqlError>
   readonly getConnectionApiCredentials: (
     connection: ConnectionKey
   ) => Effect.Effect<Option.Option<ConnectionApiCredentials>, SqlError>
@@ -177,6 +201,13 @@ const rowToAuthCode = (
   expiresAt: row.expiresAt,
   ...(row.state != null ? { state: row.state } : {}),
   ...(row.resource != null ? { resource: row.resource } : {}),
+  apiSession:
+    row.apiJwt != null && row.apiRefreshToken != null
+      ? Option.some({
+          apiJwt: row.apiJwt,
+          apiRefreshToken: row.apiRefreshToken,
+        })
+      : Option.none(),
 })
 
 const rowToAccessToken = (
@@ -205,6 +236,59 @@ export const OAuthRepositoryLive = Layer.effect(
   OAuthRepository,
   Effect.gen(function* () {
     const db = yield* PgDrizzle.PgDrizzle
+    const sqlClient = yield* SqlClient.SqlClient
+
+    const saveAccessToken = (token: AccessToken) =>
+      db
+        .insert(oauthAccessTokens)
+        .values({
+          token: token.token,
+          clientId: token.clientId,
+          userId: token.userId,
+          scopes: token.scopes as string[],
+          resource: token.resource ?? null,
+          expiresAt: token.expiresAt,
+        })
+        .pipe(Effect.withSpan('OAuthRepository.saveAccessToken'))
+
+    const saveRefreshToken = (token: RefreshToken) =>
+      db
+        .insert(oauthRefreshTokens)
+        .values({
+          token: token.token,
+          clientId: token.clientId,
+          userId: token.userId,
+          scopes: token.scopes as string[],
+          resource: token.resource ?? null,
+          expiresAt: token.expiresAt,
+        })
+        .pipe(Effect.withSpan('OAuthRepository.saveRefreshToken'))
+
+    const replaceConnectionApiCredentials = (
+      creds: ConnectionApiCredentials
+    ) => {
+      const now = DateTime.toDateUtc(DateTime.nowUnsafe())
+      return db
+        .insert(oauthConnectionApiCredentials)
+        .values({
+          userId: creds.userId,
+          clientId: creds.clientId,
+          apiJwt: creds.apiJwt,
+          apiRefreshToken: creds.apiRefreshToken,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [
+            oauthConnectionApiCredentials.userId,
+            oauthConnectionApiCredentials.clientId,
+          ],
+          set: {
+            apiJwt: creds.apiJwt,
+            apiRefreshToken: creds.apiRefreshToken,
+            updatedAt: now,
+          },
+        })
+    }
 
     return {
       getClient: Effect.fn('OAuthRepository.getClient')(function* (
@@ -280,6 +364,12 @@ export const OAuthRepositoryLive = Layer.effect(
             state: code.state ?? null,
             resource: code.resource ?? null,
             expiresAt: code.expiresAt,
+            apiJwt: Option.getOrNull(
+              Option.map(code.apiSession, (session) => session.apiJwt)
+            ),
+            apiRefreshToken: Option.getOrNull(
+              Option.map(code.apiSession, (session) => session.apiRefreshToken)
+            ),
           })
           .pipe(Effect.withSpan('OAuthRepository.saveAuthorizationCode')),
 
@@ -310,19 +400,6 @@ export const OAuthRepositoryLive = Layer.effect(
           .returning()
         return pipe(Array.head(rows), Option.map(rowToAuthCode))
       }),
-
-      saveAccessToken: (token) =>
-        db
-          .insert(oauthAccessTokens)
-          .values({
-            token: token.token,
-            clientId: token.clientId,
-            userId: token.userId,
-            scopes: token.scopes as string[],
-            resource: token.resource ?? null,
-            expiresAt: token.expiresAt,
-          })
-          .pipe(Effect.withSpan('OAuthRepository.saveAccessToken')),
 
       getAccessToken: Effect.fn('OAuthRepository.getAccessToken')(function* (
         accessToken: string
@@ -355,19 +432,6 @@ export const OAuthRepositoryLive = Layer.effect(
         }
       ),
 
-      saveRefreshToken: (token) =>
-        db
-          .insert(oauthRefreshTokens)
-          .values({
-            token: token.token,
-            clientId: token.clientId,
-            userId: token.userId,
-            scopes: token.scopes as string[],
-            resource: token.resource ?? null,
-            expiresAt: token.expiresAt,
-          })
-          .pipe(Effect.withSpan('OAuthRepository.saveRefreshToken')),
-
       getRefreshToken: Effect.fn('OAuthRepository.getRefreshToken')(function* (
         refreshToken: string
       ) {
@@ -396,30 +460,48 @@ export const OAuthRepositoryLive = Layer.effect(
         }
       ),
 
-      upsertConnectionApiCredentials: Effect.fn(
-        'OAuthRepository.upsertConnectionApiCredentials'
-      )(function* (creds: ConnectionApiCredentials) {
-        const now = DateTime.toDateUtc(DateTime.nowUnsafe())
-        yield* db
-          .insert(oauthConnectionApiCredentials)
-          .values({
-            userId: creds.userId,
-            clientId: creds.clientId,
-            apiJwt: creds.apiJwt,
-            apiRefreshToken: creds.apiRefreshToken,
-            updatedAt: now,
+      saveIssuedTokens: Effect.fn('OAuthRepository.saveIssuedTokens')(
+        function* ({ accessToken, refreshToken, apiSession }: IssuedTokens) {
+          yield* sqlClient.withTransaction(
+            Effect.all(
+              [
+                saveAccessToken(accessToken),
+                saveRefreshToken(refreshToken),
+                Option.match(apiSession, {
+                  onNone: () => Effect.void,
+                  onSome: (session) =>
+                    replaceConnectionApiCredentials({
+                      userId: accessToken.userId,
+                      clientId: accessToken.clientId,
+                      ...session,
+                    }),
+                }),
+              ],
+              { discard: true }
+            )
+          )
+        }
+      ),
+
+      renewConnectionApiCredentials: Effect.fn(
+        'OAuthRepository.renewConnectionApiCredentials'
+      )(function* (renewed: ConnectionApiCredentials, used: string) {
+        const rows = yield* db
+          .update(oauthConnectionApiCredentials)
+          .set({
+            apiJwt: renewed.apiJwt,
+            apiRefreshToken: renewed.apiRefreshToken,
+            updatedAt: DateTime.toDateUtc(DateTime.nowUnsafe()),
           })
-          .onConflictDoUpdate({
-            target: [
-              oauthConnectionApiCredentials.userId,
-              oauthConnectionApiCredentials.clientId,
-            ],
-            set: {
-              apiJwt: creds.apiJwt,
-              apiRefreshToken: creds.apiRefreshToken,
-              updatedAt: now,
-            },
-          })
+          .where(
+            and(
+              eq(oauthConnectionApiCredentials.userId, renewed.userId),
+              eq(oauthConnectionApiCredentials.clientId, renewed.clientId),
+              eq(oauthConnectionApiCredentials.apiRefreshToken, used)
+            )
+          )
+          .returning({ userId: oauthConnectionApiCredentials.userId })
+        return Array.isArrayNonEmpty(rows)
       }),
 
       getConnectionApiCredentials: Effect.fn(
