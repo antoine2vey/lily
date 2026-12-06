@@ -27,6 +27,7 @@ jobs:
       actions: read
     outputs:
       api_db: ${{ steps.filter.outputs.api_db }}
+      mcp_db: ${{ steps.filter.outputs.mcp_db }}
       web: ${{ steps.filter.outputs.web }}
       models: ${{ steps.filter.outputs.models }}
       pr_run: ${{ steps.reuse.outputs.pr_run }}
@@ -47,6 +48,14 @@ jobs:
               - '.github/actions/setup/**'
               - 'Dockerfile.prod'
               - '.dockerignore'
+            mcp_db:
+              - 'packages/mcp/**'
+              - 'packages/db/**'
+              - 'packages/shared/**'
+              - 'bun.lock'
+              - 'package.json'
+              - '.github/workflows/ci.yml'
+              - '.github/actions/setup/**'
             web:
               - 'packages/web/**'
               - 'packages/shared/**'
@@ -196,7 +205,7 @@ jobs:
   integration:
     name: Integration tests (${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.api_db == 'true' && needs.changes.outputs.pr_run == ''
+    if: (needs.changes.outputs.api_db == 'true' || needs.changes.outputs.mcp_db == 'true') && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -258,7 +267,12 @@ jobs:
         if: matrix.shard == 1
         run: bun run --filter=@lily/db db:check-time-zones
       - name: Run integration tests
+        if: needs.changes.outputs.api_db == 'true'
         run: bun run test:integration --shard=${{ matrix.shard }}/4
+      # One file, a few seconds: the MCP's OAuth store on Postgres.
+      - name: Run MCP integration tests
+        if: matrix.shard == 1 && needs.changes.outputs.mcp_db == 'true'
+        run: bun run --filter=@lily/mcp test:integration
 
   zone-rules:
     name: Zone rules in the api image
