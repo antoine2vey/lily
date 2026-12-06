@@ -1,10 +1,12 @@
+import { accountApi } from '@lily/mcp/__tests__/mocks/account'
 import {
   callTool as callThroughTools,
   connectionWith,
 } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { Connection } from '@lily/mcp/auth/resolve-user'
 import { API_PREFIX, ExternalServiceError } from '@lily/shared'
-import { Effect, Option } from 'effect'
+import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
+import { Array, Effect, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
@@ -77,6 +79,49 @@ describe('tool scopes', () => {
 
     expect(result).toEqual({ isError: true, text: 'Authentication required.' })
   })
+})
+
+const V1_READS: ReadonlyArray<
+  readonly [string, Record<string, unknown>, Scope]
+> = [
+  ['list_rooms', {}, 'plants:read'],
+  ['get_care_history', { plantId: PLANT_ID }, 'plants:read'],
+  ['search_plant_catalog', { query: 'monstera' }, 'plants:read'],
+  ['get_vacation', {}, 'account:read'],
+  ['get_account', {}, 'account:read'],
+]
+
+describe('v1 read tool scopes', () => {
+  it.each(V1_READS)(
+    'runs %s for a connection that holds only its scope',
+    async (name, args, scope) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith([scope]),
+        accountApi()
+      )
+
+      expect(result.isError).toBe(false)
+    }
+  )
+
+  it.each(V1_READS)(
+    'refuses %s for a connection that holds every other scope',
+    async (name, args, scope) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith(Array.filter(SCOPES_SUPPORTED, (s) => s !== scope)),
+        accountApi()
+      )
+
+      expect(result).toEqual({
+        isError: true,
+        text: `The ${name} tool needs the ${scope} scope, which this connection was not granted. Reconnect Lily to grant it.`,
+      })
+    }
+  )
 })
 
 describe('tool API failures', () => {
