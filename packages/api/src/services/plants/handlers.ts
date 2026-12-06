@@ -25,6 +25,7 @@ import { sharePlantWithCanopy } from '@lily/api/services/plants/endpoints/share-
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
 import { updatePlant } from '@lily/api/services/plants/endpoints/update-plant'
 import { uploadPlantPhoto } from '@lily/api/services/plants/endpoints/upload-plant-photo'
+import { imageWithinGrant } from '@lily/api/services/plants/helpers/image-within-grant'
 import { awardRareIdentification } from '@lily/api/services/plants/helpers/rare-identification'
 import { withScanPhoto } from '@lily/api/services/plants/helpers/scan-photo'
 import {
@@ -90,7 +91,8 @@ export const PlantsApiLive = (api: Api) =>
         )
       )
       .handle('updatePlant', ({ params: { id }, payload: { data, image } }) =>
-        withPermittedPlant(id, 'edit').pipe(
+        imageWithinGrant(image).pipe(
+          Effect.andThen(withPermittedPlant(id, 'edit')),
           Effect.flatMap(({ plant, permit }) =>
             updatePlant(plant, permit, { ...data, id }, image)
           ),
