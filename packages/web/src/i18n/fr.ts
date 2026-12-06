@@ -1282,7 +1282,7 @@ export const fr = {
         {
           tool: 'get_care_history',
           scope: 'plants:read',
-          does: 'Liste les soins notés, du plus récent au plus ancien, pour une plante ou pour toutes.',
+          does: 'Liste les soins notés sur une plante, du plus récent au plus ancien, ou les soins récents sur vos propres plantes. Une plante partagée dans une Canopy demande son identifiant.',
         },
         {
           tool: 'search_plant_catalog',
