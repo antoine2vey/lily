@@ -155,10 +155,11 @@ export const CARE_HISTORY_MAX = 50
 
 export const GetCareHistory = Tool.make('get_care_history', {
   description:
-    "Lists logged care actions, newest first. With plantId it lists that plant's history, without it the recent care across all your plants.",
+    "Lists logged care actions, newest first. With plantId it lists that plant's history. Without it, it lists the recent care on your own plants only, so ask for a plant shared in a Canopy by its plantId.",
   parameters: Schema.Struct({
     plantId: Schema.optionalKey(PlantId).annotate({
-      description: 'The plant ID. Leave it out for every plant.',
+      description:
+        'The plant ID. Leave it out for the recent care on your own plants.',
     }),
     limit: Schema.optionalKey(
       Schema.Int.check(

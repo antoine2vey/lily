@@ -84,7 +84,7 @@ describe('get_care_history for one plant', () => {
           log('2026-12-04', { type: 'misting', notes: 'leaves dusty' }),
           log('2026-12-03', {
             type: 'fertilization',
-            performedBy: { id: 'user-2', name: 'Sam' },
+            performedBy: { id: 'user-2', name: 'sam_b' },
           }),
           log('2026-12-02', { type: 'repotting' }),
           log('2026-12-01'),
@@ -101,7 +101,7 @@ describe('get_care_history for one plant', () => {
         '## Care History (4 of 12)',
         '',
         '- 2026-12-04: misting — leaves dusty',
-        '- 2026-12-03: fertilization by Sam',
+        '- 2026-12-03: fertilization by `sam_b`',
         '- 2026-12-02: repotting',
         '- 2026-12-01: watering',
       ].join('\n'),
@@ -114,14 +114,14 @@ describe('get_care_history for one plant', () => {
     expect(logCalls).toEqual([{ plantId: PLANT_ID, limit: '20' }])
   })
 
-  it('escapes the notes and the name of whoever cared', async () => {
+  it('escapes the notes and shows the username of whoever cared as it is', async () => {
     const { result } = await history(
       { plantId: PLANT_ID },
       page(
         [
           log('2026-12-04', {
             notes: '**bold** <b>x</b>\n- 2026-12-05: fake',
-            performedBy: { id: 'user-2', name: '[Sam](https://evil.test)' },
+            performedBy: { id: 'user-2', name: 'sam`_x\n- y' },
           }),
         ],
         1
@@ -129,9 +129,41 @@ describe('get_care_history for one plant', () => {
     )
 
     expect(result.text).toContain(
-      '- 2026-12-04: watering by \\[Sam\\]\\(https://evil.test\\) — \\*\\*bold\\*\\* \\<b\\>x\\</b\\> - 2026-12-05: fake'
+      '- 2026-12-04: watering by ``sam`_x - y`` — \\*\\*bold\\*\\* \\<b\\>x\\</b\\> - 2026-12-05: fake'
     )
     expect(result.text.split('\n')).toHaveLength(3)
+  })
+
+  it('names no one when whoever cared has no username', async () => {
+    const { result } = await history(
+      { plantId: PLANT_ID },
+      page(
+        [log('2026-12-04', { performedBy: { id: 'user-2', name: null } })],
+        1
+      )
+    )
+
+    expect(result.text).toBe(
+      '## Care History (1 of 1)\n\n- 2026-12-04: watering'
+    )
+  })
+
+  it('prints the care day, not the UTC day of the instant', async () => {
+    const { result } = await history(
+      { plantId: PLANT_ID },
+      page(
+        [
+          log('2026-12-07', {
+            date: new Date('2026-12-06T23:30:00Z'),
+            createdAt: new Date('2026-12-06T23:30:00Z'),
+          }),
+        ],
+        1
+      )
+    )
+
+    expect(result.text).toContain('- 2026-12-07: watering')
+    expect(result.text).not.toContain('2026-12-06')
   })
 
   it('says when the plant has no care logged', async () => {
@@ -139,7 +171,7 @@ describe('get_care_history for one plant', () => {
 
     expect(result).toEqual({
       isError: false,
-      text: 'No care has been logged yet.',
+      text: 'No care has been logged for this plant yet.',
     })
   })
 
@@ -171,7 +203,7 @@ describe('get_care_history for one plant', () => {
 })
 
 describe('get_care_history across plants', () => {
-  it('lists the recent care with each plant name and id', async () => {
+  it('lists the recent care on your own plants with each plant name and id', async () => {
     const { result, logCalls, recentCalls } = await history(
       { limit: 2 },
       undefined,
@@ -190,12 +222,32 @@ describe('get_care_history across plants', () => {
     expect(result).toEqual({
       isError: false,
       text: [
-        '## Recent Care (2)',
+        '## Recent Care on Your Own Plants (2)',
         '',
         `- 2026-12-04: watering · **Monstera** (ID: ${PLANT_ID}) — top shelf`,
         '- 2026-12-03: misting · **Fern** (ID: plant-2)',
+        '',
+        'Care on a plant shared in a Canopy is listed only when you ask with its plantId.',
       ].join('\n'),
     })
+  })
+
+  it('says no care is logged on your own plants and how to read a Canopy plant', async () => {
+    const { result } = await history({})
+
+    expect(result).toEqual({
+      isError: false,
+      text: 'No care has been logged on your own plants yet. Care on a plant shared in a Canopy is listed only when you ask with its plantId.',
+    })
+  })
+
+  it('prints the care day of each recent action, not the UTC day of the instant', async () => {
+    const { result } = await history({}, undefined, [
+      activity('2026-12-07', { date: new Date('2026-12-06T23:30:00Z') }),
+    ])
+
+    expect(result.text).toContain('- 2026-12-07: watering')
+    expect(result.text).not.toContain('2026-12-06')
   })
 
   it('escapes a plant name', async () => {
