@@ -1210,7 +1210,7 @@ export const en = {
         {
           title: 'Scopes',
           list: [
-            'plants:read: read your plants and rooms, their care schedules and care history, what is due or overdue, and search the plant catalog',
+            'plants:read: read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
             'plants:write: log a care action and add a plant',
             'plants:delete: delete a plant, mark a plant as dead, and delete a care log or a photo',
             'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
