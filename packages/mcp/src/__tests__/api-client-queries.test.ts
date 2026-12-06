@@ -1,6 +1,5 @@
 import {
   FREE_TIER,
-  profile,
   settings,
   subscription,
 } from '@lily/mcp/__tests__/mocks/account'
@@ -12,7 +11,6 @@ import {
   Rating,
   SubscriptionInfo,
 } from '@lily/shared'
-import { UserProfile } from '@lily/shared/auth'
 import { Plant } from '@lily/shared/plant'
 import { UserSettings } from '@lily/shared/user'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
@@ -192,9 +190,6 @@ describe('MCP API client v1 reads', () => {
     [`${API_PREFIX}/users/settings`]: Schema.encodeSync(
       Schema.toCodecJson(UserSettings)
     )(settings()),
-    [`${API_PREFIX}/auth/me`]: Schema.encodeSync(
-      Schema.toCodecJson(UserProfile)
-    )(profile()),
     [`${API_PREFIX}/subscriptions/current`]: Schema.encodeSync(
       Schema.toCodecJson(SubscriptionInfo)
     )(subscription(FREE_TIER)),
@@ -229,7 +224,6 @@ describe('MCP API client v1 reads', () => {
     ],
     ['getVacation', (api) => api.getVacation, '/vacation', {}],
     ['getUserSettings', (api) => api.getUserSettings, '/users/settings', {}],
-    ['getCurrentUser', (api) => api.getCurrentUser, '/auth/me', {}],
     [
       'getSubscription',
       (api) => api.getSubscription,

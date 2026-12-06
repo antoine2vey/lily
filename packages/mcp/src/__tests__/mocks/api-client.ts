@@ -37,7 +37,6 @@ export const createMockApiClient = (
       endDate: null,
     }),
     getUserSettings: Effect.die(new Error('Not mocked')),
-    getCurrentUser: Effect.die(new Error('Not mocked')),
     getSubscription: Effect.die(new Error('Not mocked')),
     refreshToken: () => Effect.die(new Error('Not mocked')),
   }

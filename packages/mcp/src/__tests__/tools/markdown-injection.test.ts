@@ -9,7 +9,7 @@ import {
   getPlantDetailsEffect,
   listPlantsEffect,
 } from '@lily/mcp/tools'
-import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import type { CanopyId } from '@lily/shared'
 import { Array, Effect, Layer, String } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -131,5 +131,18 @@ describe('escapeInlineMarkdown', () => {
     expect(escapeInlineMarkdown(`Evil${lineBreak}- Injected`)).toBe(
       'Evil - Injected'
     )
+  })
+})
+
+describe('inlineCode', () => {
+  it.each([
+    ['an email with underscores', 'a_b_c@example.test', '`a_b_c@example.test`'],
+    ['a value with a backtick', 'a`b', '``a`b``'],
+    ['a value with two backticks in a row', 'a``b', '```a``b```'],
+    ['a value that starts with a backtick', '`ab', '`` `ab ``'],
+    ['a value between spaces', ' ab ', '`  ab  `'],
+    ['a value with a line break', 'a\n- b', '`a - b`'],
+  ])('keeps %s as it is inside the span', (_, value, span) => {
+    expect(inlineCode(value)).toBe(span)
   })
 })

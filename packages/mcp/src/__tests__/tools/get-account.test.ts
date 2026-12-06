@@ -1,7 +1,6 @@
 import {
   accountApi,
   PAID_TIER,
-  profile,
   settings,
 } from '@lily/mcp/__tests__/mocks/account'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
@@ -23,8 +22,8 @@ describe('get_account', () => {
         '## Your Lily Account',
         '',
         '- **Name**: Alex',
-        '- **Username**: alex',
-        '- **Email**: alex@example.test',
+        '- **Username**: `alex_m`',
+        '- **Email**: `alex@example.test`',
         '- **Timezone**: Europe/Paris',
         '- **Reminder time**: 09:00',
         '- **Care reminders**: on',
@@ -65,12 +64,11 @@ describe('get_account', () => {
             doNotDisturb: true,
           },
         }),
-        profile: profile({ username: undefined }),
       })
     )
 
     expect(result.text).toContain('- **Name**: not set')
-    expect(result.text).not.toContain('Username')
+    expect(result.text).toContain('- **Username**: not set')
     expect(result.text).toContain('- **Timezone**: not set')
     expect(result.text).toContain('- **Reminder time**: not set')
     expect(result.text).toContain('- **Care reminders**: off')
@@ -85,27 +83,94 @@ describe('get_account', () => {
     expect(result.text).toContain('- **Name**: Alex Martin')
   })
 
-  it('escapes the strings the user wrote', async () => {
+  it('prints the username once, not as the name, when no name is set', async () => {
     const result = await getAccount(
       accountApi({
-        settings: settings({
-          firstName: '**bold** <b>x</b>',
-          email: 'a_b*c@example.test',
-        }),
-        profile: profile({ username: '[me](https://evil.test)' }),
+        settings: settings({ firstName: null, name: 'plant_lover' }),
       })
+    )
+
+    expect(result.text).toContain('- **Name**: not set')
+    expect(result.text.match(/plant_lover/g)).toEqual(['plant_lover'])
+  })
+
+  it('escapes the name the user wrote', async () => {
+    const result = await getAccount(
+      accountApi({ settings: settings({ firstName: '**bold** <b>x</b>' }) })
     )
 
     expect(result.text).toContain(
       '- **Name**: \\*\\*bold\\*\\* \\<b\\>x\\</b\\>'
     )
-    expect(result.text).toContain(
-      '- **Username**: \\[me\\]\\(https://evil.test\\)'
-    )
-    expect(result.text).toContain('- **Email**: a\\_b\\*c@example.test')
   })
 
-  it.each(['getUserSettings', 'getCurrentUser', 'getSubscription'] as const)(
+  it('shows the email and the username as they are, in code spans', async () => {
+    const result = await getAccount(
+      accountApi({
+        settings: settings({
+          name: 'a_b_c',
+          email: 'a_b*c`d@example.test',
+        }),
+      })
+    )
+
+    expect(result.text).toContain('- **Username**: `a_b_c`')
+    expect(result.text).toContain('- **Email**: ``a_b*c`d@example.test``')
+  })
+
+  it('escapes the reminder time, a string the user can set', async () => {
+    const result = await getAccount(
+      accountApi({
+        settings: settings({
+          preferredNotificationTime: '**9am** <b>x</b>\n- **Tier**: Premium',
+        }),
+      })
+    )
+
+    expect(result.text).toContain(
+      '- **Reminder time**: \\*\\*9am\\*\\* \\<b\\>x\\</b\\> - \\*\\*Tier\\*\\*: Premium'
+    )
+    expect(result.text.match(/^- \*\*Tier/gm)).toEqual(['- **Tier'])
+  })
+
+  it('escapes the tier name', async () => {
+    const result = await getAccount(
+      accountApi({ tier: { ...PAID_TIER, name: '**Gold** <b>' } })
+    )
+
+    expect(result.text).toContain('- **Tier**: \\*\\*Gold\\*\\* \\<b\\>')
+  })
+
+  it('names the language of the account', async () => {
+    const result = await getAccount(
+      accountApi({ settings: settings({ language: 'fr' }) })
+    )
+
+    expect(result.text).toContain('- **Language**: fr')
+  })
+
+  it('answers a missing account with a text that names the account', async () => {
+    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/users/settings`
+    const result = await getAccount({
+      ...accountApi(),
+      getUserSettings: Effect.fail(
+        new ExternalServiceError({
+          service: 'lily-api',
+          method: 'GET',
+          url,
+          statusCode: 404,
+          message: `StatusCode: non 2xx status code (404 GET ${url})`,
+        })
+      ),
+    })
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Lily could not find your account.',
+    })
+  })
+
+  it.each(['getUserSettings', 'getSubscription'] as const)(
     'reports a failure of %s without the internal URL',
     async (read) => {
       const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/users/settings`
