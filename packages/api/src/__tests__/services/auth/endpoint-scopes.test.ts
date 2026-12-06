@@ -1,9 +1,12 @@
+import { mockCareLogs } from '@lily/api/__tests__/fixtures/care-logs'
 import { mockAdminUser, mockUsers } from '@lily/api/__tests__/fixtures/users'
 import {
   endpoints,
   placeholderApi,
   requestPath,
 } from '@lily/api/__tests__/http/placeholder-api'
+import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
+import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
 import { Api } from '@lily/api/api'
 import { AdminAuthBase } from '@lily/api/services/admin/middleware.impl'
@@ -13,6 +16,8 @@ import {
   Authentication,
   type EndpointScope,
 } from '@lily/api/services/auth/middleware.types'
+import { getCareLogs } from '@lily/api/services/care-logs/endpoints/get-care-logs'
+import type { AppEvent } from '@lily/api/services/event-bus/types'
 import { ServiceAuthenticationLive } from '@lily/api/services/internal/middleware.impl'
 import {
   JWTService,
@@ -415,5 +420,51 @@ describe('scope enforcement on the wire', () => {
         required: 'plants:read',
       })
     })
+  })
+})
+
+describe('a care history read on the wire', () => {
+  const plantId = '6d1e9c2a-3b4f-4a5e-8c7d-0f1a2b3c4d5e'
+  const published: AppEvent[] = []
+  let web: ReturnType<typeof placeholderApi>
+
+  beforeAll(() => {
+    web = placeholderApi(MiddlewareLive, {
+      'careLogs.getCareLogs': getCareLogs({ plantId }).pipe(
+        Effect.provide(
+          Layer.merge(
+            createMockCareLogRepository(mockCareLogs),
+            createMockEventBus({ publishedEvents: published })
+          )
+        )
+      ),
+    })
+  })
+
+  afterAll(async () => {
+    await web.dispose()
+  })
+
+  const eventsOfARead = async (token: string) => {
+    const before = published.length
+    const response = await web.handler(
+      new Request(`http://localhost${API_PREFIX}/plants/${plantId}/logs`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    )
+    expect(response.status).toBe(200)
+    return Array.drop(published, before)
+  }
+
+  it('counts a history view for an app token', async () => {
+    expect(
+      await eventsOfARead(await sign({ ...user, scopes: Option.none() }))
+    ).toEqual([{ _tag: 'CareHistoryViewed', userId: user.userId }])
+  })
+
+  it('counts no history view for a connection token', async () => {
+    expect(
+      await eventsOfARead(await scopedTokenFor(user, ['plants:read']))
+    ).toEqual([])
   })
 })
