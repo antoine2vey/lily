@@ -254,10 +254,11 @@ const problem = (kind: Problem, detail: string) => ({ kind, detail })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-// Records every layout shift, and the box of the card in the first frame that has one, while it still holds the
-// skeleton. Frames count from that one: a page that loads slowly draws frames before it has a card.
+// Records every layout shift, and the box of the card in the first frame after the HTML has been parsed, while it
+// still holds the skeleton. Frames count from that one: a page that loads slowly draws frames with no card, or
+// with half of one.
 const BOX = `(q=>{const e=document.querySelector(q);if(e===null)return null;const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}})`
-const PROBE = `window.joinFrames=0;(function count(){if(window.joinSkeleton===undefined){const box=${BOX}('main > div');if(box!==null)window.joinSkeleton=box}if(window.joinSkeleton!==undefined)window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
+const PROBE = `window.joinFrames=0;(function count(){if(window.joinSkeleton===undefined&&document.readyState!=='loading'){const box=${BOX}('main > div');if(box!==null)window.joinSkeleton=box}if(window.joinSkeleton!==undefined)window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
 const TWO_FRAMES = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`
 
 // A tab draws frames only while it is the visible tab of its browser, and every run waits on frames and on real
