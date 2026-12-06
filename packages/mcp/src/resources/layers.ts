@@ -1,4 +1,8 @@
-import { ApiClient, publicApiFailure } from '@lily/mcp/api-client'
+import {
+  ApiClient,
+  PLANT_NOT_FOUND,
+  publicApiFailure,
+} from '@lily/mcp/api-client'
 import { resourceTarget } from '@lily/mcp/auth/challenge'
 import { provideAuth } from '@lily/mcp/auth/resolve-user'
 import {
@@ -23,7 +27,9 @@ const authedPlantContent = (plantId: string) =>
       OAuthError: (err) =>
         Effect.succeed(JSON.stringify({ error: err.error_description })),
       ExternalServiceError: (err) =>
-        Effect.succeed(JSON.stringify({ error: publicApiFailure(err) })),
+        Effect.succeed(
+          JSON.stringify({ error: publicApiFailure(err, PLANT_NOT_FOUND) })
+        ),
     })
   )
 
@@ -46,7 +52,11 @@ const authedCareScheduleContent = readCareScheduleResource().pipe(
     OAuthError: (err) =>
       Effect.succeed(JSON.stringify({ error: err.error_description })),
     ExternalServiceError: (err) =>
-      Effect.succeed(JSON.stringify({ error: publicApiFailure(err) })),
+      Effect.succeed(
+        JSON.stringify({
+          error: publicApiFailure(err, 'Lily could not find your care tasks.'),
+        })
+      ),
   })
 )
 

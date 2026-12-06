@@ -1,6 +1,7 @@
 import {
   type ApiClient,
   CurrentJwt,
+  PLANT_NOT_FOUND,
   publicApiFailure,
 } from '@lily/mcp/api-client'
 import {
@@ -126,7 +127,7 @@ const successResult = (tool: Tool.Any, { text, ...structured }: ToolOutput) =>
  * Failures are reported as a tool result with `isError: true` so the model
  * sees them; a JSON-RPC error makes clients mark the tool as unavailable.
  */
-const errorResult = (error: unknown) =>
+const errorResult = (error: unknown, notFound: string) =>
   new McpSchema.CallToolResult({
     isError: true,
     content: [
@@ -135,7 +136,7 @@ const errorResult = (error: unknown) =>
         // Tagged errors without a message field have message ''.
         text:
           error instanceof ExternalServiceError
-            ? publicApiFailure(error)
+            ? publicApiFailure(error, notFound)
             : Predicate.hasProperty(error, 'message') &&
                 Predicate.isString(error.message) &&
                 EffectString.isNonEmpty(error.message)
@@ -189,6 +190,7 @@ export const ToolsLayer = Layer.effectDiscard(
         },
         unknown
       >,
+      notFound: string,
       run: (
         params: P
       ) => Effect.Effect<ToolOutput, ToolFailure, ApiClient | CurrentJwt>
@@ -201,7 +203,7 @@ export const ToolsLayer = Layer.effectDiscard(
       ) =>
         Effect.as(
           Effect.logWarning(`tool=${tool.name} failed`, error),
-          errorResult(error)
+          errorResult(error, notFound)
         )
       return Effect.flatMap(toMcpTool(tool, scope), (mcpTool) =>
         server.addTool({
@@ -246,7 +248,7 @@ export const ToolsLayer = Layer.effectDiscard(
               Effect.catchDefect((defect) =>
                 Effect.as(
                   Effect.logError(`tool=${tool.name} died`, defect),
-                  errorResult(undefined)
+                  errorResult(undefined, notFound)
                 )
               )
             ),
@@ -254,19 +256,41 @@ export const ToolsLayer = Layer.effectDiscard(
       )
     }
 
-    yield* register(ListPlants, listPlantsEffect)
-    yield* register(GetPlantDetails, getPlantDetailsEffect)
-    yield* register(GetCareTasks, () => getCareTasksEffect())
-    yield* register(GetOverduePlants, () => getOverduePlantsEffect())
-    yield* register(CarePlant, carePlantEffect)
-    yield* register(CreatePlant, createPlantEffect)
-    yield* register(AskPlantQuestion, (params) =>
-      Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
+    const yourPlants = 'Lily could not find your plants.'
+    yield* register(ListPlants, yourPlants, listPlantsEffect)
+    yield* register(GetPlantDetails, PLANT_NOT_FOUND, getPlantDetailsEffect)
+    yield* register(GetCareTasks, 'Lily could not find your care tasks.', () =>
+      getCareTasksEffect()
     )
-    yield* register(ListRooms, () => listRoomsEffect())
-    yield* register(GetCareHistory, getCareHistoryEffect)
-    yield* register(SearchPlantCatalog, searchPlantCatalogEffect)
-    yield* register(GetVacation, () => getVacationEffect())
-    yield* register(GetAccount, () => getAccountEffect())
+    yield* register(GetOverduePlants, yourPlants, () =>
+      getOverduePlantsEffect()
+    )
+    yield* register(CarePlant, PLANT_NOT_FOUND, carePlantEffect)
+    yield* register(
+      CreatePlant,
+      'Lily could not find where to add this plant.',
+      createPlantEffect
+    )
+    yield* register(
+      AskPlantQuestion,
+      'Lily could not find the plant care knowledge base.',
+      (params) =>
+        Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
+    )
+    yield* register(ListRooms, 'Lily could not find your rooms.', () =>
+      listRoomsEffect()
+    )
+    yield* register(GetCareHistory, PLANT_NOT_FOUND, getCareHistoryEffect)
+    yield* register(
+      SearchPlantCatalog,
+      'Lily could not find the plant catalog.',
+      searchPlantCatalogEffect
+    )
+    yield* register(GetVacation, 'Lily could not find your vacation.', () =>
+      getVacationEffect()
+    )
+    yield* register(GetAccount, 'Lily could not find your account.', () =>
+      getAccountEffect()
+    )
   })
 )
