@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  type ApiRefusedError,
   CurrentJwt,
   PLANT_NOT_FOUND,
   publicApiFailure,
@@ -18,6 +19,8 @@ import {
   askPlantQuestionEffect,
   carePlantEffect,
   createPlantEffect,
+  createRoomEffect,
+  deletePlantEffect,
   getAccountEffect,
   getCareHistoryEffect,
   getCareTasksEffect,
@@ -26,13 +29,20 @@ import {
   getVacationEffect,
   listPlantsEffect,
   listRoomsEffect,
+  markPlantDeadEffect,
   searchPlantCatalogEffect,
+  setVacationEffect,
+  undoCareLogEffect,
+  updatePlantEffect,
+  updateRemindersEffect,
 } from '@lily/mcp/tools'
 import type { CreatePlantRefusedError } from '@lily/mcp/tools/create-plant'
 import {
   AskPlantQuestion,
   CarePlant,
   CreatePlant,
+  CreateRoom,
+  DeletePlant,
   GetAccount,
   GetCareHistory,
   GetCareTasks,
@@ -41,8 +51,14 @@ import {
   GetVacation,
   ListPlants,
   ListRooms,
+  MarkPlantDead,
   SearchPlantCatalog,
+  SetVacation,
+  UndoCareLog,
+  UpdatePlant,
+  UpdateReminders,
 } from '@lily/mcp/tools/definitions'
+import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
@@ -137,11 +153,15 @@ const errorResult = (error: unknown, notFound: string) =>
         text:
           error instanceof ExternalServiceError
             ? publicApiFailure(error, notFound)
-            : Predicate.hasProperty(error, 'message') &&
-                Predicate.isString(error.message) &&
-                EffectString.isNonEmpty(error.message)
-              ? error.message
-              : 'Lily could not complete this request.',
+            : Predicate.isTagged(error, 'ApiRefusedError') &&
+                Predicate.hasProperty(error, 'message') &&
+                Predicate.isString(error.message)
+              ? escapeInlineMarkdown(error.message)
+              : Predicate.hasProperty(error, 'message') &&
+                  Predicate.isString(error.message) &&
+                  EffectString.isNonEmpty(error.message)
+                ? error.message
+                : 'Lily could not complete this request.',
       },
     ],
   })
@@ -169,7 +189,10 @@ const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) => {
     : Result.succeed(result(Option.none()))
 }
 
-type ToolFailure = ExternalServiceError | CreatePlantRefusedError
+type ToolFailure =
+  | ExternalServiceError
+  | ApiRefusedError
+  | CreatePlantRefusedError
 
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -239,6 +262,7 @@ export const ToolsLayer = Layer.effectDiscard(
               Effect.provide(deps),
               Effect.catchTags({
                 ExternalServiceError: failed,
+                ApiRefusedError: failed,
                 CreatePlantRefusedError: failed,
                 SchemaError: failed,
                 MalformedChallenge: failed,
@@ -292,5 +316,32 @@ export const ToolsLayer = Layer.effectDiscard(
     yield* register(GetAccount, 'Lily could not find your account.', () =>
       getAccountEffect()
     )
+    yield* register(
+      UpdatePlant,
+      'Not found, or not one of your plants or rooms.',
+      updatePlantEffect
+    )
+    yield* register(
+      CreateRoom,
+      'Lily could not find where to create this room. A Canopy room needs a Canopy you belong to.',
+      createRoomEffect
+    )
+    yield* register(
+      SetVacation,
+      'Lily could not find your vacation.',
+      setVacationEffect
+    )
+    yield* register(
+      UpdateReminders,
+      'Lily could not find your account.',
+      updateRemindersEffect
+    )
+    yield* register(MarkPlantDead, PLANT_NOT_FOUND, markPlantDeadEffect)
+    yield* register(
+      UndoCareLog,
+      'Not found, or not one of your plants or care logs.',
+      undoCareLogEffect
+    )
+    yield* register(DeletePlant, PLANT_NOT_FOUND, deletePlantEffect)
   })
 )

@@ -1,9 +1,17 @@
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
-import { PlantFilter } from '@lily/shared'
-import { Context, Schema } from 'effect'
+import { CareDay, PlantFilter, TimeString } from '@lily/shared'
+import {
+  PLANT_DEATH_NOTE_MAX_LENGTH,
+  PlantDeathCause,
+} from '@lily/shared/plant'
+import { Context, DateTime, Option, Record, Schema } from 'effect'
 import { Tool } from 'effect/ai'
 
 export const PlantId = Schema.String.check(Schema.isGUID())
+
+const RoomId = Schema.String.check(Schema.isGUID())
+
+const CareLogId = Schema.String.check(Schema.isGUID())
 
 /**
  * Every tool states all four hints, because the library defaults are
@@ -28,6 +36,22 @@ const ADDS = {
   readOnly: false,
   destructive: false,
   idempotent: false,
+  openWorld: false,
+} as const
+
+/** Sets a record to the values given, so calling it again changes nothing. */
+const CHANGES = {
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  openWorld: false,
+} as const
+
+/** Removes a record or moves a plant to the cemetery. */
+const DELETES = {
+  readOnly: false,
+  destructive: true,
+  idempotent: true,
   openWorld: false,
 } as const
 
@@ -103,6 +127,19 @@ export const CarePlant = Tool.make('care_plant', {
 
 const PLANT_NAME_MAX_LENGTH = 100
 
+const trimmedName = (maxLength: number, example: string) =>
+  Schema.String.annotate({
+    description: `Up to ${maxLength} characters, e.g. "${example}"`,
+  }).pipe(
+    Schema.decodeTo(
+      Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(maxLength))
+    )
+  )
+
+const FrequencyDays = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 365 })
+)
+
 export const CreatePlant = Tool.make('create_plant', {
   description:
     'Add a plant to Lily with a watering schedule. Its first watering is due today.',
@@ -117,9 +154,7 @@ export const CreatePlant = Tool.make('create_plant', {
         )
       )
     ),
-    wateringFrequencyDays: Schema.Int.check(
-      Schema.isBetween({ minimum: 1, maximum: 365 })
-    ).annotate({
+    wateringFrequencyDays: FrequencyDays.annotate({
       description: 'Days between waterings',
     }),
     petSafe: Schema.optionalKey(Schema.Boolean).annotate({
@@ -155,7 +190,7 @@ export const CARE_HISTORY_MAX = 50
 
 export const GetCareHistory = Tool.make('get_care_history', {
   description:
-    "Lists logged care actions, newest first. With plantId it lists that plant's history. Without it, it lists the recent care on your own plants only, so ask for a plant shared in a Canopy by its plantId.",
+    "Lists logged care actions, newest first, each with the log ID that undo_care_log takes. With plantId it lists that plant's history. Without it, it lists the recent care on your own plants only, so ask for a plant shared in a Canopy by its plantId.",
   parameters: Schema.Struct({
     plantId: Schema.optionalKey(PlantId).annotate({
       description:
@@ -204,3 +239,163 @@ export const GetAccount = Tool.make('get_account', {
   description:
     'Shows your Lily account: name, timezone, reminder time and notification settings, your plan and its plant limit.',
 }).annotateMerge(hints({ title: 'Get account', ...READS }))
+
+const changesSomething = <A extends object>(keys: ReadonlyArray<keyof A>) =>
+  Schema.makeFilter<A>(
+    (params) =>
+      keys.some((key) => params[key] !== undefined) ||
+      `Pass at least one of ${keys.join(', ')}`
+  )
+
+const stopsWithNull = (careAction: string) =>
+  Schema.optionalKey(Schema.NullOr(FrequencyDays)).annotate({
+    description: `Days between ${careAction}, or null to stop scheduling it`,
+  })
+
+const UpdatePlantChanges = [
+  'name',
+  'roomId',
+  'wateringFrequencyDays',
+  'fertilizationFrequencyDays',
+  'mistingFrequencyDays',
+  'repottingFrequencyDays',
+] as const
+
+export const UpdatePlant = Tool.make('update_plant', {
+  description:
+    'Changes a plant: its name, its room, or how often it needs watering, fertilizing, misting or repotting. Only the fields you pass change.',
+  parameters: Schema.Struct({
+    plantId: PlantId.annotate({ description: 'The plant ID to change' }),
+    name: Schema.optionalKey(
+      trimmedName(PLANT_NAME_MAX_LENGTH, 'Kitchen monstera')
+    ),
+    roomId: Schema.optionalKey(Schema.NullOr(RoomId)).annotate({
+      description:
+        'A room ID from list_rooms to move the plant there, or null to take it out of its room. A Canopy plant goes only in a Canopy room, and your own plant only in one of your rooms.',
+    }),
+    wateringFrequencyDays: Schema.optionalKey(FrequencyDays).annotate({
+      description: 'Days between waterings',
+    }),
+    fertilizationFrequencyDays: stopsWithNull('fertilizations'),
+    mistingFrequencyDays: stopsWithNull('mistings'),
+    repottingFrequencyDays: stopsWithNull('repottings'),
+  }).check(changesSomething(UpdatePlantChanges)),
+}).annotateMerge(hints({ title: 'Change a plant', ...CHANGES }))
+
+const ROOM_NAME_MAX_LENGTH = 50
+
+export const CreateRoom = Tool.make('create_room', {
+  description:
+    'Creates a room to group plants in. Move a plant into it with update_plant.',
+  parameters: Schema.Struct({
+    name: trimmedName(ROOM_NAME_MAX_LENGTH, 'Kitchen'),
+    outdoor: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'True for a balcony, a terrace or a garden, so Lily counts the weather. Defaults to false.',
+    }),
+    canopy: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        "True to create the room in the user's Canopy, for the plants they share. Defaults to false.",
+    }),
+  }),
+}).annotateMerge(hints({ title: 'Create a room', ...ADDS }))
+
+/** A calendar day as `YYYY-MM-DD` that exists, so 2026-02-30 is refused. */
+const PickedDay = CareDay.check(
+  Schema.makeFilter(
+    (day: string) =>
+      Option.exists(
+        DateTime.make(`${day}T00:00:00.000Z`),
+        (instant) => DateTime.formatIsoDateUtc(instant) === day
+      ) || 'Pass a day that exists on the calendar'
+  )
+)
+
+export const SetVacation = Tool.make('set_vacation', {
+  description:
+    'Sets your vacation from startDate to endDate, or cancels it with cancel: true. Lily sends no care reminders while you are away, and moves the care that falls due to after your return. Setting a vacation replaces the one you had.',
+  parameters: Schema.Struct({
+    startDate: Schema.optionalKey(PickedDay).annotate({
+      description: 'First day away, as YYYY-MM-DD',
+    }),
+    endDate: Schema.optionalKey(PickedDay).annotate({
+      description: 'Last day of the vacation, as YYYY-MM-DD',
+    }),
+    cancel: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'True to cancel your vacation. Leave out the dates.',
+    }),
+  }).check(
+    Schema.makeFilter(
+      (params) =>
+        (params.cancel === true
+          ? params.startDate === undefined && params.endDate === undefined
+          : params.startDate !== undefined && params.endDate !== undefined) ||
+        'Pass startDate and endDate, or cancel: true without dates'
+    )
+  ),
+}).annotateMerge(hints({ title: 'Set vacation', ...CHANGES }))
+
+const UpdateRemindersChanges = [
+  'careReminders',
+  'reminderTime',
+  'doNotDisturb',
+  'doNotDisturbStart',
+  'doNotDisturbEnd',
+] as const
+
+export const UpdateReminders = Tool.make('update_reminders', {
+  description:
+    'Changes your care reminder settings: whether Lily sends them, the time of day, and the do not disturb hours. Times are HH:MM in your timezone. Only the fields you pass change.',
+  parameters: Schema.Struct({
+    careReminders: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'True to get care reminders, false to stop them',
+    }),
+    reminderTime: Schema.optionalKey(TimeString).annotate({
+      description: 'The time of the daily care reminder, e.g. "08:30"',
+    }),
+    doNotDisturb: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'True to hold notifications during the quiet hours',
+    }),
+    doNotDisturbStart: Schema.optionalKey(TimeString).annotate({
+      description: 'When the quiet hours start, e.g. "22:00"',
+    }),
+    doNotDisturbEnd: Schema.optionalKey(TimeString).annotate({
+      description: 'When the quiet hours end, e.g. "07:00"',
+    }),
+  }).check(changesSomething(UpdateRemindersChanges)),
+}).annotateMerge(hints({ title: 'Change reminders', ...CHANGES }))
+
+export const MarkPlantDead = Tool.make('mark_plant_dead', {
+  description:
+    'Moves a plant that died to the cemetery with its cause. Lily stops its reminders and keeps its history. The user can revive it in the Lily app.',
+  parameters: Schema.Struct({
+    plantId: PlantId.annotate({ description: 'The plant ID' }),
+    cause: Schema.optionalKey(PlantDeathCause).annotate({
+      description: 'Why the plant died. Defaults to unknown.',
+    }),
+    note: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(PLANT_DEATH_NOTE_MAX_LENGTH))
+    ).annotate({
+      description: `A note about what happened, up to ${PLANT_DEATH_NOTE_MAX_LENGTH} characters`,
+    }),
+  }),
+}).annotateMerge(hints({ title: 'Mark a plant as dead', ...DELETES }))
+
+export const UndoCareLog = Tool.make('undo_care_log', {
+  description:
+    'Deletes a care action logged by mistake. Lily recalculates when the plant next needs that care. Find the care log ID with get_care_history.',
+  parameters: Schema.Struct({
+    plantId: PlantId.annotate({ description: 'The plant ID' }),
+    careLogId: CareLogId.annotate({
+      description: 'The care log ID from get_care_history',
+    }),
+  }),
+}).annotateMerge(hints({ title: 'Undo a care log', ...DELETES }))
+
+export const DeletePlant = Tool.make('delete_plant', {
+  description:
+    'Deletes a plant for good, with its care history, its photos and the chats about it. It cannot be undone. Before you call it, ask the user to confirm, and offer mark_plant_dead instead when the plant died, because that keeps its history and can be undone.',
+  parameters: Schema.Struct({
+    plantId: PlantId.annotate({ description: 'The plant ID to delete' }),
+  }),
+}).annotateMerge(hints({ title: 'Delete a plant', ...DELETES }))

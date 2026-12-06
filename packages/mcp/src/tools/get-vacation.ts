@@ -6,7 +6,7 @@ const NO_VACATION = 'You have no vacation set in Lily.'
 
 const pickedDay = (stored: Date) => PickedDays.of(DateTime.makeUnsafe(stored))
 
-const describeVacation = (state: VacationState) =>
+export const describeVacation = (state: VacationState) =>
   Option.match(
     Option.all({
       start: Option.map(Option.fromNullishOr(state.startDate), pickedDay),

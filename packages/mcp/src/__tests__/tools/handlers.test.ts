@@ -46,6 +46,13 @@ describe('ToolsLayer', () => {
       search_plant_catalog: needs('plants:read'),
       get_vacation: needs('account:read'),
       get_account: needs('account:read'),
+      update_plant: needs('plants:write'),
+      create_room: needs('plants:write'),
+      set_vacation: needs('account:write'),
+      update_reminders: needs('account:write'),
+      mark_plant_dead: needs('plants:delete'),
+      undo_care_log: needs('plants:delete'),
+      delete_plant: needs('plants:delete'),
     })
   })
 
