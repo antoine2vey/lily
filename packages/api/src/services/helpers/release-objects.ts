@@ -29,7 +29,6 @@ import {
   Duration,
   Effect,
   Option,
-  Predicate,
   pipe,
   Result,
   Schema,
@@ -146,6 +145,11 @@ const unheld = (
     )
     const mayStillBeNamed = ({ key }: StoredObject) =>
       Array.some(unreadable, (ref) => mayNameKey(ref)(key))
+    // A scope's delete takes every object under it, in both buckets. Deleting
+    // one of them again beside it races the prefix delete, which then fails
+    // on the object the other delete removed first.
+    const inReleasedScope = ({ key }: StoredObject) =>
+      Array.some(scopes, (scope) => String.startsWith(scopePrefix(scope))(key))
     const blocked = Array.filter(released, mayStillBeNamed)
     if (Array.isReadonlyArrayNonEmpty(blocked)) {
       yield* Effect.logWarning(
@@ -159,7 +163,10 @@ const unheld = (
     }
     return {
       scopes,
-      objects: Array.filter(released, Predicate.not(mayStillBeNamed)),
+      objects: Array.filter(
+        released,
+        (object) => !mayStillBeNamed(object) && !inReleasedScope(object)
+      ),
     }
   })
 

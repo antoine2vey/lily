@@ -147,10 +147,11 @@ describe('releasing', () => {
 })
 
 describe('releasingThroughOutbox', () => {
-  it('records what to delete in the transaction and leaves storage alone', async () => {
+  it("records what to delete in the transaction, leaves an object inside a released scope to the scope's delete, and leaves storage alone", async () => {
     const gcs = createInMemoryGCS()
     gcs.objects.plant.add(PHOTO)
     gcs.objects.plant.add(`plants/${FERN}/scan.jpg`)
+    gcs.objects.ai.add(LEAF)
     const appended: { topic: string; events: ReadonlyArray<unknown> }[] = []
 
     await Effect.runPromise(
@@ -161,6 +162,7 @@ describe('releasingThroughOutbox', () => {
               holder: Holder.Plant({ plantId: FERN }),
               ref: mockPublicUrl(PHOTO),
             },
+            { holder: Holder.Chat({ userId: ALEX }), ref: LEAF },
           ]),
           Effect.void,
           [{ _tag: 'Plant', plantId: FERN }]
@@ -188,7 +190,11 @@ describe('releasingThroughOutbox', () => {
       )
     )
 
-    expect({ appended, plant: [...gcs.objects.plant].sort() }).toEqual({
+    expect({
+      appended,
+      plant: [...gcs.objects.plant].sort(),
+      ai: [...gcs.objects.ai],
+    }).toEqual({
       appended: [
         {
           topic: StorageTopic.name,
@@ -196,12 +202,13 @@ describe('releasingThroughOutbox', () => {
             {
               _tag: 'ObjectsReleased',
               scopes: [{ _tag: 'Plant', plantId: FERN }],
-              objects: [{ bucket: 'plant', key: PHOTO }],
+              objects: [{ bucket: 'ai', key: LEAF }],
             },
           ],
         },
       ],
       plant: [PHOTO, `plants/${FERN}/scan.jpg`],
+      ai: [LEAF],
     })
   })
 })

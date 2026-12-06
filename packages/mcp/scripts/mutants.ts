@@ -766,6 +766,13 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
   },
   {
+    name: 'an object inside a released scope is deleted again beside the scope',
+    file: 'packages/api/src/services/helpers/release-objects.ts',
+    from: '        (object) => !mayStillBeNamed(object) && !inReleasedScope(object)',
+    to: '        (object) => !mayStillBeNamed(object)',
+    suite: api('src/__tests__/services/helpers/release-objects.test.ts'),
+  },
+  {
     name: 'a write tool answers an API 403 with its not-found text',
     file: 'packages/mcp/src/api-client.ts',
     from: '    Match.when(403, () => refused),',
