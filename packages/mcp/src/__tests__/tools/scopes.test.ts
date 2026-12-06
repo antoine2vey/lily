@@ -192,6 +192,13 @@ describe('tool API failures', () => {
       { getCareLogs: () => notFound },
       'Not found, or not one of your plants.',
     ],
+    [
+      'get_care_history',
+      {},
+      'plants:read',
+      { getRecentActivities: () => notFound },
+      'Lily could not find your recent care.',
+    ],
   ])(
     'answers a 404 under %s with what it looked for',
     async (name, args, scope, api, text) => {
