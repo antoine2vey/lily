@@ -312,7 +312,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await waiting()).toEqual(['alex:personal:watering_reminder'])
     })
 
-    it('a deleted plant takes its reminders with it and says so on the Care topic alone', async () => {
+    it('a deleted plant takes its reminders with it and says so once on the Care topic, handing its photo folder to the Storage topic', async () => {
       await plan(personal, shared)
       const before = await published()
 
@@ -324,6 +324,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ])
       expect((await published()).slice(before.length)).toEqual([
         'care:PlantLifeChanged:Removed',
+        'storage:ObjectsReleased',
       ])
     })
 
