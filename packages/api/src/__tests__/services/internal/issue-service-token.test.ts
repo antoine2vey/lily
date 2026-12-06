@@ -1,8 +1,18 @@
 import { ACCESS_TOKEN_EXPIRY_SECONDS } from '@lily/api/services/auth/constants'
+import { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { issueServiceToken } from '@lily/api/services/internal/endpoints/issue-service-token'
+import { JWTServiceLive } from '@lily/api/services/jwt/service'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { failureOf } from '@lily/shared/testing'
-import { Effect, type Exit, Layer } from 'effect'
+import {
+  ConfigProvider,
+  Effect,
+  type Exit,
+  Layer,
+  Option,
+  Schema,
+} from 'effect'
+import * as jose from 'jose'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   mockExpiredMagicLink,
@@ -214,5 +224,82 @@ describe('issueServiceToken', () => {
     const store = getRefreshTokenStore()
     expect(store).toHaveLength(1)
     expect(store[0]?.userId).toBe(mockUser1.id)
+  })
+
+  describe('the scopes of the connection', () => {
+    const magicLink = { ...mockMagicLink, email: mockUser1.email }
+
+    // The real signer, so the test reads the claim the api would verify. The
+    // mocks fill their stores when the layer is built, so each test builds it.
+    const signingLayer = (users = mockUsers) =>
+      Layer.mergeAll(
+        createMockMagicLinkRepository({ magicLinks: [magicLink] }),
+        createMockRefreshTokenRepository({ tokens: [] }),
+        createMockUserRepository(users),
+        JWTServiceLive.pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ JWT_SECRET: 'issue-service-token' })
+            )
+          )
+        ),
+        createChainablePgDrizzle()
+      )
+
+    const issue = (request: ServiceTokenRequest) =>
+      Effect.runPromise(
+        issueServiceToken(request).pipe(Effect.provide(signingLayer()))
+      )
+
+    it('signs and stores the scopes it is asked for, each once and in a fixed order', async () => {
+      const result = await issue({
+        magicLinkCode: magicLink.token,
+        scopes: ['plants:write', 'plants:read', 'plants:write'],
+      })
+
+      expect(jose.decodeJwt(result.accessToken).scope).toBe(
+        'plants:read plants:write'
+      )
+      const [row] = getRefreshTokenStore()
+      expect(row?.scopes).toEqual(Option.some(['plants:read', 'plants:write']))
+    })
+
+    it('signs an app session when the request names no scope', async () => {
+      const result = await issue({ magicLinkCode: magicLink.token })
+
+      expect(jose.decodeJwt(result.accessToken)).not.toHaveProperty('scope')
+      const [row] = getRefreshTokenStore()
+      expect(row?.scopes).toEqual(Option.none())
+    })
+
+    it('issues nothing for an email without an account', async () => {
+      const exit = await Effect.runPromiseExit(
+        issueServiceToken({
+          magicLinkCode: magicLink.token,
+          scopes: ['plants:read'],
+        }).pipe(Effect.provide(signingLayer([mockUser2])))
+      )
+
+      expectFailureMessage(exit, 'No account found for this email')
+      expect(getRefreshTokenStore()).toEqual([])
+    })
+
+    it.each([
+      [{ magicLinkCode: 'code' }],
+      [{ magicLinkCode: 'code', scopes: ['knowledge:read'] }],
+    ])('accepts the request %j', (request) => {
+      expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
+        Option.some(request)
+      )
+    })
+
+    it.each([
+      [{ magicLinkCode: 'code', scopes: [] }],
+      [{ magicLinkCode: 'code', scopes: ['plants:admin'] }],
+    ])('refuses the request %j', (request) => {
+      expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
+        Option.none()
+      )
+    })
   })
 })
