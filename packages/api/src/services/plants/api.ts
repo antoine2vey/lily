@@ -13,6 +13,7 @@ import {
 import { InvalidImageError } from '@lily/api/services/file/image-upload'
 import {
   CanopyNotFoundError,
+  ConnectionLimitError,
   LimitExceededError,
   MovePlantScopeRequest,
   OpenAIError,
@@ -90,6 +91,7 @@ export const PlantsApi = HttpApiGroup.make('plants')
         RoomNotFoundError,
         LimitExceededError,
         CanopyNotFoundError,
+        ConnectionLimitError,
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
       ],
     })
@@ -219,6 +221,7 @@ export const PlantsApi = HttpApiGroup.make('plants')
         PlantNotAuthorizedError,
         PlantIsDeadError,
         InvalidImageError,
+        ConnectionLimitError,
         GCSUploadError.pipe(HttpApiSchema.status(500)),
         GCSConfigError.pipe(HttpApiSchema.status(500)),
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
@@ -314,6 +317,7 @@ export const PlantsApi = HttpApiGroup.make('plants')
         FutureDateNotAllowedError,
         AlreadyCaredTodayError,
         PlantIsDeadError,
+        ConnectionLimitError,
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
       ],
     })

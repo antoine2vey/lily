@@ -248,10 +248,22 @@ const keepsItsStart = (held: Vacation, start: DateTime.Utc) =>
     Active: () => true,
   })
 
+/**
+ * The first day a new vacation may start. `Today` is in the account's zone.
+ * `AnyDay` lets a start before it through, and the vacation runs from that
+ * day as if it had been set then.
+ */
+export type StartsFrom = 'Today' | 'AnyDay'
+
+/** A vacation as asked, with the first day it may start. */
+export interface Asked extends Away {
+  readonly startsFrom: StartsFrom
+}
+
 const REFUSED_FOR_ITS_RANGE: ReadonlyArray<
   readonly [
     BadRange,
-    (requested: Away, today: Today, held: Vacation) => boolean,
+    (requested: Asked, today: Today, held: Vacation) => boolean,
   ]
 > = [
   [
@@ -270,13 +282,14 @@ const REFUSED_FOR_ITS_RANGE: ReadonlyArray<
   [
     'StartInPast',
     (requested, today, held) =>
+      requested.startsFrom === 'Today' &&
       !keepsItsStart(held, requested.start) &&
       isBeforeToday(requested.start, today),
   ],
 ]
 
 const inRange = (
-  requested: Away,
+  requested: Asked,
   today: Today,
   held: Vacation
 ): Result.Result<Away, RefusalOf<'BadRange'>> =>
@@ -285,7 +298,8 @@ const inRange = (
       refused(requested, today, held)
     ),
     Option.match({
-      onNone: () => Result.succeed(requested),
+      onNone: () =>
+        Result.succeed({ start: requested.start, end: requested.end }),
       onSome: ([why]) => Result.fail(VacationRefusal.BadRange({ why })),
     })
   )
@@ -448,7 +462,7 @@ const followed = (
     ? Result.fail(VacationRefusal.NoVacation())
     : Result.succeed(advanced(rule, held, now))
 
-export const request = (held: Held, asked: Away, now: DateTime.Utc) =>
+export const request = (held: Held, asked: Asked, now: DateTime.Utc) =>
   Result.flatMap(
     inRange(asked, todayOf(held, now), held.vacation),
     (requested) => answered(RULES.Set[held.vacation._tag], held, requested, now)

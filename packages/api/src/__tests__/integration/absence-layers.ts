@@ -21,14 +21,7 @@ export const settled = drainedOn(AbsenceOnPostgresLive)
 export const returnFromVacation = (userId: string) =>
   Effect.flatMap(Absence, (absence) => absence.cancelVacation({ userId }))
 
-/** Today, picked as the app sends a day: its UTC midnight. */
-export const todayInUtc = (): Date => {
-  const now = new Date()
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  )
-}
-
+/** Sets a vacation as the app does, so a start that passed begins it at once. */
 export const leaveOnVacation = (
   userId: string,
   away: { readonly start: Date; readonly end: Date }
@@ -38,6 +31,7 @@ export const leaveOnVacation = (
       userId,
       start: DateTime.fromDateUnsafe(away.start),
       end: DateTime.fromDateUnsafe(away.end),
+      startsFrom: 'AnyDay',
     })
   )
 

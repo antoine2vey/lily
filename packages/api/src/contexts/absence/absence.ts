@@ -23,6 +23,7 @@ import {
   discardForPurgedAccount,
   type Held,
   request,
+  type StartsFrom,
   type Vacation,
   type Decision as VacationDecision,
   VacationRefusal,
@@ -141,13 +142,15 @@ export class Absence extends Context.Service<
     readonly advanceDelegations: Effect.Effect<Tally, SqlError>
     /**
      * A start day that has begun for the user begins the vacation at once. A running
-     * vacation keeps its start and only moves its end. Answers the vacation
-     * the account holds afterwards.
+     * vacation keeps its start and only moves its end. A new start before
+     * `startsFrom` is refused. Answers the vacation the account holds
+     * afterwards.
      */
     readonly setVacation: (command: {
       readonly userId: string
       readonly start: DateTime.Utc
       readonly end: DateTime.Utc
+      readonly startsFrom: StartsFrom
     }) => Effect.Effect<Vacation, SetVacationError>
     /**
      * Calls a scheduled vacation off, or ends a running one now and moves
@@ -497,10 +500,10 @@ export const AbsenceLive = Layer.effect(
         const ended = yield* advanceDue('end', now)
         return sum(started, ended)
       }).pipe(Effect.withSpan('absence.advanceDelegations')),
-      setVacation: ({ userId, start, end }) =>
+      setVacation: ({ userId, start, end, startsFrom }) =>
         Effect.flatMap(DateTime.now, (now) =>
           onVacation('absence.setVacation', userId, now, (held) =>
-            request(held, { start, end }, now)
+            request(held, { start, end, startsFrom }, now)
           )
         ).pipe(Effect.map((after) => after.vacation)),
       cancelVacation: ({ userId }) =>

@@ -1,6 +1,12 @@
-import { BunFileSystem, BunPath } from '@effect/platform-bun'
+import { BunFileSystem } from '@effect/platform-bun'
 import { createTestPlant } from '@lily/api/__tests__/fixtures/plants'
 import { mockUsers } from '@lily/api/__tests__/fixtures/users'
+import {
+  PlatformLive,
+  RealAuthenticationLive,
+  tokenFor,
+  userId,
+} from '@lily/api/__tests__/http/real-authentication'
 import { createInMemoryAbsence } from '@lily/api/__tests__/mocks/absence'
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
@@ -27,52 +33,13 @@ import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
 import { Api } from '@lily/api/api'
-import { AuthenticationBase } from '@lily/api/services/auth/middleware.impl'
-import { JWTService, JWTServiceLive } from '@lily/api/services/jwt/service'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import { UsersApiLive } from '@lily/api/services/user/handlers'
 import { API_PREFIX } from '@lily/shared'
-import type { Scope } from '@lily/shared/auth'
-import { ConfigProvider, Effect, Layer, Option } from 'effect'
-import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
+import { Layer } from 'effect'
+import { HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-const userId = 'user-1'
-
-const JwtLive = JWTServiceLive.pipe(
-  Layer.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ JWT_SECRET: 'connection-writes-secret' })
-    )
-  )
-)
-
-const RealAuthenticationLive = AuthenticationBase.pipe(
-  Layer.provide(JwtLive),
-  Layer.provide(createMockUserRepository([...mockUsers]))
-)
-
-const PlatformLive = Layer.mergeAll(
-  BunPath.layer,
-  Etag.layer,
-  HttpPlatform.layer
-).pipe(Layer.provideMerge(BunFileSystem.layer))
-
-/** An app token without `scopes`, or a connection token with them. */
-const tokenFor = (scopes?: readonly [Scope, ...Scope[]]) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const jwt = yield* JWTService
-      return yield* jwt.signAccessToken({
-        userId,
-        email: 'test@example.com',
-        role: 'user',
-        status: 'active',
-        scopes: Option.fromNullishOr(scopes),
-      })
-    }).pipe(Effect.provide(JwtLive))
-  )
 
 describe('a plant picture sent by a connection, through Authentication', () => {
   const plant = createTestPlant({ id: crypto.randomUUID(), userId })

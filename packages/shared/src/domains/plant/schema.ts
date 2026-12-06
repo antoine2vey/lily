@@ -3,10 +3,8 @@ import { CanopyRef } from '../canopy/schema'
 import { CareDay } from '../care/care-day'
 import { CareStatus } from '../care/status'
 import { CareType } from '../care/types'
-import { CareNote } from '../care-log/schema'
 import { StoredZoneName } from '../common/date/zone-name'
 import { PaginatedResponse } from '../common/pagination'
-import { TypedName, TypedText } from '../common/string'
 import { RoomRef } from '../room/schema'
 
 const RATING_RANGE = 'A rating is a whole number from 0 to 100'
@@ -17,44 +15,23 @@ export const Rating = Schema.Number.check(
 ).pipe(Schema.brand('Rating'))
 export type Rating = typeof Rating.Type
 
-export const PLANT_NAME_MAX_LENGTH = 200
-export const PLANT_DESCRIPTION_MAX_LENGTH = 5000
-export const PLANT_CATEGORY_MAX_LENGTH = 100
-export const CARE_FREQUENCY_MAX_DAYS = 3650
-export const POT_SIZE_MAX_CM = 1000
-
-const PlantName = TypedName(PLANT_NAME_MAX_LENGTH)
-const PlantDescription = TypedText(PLANT_DESCRIPTION_MAX_LENGTH)
-const PlantCategory = TypedText(PLANT_CATEGORY_MAX_LENGTH)
-
-const CARE_FREQUENCY_RANGE = `A care interval is a whole number of days from 1 to ${CARE_FREQUENCY_MAX_DAYS}`
-
-/** Days between two cares of one type. */
-export const CareFrequencyDays = Schema.Number.check(
-  Schema.isInt({ message: CARE_FREQUENCY_RANGE }),
-  Schema.isBetween(
-    { minimum: 1, maximum: CARE_FREQUENCY_MAX_DAYS },
-    { message: CARE_FREQUENCY_RANGE }
-  )
-)
+export const CARE_FREQUENCY_MAX_DAYS = 1_000_000
 
 /**
- * A care interval on a new plant, where 0 has always meant no schedule of
- * that type.
+ * Days between two cares, as any caller may send them. The API truncates the
+ * number to whole days, at least one, so a fraction from an AI scan is kept.
+ * Past the ceiling the next due day would fall after the year 4700, and far
+ * enough past it the database refused the row with a 500.
  */
-const CareFrequencyDaysOrZero = Schema.Number.check(
-  Schema.isInt({ message: CARE_FREQUENCY_RANGE }),
-  Schema.isBetween(
-    { minimum: 0, maximum: CARE_FREQUENCY_MAX_DAYS },
-    { message: CARE_FREQUENCY_RANGE }
-  )
+export const CareFrequencyDays = Schema.Finite.check(
+  Schema.isLessThanOrEqualTo(CARE_FREQUENCY_MAX_DAYS, {
+    message: `A care interval is at most ${CARE_FREQUENCY_MAX_DAYS} days`,
+  })
 )
 
-const PotSizeCm = Schema.Finite.check(
-  Schema.isBetween(
-    { minimum: 0, maximum: POT_SIZE_MAX_CM },
-    { message: `A pot size is from 0 to ${POT_SIZE_MAX_CM} cm` }
-  )
+/** A room ID, which the database refused with a 500 when it was not a UUID. */
+const RoomIdField = Schema.String.check(
+  Schema.isGUID({ message: 'A room ID is a UUID' })
 )
 
 export const PET_TOXICITY_RATING = {
@@ -194,9 +171,9 @@ export const Plant = Schema.Struct(plantFields).check(
 )
 
 export const PlantUpdateRequest = Schema.Struct({
-  name: Schema.optional(PlantName),
-  description: Schema.optional(PlantDescription),
-  category: Schema.optional(PlantCategory),
+  name: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+  category: Schema.optional(Schema.String),
   wateringFrequencyDays: Schema.optional(CareFrequencyDays),
   fertilizationFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
   mistingFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
@@ -207,29 +184,29 @@ export const PlantUpdateRequest = Schema.Struct({
   wateringRating: Schema.optional(Rating),
   isFavorite: Schema.optional(Schema.Boolean),
   remindersEnabled: Schema.optional(Schema.Boolean),
-  potWidthCm: Schema.optional(Schema.NullOr(PotSizeCm)),
-  potHeightCm: Schema.optional(Schema.NullOr(PotSizeCm)),
-  roomId: Schema.optional(Schema.NullOr(Schema.String)),
+  potWidthCm: Schema.optional(Schema.NullOr(Schema.Finite)),
+  potHeightCm: Schema.optional(Schema.NullOr(Schema.Finite)),
+  roomId: Schema.optional(Schema.NullOr(RoomIdField)),
 })
 
 export const EnhancedPlantCreateRequest = Schema.Struct({
-  name: PlantName,
-  description: Schema.optional(PlantDescription),
-  category: Schema.optional(PlantCategory),
+  name: Schema.String,
+  description: Schema.optional(Schema.String),
+  category: Schema.optional(Schema.String),
   imageUrl: Schema.optional(Schema.String),
   wateringFrequencyDays: CareFrequencyDays,
-  fertilizationFrequencyDays: Schema.optional(CareFrequencyDaysOrZero),
-  mistingFrequencyDays: Schema.optional(CareFrequencyDaysOrZero),
-  repottingFrequencyDays: Schema.optional(CareFrequencyDaysOrZero),
+  fertilizationFrequencyDays: Schema.optional(CareFrequencyDays),
+  mistingFrequencyDays: Schema.optional(CareFrequencyDays),
+  repottingFrequencyDays: Schema.optional(CareFrequencyDays),
   luxNeeded: Schema.Finite,
   lightingRating: Schema.optional(Rating),
   humidityRating: Schema.optional(Rating),
   petToxicityRating: Rating,
   wateringRating: Schema.optional(Rating),
   remindersEnabled: Schema.optional(Schema.Boolean),
-  potWidthCm: Schema.optional(Schema.NullOr(PotSizeCm)),
-  potHeightCm: Schema.optional(Schema.NullOr(PotSizeCm)),
-  roomId: Schema.optional(Schema.String),
+  potWidthCm: Schema.optional(Schema.NullOr(Schema.Finite)),
+  potHeightCm: Schema.optional(Schema.NullOr(Schema.Finite)),
+  roomId: Schema.optional(RoomIdField),
   owner: Schema.optional(Schema.Literals(['me', 'canopy'])),
 })
 
@@ -299,7 +276,7 @@ export const PlantDetail = Schema.Struct({
 // Generic care request (for POST /plants/:id/care)
 export const PlantCareRequest = Schema.Struct({
   careType: CareType,
-  notes: Schema.optional(CareNote),
+  notes: Schema.optional(Schema.String),
   date: Schema.optional(Schema.DateFromString),
 })
 

@@ -1,9 +1,11 @@
 import type { Api } from '@lily/api/api'
+import { withinConnectionLimits } from '@lily/api/services/auth/connection-limits'
 import { withInfraErrorsAsDefect } from '@lily/api/services/helpers/error-handling'
 import { createRoom } from '@lily/api/services/rooms/endpoints/create-room'
 import { deleteRoom } from '@lily/api/services/rooms/endpoints/delete-room'
 import { findRooms } from '@lily/api/services/rooms/endpoints/find-rooms'
 import { updateRoom } from '@lily/api/services/rooms/endpoints/update-room'
+import { Effect } from 'effect'
 import { HttpApiBuilder } from 'effect/http-api'
 
 export const RoomsApiLive = (api: Api) =>
@@ -15,7 +17,10 @@ export const RoomsApiLive = (api: Api) =>
         )
       )
       .handle('createRoom', ({ payload }) =>
-        createRoom(payload).pipe(withInfraErrorsAsDefect)
+        withinConnectionLimits('createRoom')(payload).pipe(
+          Effect.flatMap(createRoom),
+          withInfraErrorsAsDefect
+        )
       )
       .handle('updateRoom', ({ params: { id }, payload }) =>
         updateRoom({ id, data: payload }).pipe(withInfraErrorsAsDefect)

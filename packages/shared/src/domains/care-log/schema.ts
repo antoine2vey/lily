@@ -2,14 +2,8 @@ import { Schema } from 'effect'
 import { CareDay } from '../care/care-day'
 import { CareType } from '../care/types'
 import { PaginatedResponse } from '../common/pagination'
-import { TypedText } from '../common/string'
 
 export { CareLogNotFoundError } from './errors'
-
-export const CARE_NOTE_MAX_LENGTH = 2000
-
-/** The note a person writes on a care. */
-export const CareNote = TypedText(CARE_NOTE_MAX_LENGTH)
 
 export const CareLog = Schema.Struct({
   id: Schema.String,
@@ -26,12 +20,12 @@ export const CareLog = Schema.Struct({
 
 export const CareLogCreateRequest = Schema.Struct({
   type: CareType,
-  notes: Schema.optional(CareNote),
+  notes: Schema.optional(Schema.String),
   date: Schema.optional(Schema.DateFromString),
 })
 
 export const CareLogUpdateRequest = Schema.Struct({
-  notes: Schema.optional(CareNote),
+  notes: Schema.optional(Schema.String),
   date: Schema.optional(Schema.DateFromString),
 })
 

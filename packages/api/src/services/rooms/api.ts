@@ -1,6 +1,7 @@
 import { Authentication } from '@lily/api/services/auth/middleware.types'
 import {
   CanopyNotFoundError,
+  ConnectionLimitError,
   Room,
   RoomCreateRequest,
   RoomLimitReachedError,
@@ -34,6 +35,7 @@ export const RoomsApi = HttpApiGroup.make('rooms')
       error: [
         CanopyNotFoundError,
         RoomLimitReachedError,
+        ConnectionLimitError,
         Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
       ],
     })
