@@ -134,8 +134,8 @@ export interface DocumentResponse {
 }
 
 /**
- * The two network calls a document fetch makes. `get` connects to the given
- * address, never to a fresh lookup of the URL's host, and follows no
+ * The two network calls a document fetch makes. `get` connects to one of the
+ * given addresses, never to a fresh lookup of the URL's host, and follows no
  * redirect. Tests replace this service, so they never reach the network.
  */
 export class ClientMetadataNetwork extends Context.Service<
@@ -146,7 +146,7 @@ export class ClientMetadataNetwork extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ResolvedAddress>, ClientMetadataError>
     readonly get: (
       url: URL,
-      address: ResolvedAddress
+      addresses: Array.NonEmptyReadonlyArray<ResolvedAddress>
     ) => Effect.Effect<DocumentResponse, ClientMetadataError>
   }
 >()('ClientMetadataNetwork') {}
@@ -172,10 +172,11 @@ export const ClientMetadataNetworkLive = Layer.succeed(ClientMetadataNetwork, {
         )
       )
     ),
-  get: (url, address) =>
+  get: (url, addresses) =>
     Effect.callback<DocumentResponse, ClientMetadataError>((resume) => {
       // TLS still checks the certificate and SNI against the URL's host; only
-      // the address comes from the vetted lookup.
+      // the addresses come from the vetted lookup. With all of them, the
+      // runtime falls back from an unreachable IPv6 address to IPv4.
       const request = https.request(
         {
           host: bareHostname(url),
@@ -186,8 +187,8 @@ export const ClientMetadataNetworkLive = Layer.succeed(ClientMetadataNetwork, {
           agent: false,
           lookup: (_hostname, options, callback) =>
             options.all
-              ? callback(null, [address])
-              : callback(null, address.address, address.family),
+              ? callback(null, Array.fromIterable(addresses))
+              : callback(null, addresses[0].address, addresses[0].family),
         },
         (response) =>
           resume(
@@ -337,10 +338,9 @@ const fetchDocument = (
     function* (url: ClientMetadataUrl) {
       const target = new URL(url)
       const addresses = yield* network.lookup(bareHostname(target))
-      const address = yield* Effect.fromOption(Array.head(addresses), () =>
-        refuse('unreachable')
-      )
-      // Only the first address is dialled, but a host with any internal record is refused.
+      if (!Array.isReadonlyArrayNonEmpty(addresses)) {
+        return yield* refuse('unreachable')
+      }
       const fetchable = Array.every(
         addresses,
         (resolved) =>
@@ -350,7 +350,7 @@ const fetchDocument = (
         return yield* refuse('address')
       }
 
-      const response = yield* network.get(target, address)
+      const response = yield* network.get(target, addresses)
       if (response.status !== 200) {
         yield* Effect.tryPromise(() => response.body.cancel()).pipe(
           Effect.ignore
