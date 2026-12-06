@@ -1,3 +1,4 @@
+import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { consentHandler } from '@lily/mcp/auth/consent'
 import {
   type OAuthClient,
@@ -41,6 +42,7 @@ const render = async (
       Effect.provide(
         Layer.mergeAll(
           OAuthServiceLive.pipe(
+            Layer.provide(Layer.mock(ClientMetadata)({})),
             Layer.provide(Layer.mock(OAuthRepository)({ getClient }))
           ),
           ConfigProvider.layer(

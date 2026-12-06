@@ -15,7 +15,8 @@ The vocabulary of the MCP server. It names what an AI client sees through the pr
 
 | Term | Meaning | Avoid |
 | --- | --- | --- |
-| **OAuth client** | An AI client registered through `/oauth/register`, which limits registrations per client IP. | |
+| **OAuth client** | An AI client that signs in for a user. It either registered through `/oauth/register`, which limits registrations per client IP, or uses the URL of its client metadata document as its `client_id`. | |
+| **Client metadata document** | The JSON that a client publishes at the https URL it uses as `client_id`, listing its redirect URIs. The server fetches it on authorization and caches it for at most 24 hours. | CIMD in prose |
 | **Scope** | One of the seven in `SCOPES_SUPPORTED` from `@lily/shared/auth` (`packages/shared/src/domains/auth/scopes.ts`): `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` or `account:write`. A connection gets the scopes it asked for, or all seven when it asked for none. `grantScopes` in `src/auth/scopes.ts` decides. | |
 | **Access token** | The OAuth bearer an AI client sends to this server. It lasts 1 hour and its refresh token 365 days. The API never sees it. | |
 | **API credentials** | The API JWT and API refresh token stored per user in `oauth_user_api_credentials`. The server sends the API JWT to the API on the user's behalf and refreshes it when it expires. | |

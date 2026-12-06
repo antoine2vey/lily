@@ -1,5 +1,9 @@
 import { DrizzleLive, PgLive } from '@lily/db'
 import { ApiClientLive } from '@lily/mcp/api-client'
+import {
+  ClientMetadata,
+  ClientMetadataNetworkLive,
+} from '@lily/mcp/auth/client-metadata'
 import { OAuthRepositoryLive } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { Layer } from 'effect'
@@ -20,7 +24,11 @@ import { FetchHttpClient } from 'effect/http'
 
 // OAuth infrastructure (MCP owns these tables)
 // OAuthServiceLive depends on OAuthRepository, so use provideMerge
-const OAuthLive = OAuthServiceLive.pipe(Layer.provideMerge(OAuthRepositoryLive))
+const OAuthLive = OAuthServiceLive.pipe(
+  Layer.provideMerge(OAuthRepositoryLive),
+  Layer.provide(ClientMetadata.layer),
+  Layer.provide(ClientMetadataNetworkLive)
+)
 
 // API client for all plant/care operations (replaces direct repository access)
 const ApiLive = ApiClientLive

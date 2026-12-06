@@ -1,28 +1,20 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { RedirectUri } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
-import { OAuthService } from '@lily/mcp/auth/oauth-service'
+import {
+  OAuthService,
+  TOO_MANY_DOCUMENT_FETCHES,
+} from '@lily/mcp/auth/oauth-service'
 import { refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
 import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import {
+  databaseRateLimitOutcome,
   RATE_LIMIT_POLICIES,
   rateLimitKey,
-  rateLimitOutcome,
 } from '@lily/mcp/rate-limit'
-import { Array, DateTime, Duration, Effect, Layer, Schema } from 'effect'
+import { DateTime, Effect, Layer, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
-
-const SCRIPT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:'])
-
-// Custom schemes stay allowed: native MCP clients register `myapp://...`
-export const RedirectUri = Schema.String.check(
-  Schema.makeFilter(
-    (uri) => URL.canParse(uri) && !SCRIPT_SCHEMES.has(new URL(uri).protocol),
-    { message: 'Expected an absolute, non-script redirect URI' }
-  )
-).annotate({
-  description: `An absolute URI whose scheme is not ${Array.join(Array.fromIterable(SCRIPT_SCHEMES), ' ')}`,
-})
 
 export const ClientRegistrationBody = Schema.Struct({
   redirect_uris: Schema.NonEmptyArray(RedirectUri),
@@ -67,6 +59,7 @@ export const authorizationServerMetadata = (serverUrl: string) => ({
   grant_types_supported: ['authorization_code', 'refresh_token'],
   token_endpoint_auth_methods_supported: ['none'],
   code_challenge_methods_supported: ['S256'],
+  client_id_metadata_document_supported: true,
 })
 
 export const mcpManifest = (serverUrl: string) => ({
@@ -139,18 +132,14 @@ export const OAuthRoutes = Layer.mergeAll(
       const repo = yield* OAuthRepository
 
       const policy = RATE_LIMIT_POLICIES.registration
-      const { count, windowStart } = yield* repo.countAttempt(
+      const attempt = yield* repo.countAttempt(
         rateLimitKey(policy, request),
         policy.windowSeconds
       )
-      const elapsed = DateTime.distance(windowStart, yield* DateTime.now)
-      const { exceeded, headers } = rateLimitOutcome(
+      const { exceeded, headers } = databaseRateLimitOutcome(
         policy,
-        count,
-        Math.max(
-          1,
-          Math.ceil(policy.windowSeconds - Duration.toSeconds(elapsed))
-        )
+        attempt,
+        yield* DateTime.now
       )
       if (exceeded) {
         return yield* HttpServerResponse.json(
@@ -210,6 +199,14 @@ export const OAuthRoutes = Layer.mergeAll(
     }).pipe(
       Effect.catchTags({
         OAuthError: (err) => errorResponse(err.error, err.error_description),
+        TooManyDocumentFetches: ({ headers }) =>
+          HttpServerResponse.json(
+            {
+              error: 'temporarily_unavailable',
+              error_description: TOO_MANY_DOCUMENT_FETCHES,
+            },
+            { status: 429, headers }
+          ),
         SqlError: () =>
           errorResponse('server_error', 'An internal error occurred', 500),
       })
