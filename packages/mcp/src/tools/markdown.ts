@@ -28,9 +28,11 @@ const longestBacktickRun = (text: string): number =>
  * escapes would reach a model that reads the raw text as part of the value,
  * so `a_b` would come back as `a\_b`. A code span shows every character as
  * it is, and its fence is longer than any run of backticks in the value.
+ * A blank value has no code span, so it reads "not set".
  */
 export const inlineCode = (text: string): string => {
   const flat = String.replaceAll(LINE_BREAKS, ' ')(text)
+  if (String.isEmpty(String.trim(flat))) return 'not set'
   const fence = String.repeat(longestBacktickRun(flat) + 1)('`')
   const pad =
     String.startsWith('`')(flat) ||

@@ -155,4 +155,12 @@ describe('inlineCode', () => {
   ])('keeps %s as it is inside the span', (_, value, span) => {
     expect(inlineCode(value)).toBe(span)
   })
+
+  it.each([
+    ['an empty value', ''],
+    ['a value of spaces', '   '],
+    ['a value of line breaks', '\n\r\n'],
+  ])('prints %s as not set, without bare backticks', (_, value) => {
+    expect(inlineCode(value)).toBe('not set')
+  })
 })
