@@ -31,6 +31,7 @@ import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import { RoomsApiLive } from '@lily/api/services/rooms/handlers'
 import { VacationApiLive } from '@lily/api/services/vacation/handlers'
 import { API_PREFIX } from '@lily/shared'
+import { CATALOG, type CatalogEntry } from '@lily/shared/plant-catalog'
 import { Layer } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
@@ -129,15 +130,15 @@ const setVacation = (startDaysAgo: number): Call => ({
   },
 })
 
-const INTERVAL = 'A care interval is a whole number of days from 1 to 365'
+const INTERVAL = 'A care interval is a whole number of days from 1 to 730'
 
 /** Each product limit, a request that breaks it, and what a connection reads. */
 const PRODUCT_LIMITS: ReadonlyArray<
   readonly [string, Call, { readonly _tag: string; readonly message: string }]
 > = [
   [
-    'an interval past a year on an edit',
-    updatePlant({ wateringFrequencyDays: 400 }),
+    'an interval past two years on an edit',
+    updatePlant({ wateringFrequencyDays: 731 }),
     {
       _tag: 'ConnectionLimitError',
       message: `wateringFrequencyDays: ${INTERVAL}`,
@@ -166,16 +167,16 @@ const PRODUCT_LIMITS: ReadonlyArray<
     },
   ],
   [
-    'a fertilization interval past a year on an edit',
-    updatePlant({ fertilizationFrequencyDays: 400 }),
+    'a fertilization interval past two years on an edit',
+    updatePlant({ fertilizationFrequencyDays: 731 }),
     {
       _tag: 'ConnectionLimitError',
       message: `fertilizationFrequencyDays: ${INTERVAL}`,
     },
   ],
   [
-    'a repotting interval past a year on an edit',
-    updatePlant({ repottingFrequencyDays: 400 }),
+    'a repotting interval past two years on an edit',
+    updatePlant({ repottingFrequencyDays: 731 }),
     {
       _tag: 'ConnectionLimitError',
       message: `repottingFrequencyDays: ${INTERVAL}`,
@@ -287,6 +288,27 @@ const PRODUCT_LIMITS: ReadonlyArray<
   ],
 ]
 
+/** A species' care from Lily's catalog, with `none` for a care it does not take. */
+const careOf = (species: CatalogEntry, none: 0 | null) => ({
+  wateringFrequencyDays: species.wateringFrequencyDays,
+  fertilizationFrequencyDays: species.fertilizationFrequencyDays ?? none,
+  mistingFrequencyDays: species.mistingFrequencyDays ?? none,
+  repottingFrequencyDays: species.repottingFrequencyDays ?? none,
+})
+
+/** Every species of Lily's catalog, as a connection adds it and edits it. */
+const CATALOG_PLANTS: ReadonlyArray<readonly [string, Call, Call]> =
+  CATALOG.map((species) => [
+    species.scientificName,
+    createPlant({
+      name: species.translations.en.name,
+      description: species.translations.en.description,
+      category: species.category,
+      ...careOf(species, 0),
+    }),
+    updatePlant(careOf(species, null)),
+  ])
+
 /** Bounds that turned a 500 into a 400, for every caller. */
 const SAFETY_LIMITS: ReadonlyArray<readonly [string, Call]> = [
   ['an interval of 1e12 days', updatePlant({ mistingFrequencyDays: 1e12 })],
@@ -364,6 +386,16 @@ describe('the limits a write keeps, through Authentication', () => {
         status: 400,
         body: refusal,
       })
+    }
+  )
+
+  it.each(CATALOG_PLANTS)(
+    "takes the catalog's %s from a connection, new and edited",
+    async (_, created, edited) => {
+      for (const call of [created, edited]) {
+        const result = await send(call, connection)
+        expect(result.status, JSON.stringify(result.body)).toBeLessThan(300)
+      }
     }
   )
 

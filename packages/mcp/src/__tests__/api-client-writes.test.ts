@@ -4,6 +4,7 @@ import { ApiClientLive } from '@lily/mcp/api-client'
 import { API_PREFIX } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import { Plant } from '@lily/shared/plant'
+import { CATALOG } from '@lily/shared/plant-catalog'
 import { ConfigProvider, Layer, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { describe, expect, it } from 'vitest'
@@ -181,8 +182,8 @@ describe('what each write sends', () => {
   })
 
   it.each([
-    ['takes an interval of 365 days', 365, 1],
-    ['refuses an interval of 366 days before it calls the API', 366, 0],
+    ['takes an interval of 730 days', 730, 1],
+    ['refuses an interval of 731 days before it calls the API', 731, 0],
   ])('update_plant %s', async (_, days, calls) => {
     const { requests, result } = await call(
       'update_plant',
@@ -194,6 +195,27 @@ describe('what each write sends', () => {
     expect(requests).toHaveLength(calls)
     expect(result.isError).toBe(calls === 0)
   })
+
+  it.each(CATALOG.map((species) => [species.scientificName, species] as const))(
+    "update_plant takes the care of the catalog's %s",
+    async (_, species) => {
+      const { requests, result } = await call(
+        'update_plant',
+        {
+          plantId: PLANT_ID,
+          wateringFrequencyDays: species.wateringFrequencyDays,
+          fertilizationFrequencyDays: species.fertilizationFrequencyDays,
+          mistingFrequencyDays: species.mistingFrequencyDays,
+          repottingFrequencyDays: species.repottingFrequencyDays,
+        },
+        'plants:write',
+        () => Response.json(PLANT_BODY)
+      )
+
+      expect(result.isError).toBe(false)
+      expect(requests).toHaveLength(1)
+    }
+  )
 
   it('set_vacation sends each picked day as its UTC midnight', async () => {
     const { requests } = await call(

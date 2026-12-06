@@ -1,6 +1,7 @@
 import type { StartsFrom } from '@lily/api/contexts/absence'
 import { CurrentGrant, Grant } from '@lily/api/services/auth/middleware.types'
 import { ConnectionLimitError } from '@lily/shared'
+import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
 import {
   Array,
   Effect,
@@ -21,7 +22,6 @@ import {
 export const PLANT_NAME_MAX_LENGTH = 200
 export const PLANT_DESCRIPTION_MAX_LENGTH = 5000
 export const PLANT_CATEGORY_MAX_LENGTH = 100
-export const CARE_INTERVAL_MAX_DAYS = 365
 export const POT_SIZE_MAX_CM = 1000
 export const ROOM_NAME_MAX_LENGTH = 100
 export const ROOM_ICON_MAX_LENGTH = 16

@@ -78,6 +78,13 @@ export const PLANT_DEATH_CAUSES: ReadonlyArray<PlantDeathCause> =
 
 export const PLANT_DEATH_NOTE_MAX_LENGTH = 500
 
+/**
+ * The longest care interval a connected client may set, for every care type:
+ * two years, the repotting interval of the longest-lived species in Lily's
+ * catalog and the longest preset the app offers.
+ */
+export const CARE_INTERVAL_MAX_DAYS = 730
+
 export const PlantDeathRequest = Schema.Struct({
   cause: PlantDeathCause,
   note: Schema.optional(

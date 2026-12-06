@@ -801,10 +801,24 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
-    name: 'a care interval of 366 days reaches the API',
+    name: 'a care interval of 731 days reaches the API',
     file: `${TOOLS}/definitions.ts`,
-    from: '  Schema.isBetween({ minimum: 1, maximum: 365 })',
-    to: '  Schema.isBetween({ minimum: 1, maximum: 366 })',
+    from: '  Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS })',
+    to: '  Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS + 1 })',
+    suite: MCP,
+  },
+  {
+    name: "a connection's care interval stops at a year, below the catalog's two-year repotting",
+    file: 'packages/shared/src/domains/plant/schema.ts',
+    from: 'export const CARE_INTERVAL_MAX_DAYS = 730',
+    to: 'export const CARE_INTERVAL_MAX_DAYS = 365',
+    suite: api(CONNECTION_LIMITS_TEST),
+  },
+  {
+    name: "update_plant stops at a year, below the catalog's two-year repotting",
+    file: `${TOOLS}/definitions.ts`,
+    from: '  Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS })',
+    to: '  Schema.isBetween({ minimum: 1, maximum: 365 })',
     suite: MCP,
   },
   {

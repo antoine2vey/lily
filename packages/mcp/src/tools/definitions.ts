@@ -1,6 +1,7 @@
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
 import { CareDay, PlantFilter, TimeString } from '@lily/shared'
 import {
+  CARE_INTERVAL_MAX_DAYS,
   PLANT_DEATH_NOTE_MAX_LENGTH,
   PlantDeathCause,
 } from '@lily/shared/plant'
@@ -137,7 +138,7 @@ const trimmedName = (maxLength: number, example: string) =>
   )
 
 const FrequencyDays = Schema.Int.check(
-  Schema.isBetween({ minimum: 1, maximum: 365 })
+  Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS })
 )
 
 export const CreatePlant = Tool.make('create_plant', {
