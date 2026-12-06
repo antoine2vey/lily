@@ -1,29 +1,24 @@
 import { ApiClient, publicApiFailure } from '@lily/mcp/api-client'
+import { resourceTarget } from '@lily/mcp/auth/challenge'
 import { provideAuth } from '@lily/mcp/auth/resolve-user'
 import {
   readCareScheduleResource,
   readPlantResource,
 } from '@lily/mcp/resources'
+import { fixedResource, templateResource } from '@lily/mcp/resources/registry'
 import { PlantId } from '@lily/mcp/tools/definitions'
-import type { Scope } from '@lily/shared/auth'
-import { Effect } from 'effect'
-import { McpSchema, McpServer } from 'effect/ai'
+import { Effect, Schema } from 'effect'
+import { McpSchema } from 'effect/ai'
 
-const plantIdParam = McpSchema.param('plantId', PlantId)
+const decodePlantId = Schema.decodeUnknownEffect(PlantId)
 
-export const RESOURCE_SCOPE: Scope = 'plants:read'
-
-/**
- * The plant resource requires bearer auth and fetches plant details
- * from the API. CurrentJwt is provided via provideAuth.
- */
 const authedPlantContent = (plantId: string) =>
   Effect.gen(function* () {
     const apiClient = yield* ApiClient
     const plant = yield* apiClient.getPlant(plantId)
     return yield* readPlantResource(plant)
   }).pipe(
-    provideAuth(RESOURCE_SCOPE),
+    provideAuth(resourceTarget('plant')),
     Effect.catchTags({
       OAuthError: (err) =>
         Effect.succeed(JSON.stringify({ error: err.error_description })),
@@ -32,21 +27,21 @@ const authedPlantContent = (plantId: string) =>
     })
   )
 
-export const PlantResourceLayer = McpServer.resource`plant://${plantIdParam}`({
+export const PlantResourceLayer = templateResource('plant', {
   name: 'Plant Details',
   description: 'Full plant details as JSON',
   mimeType: 'application/json',
-  content: Effect.fn(function* (_uri, plantId) {
-    return yield* authedPlantContent(plantId)
-  }),
+  content: ({ plantId }) =>
+    decodePlantId(plantId).pipe(
+      Effect.mapError(
+        (error) => new McpSchema.InvalidParams({ message: error.message })
+      ),
+      Effect.flatMap(authedPlantContent)
+    ),
 })
 
-/**
- * The care schedule resource wraps readCareScheduleResource() with bearer
- * auth resolution. CurrentJwt is provided via provideAuth.
- */
 const authedCareScheduleContent = readCareScheduleResource().pipe(
-  provideAuth(RESOURCE_SCOPE),
+  provideAuth(resourceTarget('care-schedule')),
   Effect.catchTags({
     OAuthError: (err) =>
       Effect.succeed(JSON.stringify({ error: err.error_description })),
@@ -55,8 +50,7 @@ const authedCareScheduleContent = readCareScheduleResource().pipe(
   })
 )
 
-export const CareScheduleResourceLayer = McpServer.resource({
-  uri: 'care-schedule://today',
+export const CareScheduleResourceLayer = fixedResource('care-schedule', {
   name: "Today's Care Schedule",
   description: "Today's care schedule as JSON",
   mimeType: 'application/json',

@@ -85,7 +85,21 @@ const createInMemoryOAuthRepository = () => {
       }),
 
     getAccessToken: (token) =>
-      Effect.succeed(Array.findFirst(accessTokens, (t) => t.token === token)),
+      Effect.succeed(
+        pipe(
+          Array.findFirst(accessTokens, (t) => t.token === token),
+          Option.map((found) => ({
+            ...found,
+            clientRedirectUris: pipe(
+              Array.findFirst(clients, (c) => c.client_id === found.clientId),
+              Option.match({
+                onNone: () => [],
+                onSome: (client) => client.redirect_uris,
+              })
+            ),
+          }))
+        )
+      ),
 
     revokeAccessToken: (token) =>
       Effect.sync(() => {

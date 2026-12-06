@@ -1,17 +1,32 @@
-import { ApiClient, CurrentJwt, CurrentUserId } from '@lily/mcp/api-client'
+import { ApiClient, CurrentJwt } from '@lily/mcp/api-client'
+import {
+  type ClientKind,
+  clientKindOf,
+  decide,
+  type HttpChallenge,
+  httpChallengeOf,
+  type InvalidToken,
+  type Refusal,
+  refusalText,
+  type Target,
+  TokenState,
+  unauthorized,
+} from '@lily/mcp/auth/challenge'
 import type { UserApiCredentials } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
-import type { Scope } from '@lily/mcp/auth/scopes'
+import type { ExternalServiceError } from '@lily/shared'
 import {
   Array,
+  Context,
+  Data,
   DateTime,
   Effect,
   String as EffectString,
   Option,
   pipe,
+  Result,
 } from 'effect'
-import { HttpServerRequest } from 'effect/http'
 
 /**
  * Decode the `exp` claim from a JWT payload without signature verification.
@@ -60,19 +75,7 @@ const refreshApiJwt = Effect.fn('MCP.refreshApiJwt')(function* (
   const apiClient = yield* ApiClient
   const repo = yield* OAuthRepository
 
-  const result = yield* apiClient.refreshToken(creds.apiRefreshToken).pipe(
-    Effect.catchTag('ExternalServiceError', (err) =>
-      err.statusCode === 401
-        ? Effect.fail(
-            new OAuthError({
-              error: 'api_refresh_failed',
-              error_description:
-                'API token refresh failed — please re-authenticate',
-            })
-          )
-        : Effect.die(err)
-    )
-  )
+  const result = yield* apiClient.refreshToken(creds.apiRefreshToken)
 
   yield* repo.upsertUserApiCredentials({
     userId: creds.userId,
@@ -96,123 +99,206 @@ export const refreshApiJwtIfNeeded = Effect.fn('MCP.refreshApiJwtIfNeeded')(
       onNone: () => Effect.void,
       onSome: (creds) =>
         isJwtExpired(creds.apiJwt)
-          ? refreshApiJwt(creds).pipe(Effect.asVoid)
+          ? refreshApiJwt(creds).pipe(
+              Effect.catchTag('ExternalServiceError', (err) =>
+                err.statusCode === 401
+                  ? Effect.fail(
+                      new OAuthError({
+                        error: 'api_refresh_failed',
+                        error_description:
+                          'API token refresh failed — please re-authenticate',
+                      })
+                    )
+                  : Effect.die(err)
+              ),
+              Effect.asVoid
+            )
           : Effect.void,
     })
   }
 )
 
-interface AuthResult {
+type ApiJwt = Result.Result<string, ExternalServiceError>
+
+/**
+ * The user's API JWT, renewed when it expired. It succeeds with the failure
+ * when the API is down, so the tool reports it to the model, and fails only
+ * when the user has to sign in again. Two requests may renew the same
+ * credentials at once: the API accepts a rotated refresh token again for 60
+ * seconds, so both get a session.
+ */
+const apiSession = Effect.fn('MCP.apiSession')(function* (userId: string) {
+  const repo = yield* OAuthRepository
+  const stored = yield* repo.getUserApiCredentials(userId)
+  if (Option.isNone(stored)) {
+    return yield* Effect.fail(TokenState.NoApiSession())
+  }
+  const creds = stored.value
+  if (!isJwtExpired(creds.apiJwt)) {
+    const current: ApiJwt = Result.succeed(creds.apiJwt)
+    return current
+  }
+  return yield* refreshApiJwt(creds).pipe(
+    Effect.map((jwt): ApiJwt => Result.succeed(jwt)),
+    Effect.catchTag('ExternalServiceError', (err) =>
+      err.statusCode === 401
+        ? Effect.fail(TokenState.ApiSessionEnded())
+        : Effect.succeed<ApiJwt>(Result.fail(err))
+    )
+  )
+})
+
+/** The signed-in AI client behind one HTTP request. The endpoint guard resolves it once. */
+export class Connection extends Context.Service<
+  Connection,
+  {
+    readonly userId: string
+    readonly scopes: ReadonlyArray<string>
+    readonly clientKind: ClientKind
+    /**
+     * The user's API JWT, or the failure of the API that could not renew
+     * it. `None` when the request calls no tool and reads no resource.
+     */
+    readonly apiJwt: Option.Option<ApiJwt>
+  }
+>()('Connection') {}
+
+export type Admission = Data.TaggedEnum<{
+  Refused: { readonly challenge: HttpChallenge }
+  Admitted: { readonly connection: Connection['Service'] }
+}>
+export const Admission = Data.taggedEnum<Admission>()
+
+const bearerOf = (authorization: string | undefined): Option.Option<string> =>
+  pipe(
+    Option.fromNullishOr(authorization),
+    Option.filter(EffectString.startsWith('Bearer ')),
+    Option.map(EffectString.slice(7))
+  )
+
+const refused = (token: InvalidToken) =>
+  Admission.Refused({ challenge: unauthorized(token) })
+
+type BearerGrant = Effect.Success<
+  ReturnType<OAuthService['Service']['validateBearerToken']>
+>
+
+const admitGranted = Effect.fn('MCP.admitGranted')(function* (
+  granted: BearerGrant,
+  readTargets: Effect.Effect<ReadonlyArray<Target>>
+) {
+  const { userId, scopes, clientRedirectUris } = granted
+  const clientKind = clientKindOf(clientRedirectUris)
+  const token = TokenState.Valid({ scopes })
+  const targets = yield* readTargets
+  const decisions = Array.map(targets, (target) =>
+    decide(target, token, clientKind)
+  )
+  const challenge = httpChallengeOf(decisions)
+  if (Option.isSome(challenge)) {
+    return Admission.Refused({ challenge: challenge.value })
+  }
+
+  const callsApi = Array.some(
+    Array.zip(targets, decisions),
+    ([target, decision]) => target._tag !== 'Open' && decision._tag === 'Allow'
+  )
+  if (!callsApi) {
+    return Admission.Admitted({
+      connection: { userId, scopes, clientKind, apiJwt: Option.none() },
+    })
+  }
+
+  return yield* apiSession(userId).pipe(
+    Effect.map((apiJwt) =>
+      Admission.Admitted({
+        connection: { userId, scopes, clientKind, apiJwt: Option.some(apiJwt) },
+      })
+    ),
+    Effect.catchTags({
+      NoApiSession: (state) => Effect.succeed(refused(state)),
+      ApiSessionEnded: (state) => Effect.succeed(refused(state)),
+    })
+  )
+})
+
+/**
+ * Decides what one request to the MCP endpoint gets, before the transport
+ * dispatches it. `readTargets` runs only for a valid token, and the API is
+ * called only when a message that needs it is allowed.
+ */
+export const admit = Effect.fn('MCP.admit')(function* (
+  authorization: string | undefined,
+  readTargets: Effect.Effect<ReadonlyArray<Target>>
+) {
+  const oauthService = yield* OAuthService
+
+  const bearer = bearerOf(authorization)
+  if (Option.isNone(bearer)) {
+    return refused(TokenState.Missing())
+  }
+
+  return yield* oauthService.validateBearerToken(bearer.value).pipe(
+    Effect.flatMap((granted) => admitGranted(granted, readTargets)),
+    Effect.catchTags({
+      AccessTokenNotFound: () => Effect.succeed(refused(TokenState.Unknown())),
+      AccessTokenExpired: () => Effect.succeed(refused(TokenState.Expired())),
+    })
+  )
+})
+
+interface Authorized {
   readonly jwt: string
   readonly userId: string
 }
 
 /**
- * Resolve the API JWT and userId from the bearer token in the current
- * HTTP request.
- *
- * 1. Validate the OAuth bearer token → userId
- * 2. Look up stored API credentials for that user
- * 3. If the API JWT is expired (or forceRefresh), refresh transparently
- * 4. Return { jwt, userId }
+ * What a tool or a resource gets from the connection the guard resolved.
+ * A request that did not pass the guard has no connection and is refused.
  */
-const resolveAuth = Effect.fn('MCP.resolveAuth')(function* (
-  scope: Scope,
-  forceRefresh: boolean
-) {
-  // MCP tool handlers are typed without HttpServerRequest; the HTTP transport
-  // provides it at runtime, and its absence means no bearer token.
-  const request = yield* Effect.serviceOption(
-    HttpServerRequest.HttpServerRequest
-  )
-  const oauthService = yield* OAuthService
-  const repo = yield* OAuthRepository
-
-  const authHeader = Option.getOrUndefined(
-    Option.flatMapNullishOr(request, (r) => r.headers.authorization)
-  )
-  if (!authHeader || !pipe(authHeader, EffectString.startsWith('Bearer '))) {
-    return yield* new OAuthError({
-      error: 'invalid_token',
-      error_description: 'Authentication required',
-    })
-  }
-
-  const token = pipe(authHeader, EffectString.slice(7))
-  const validation = yield* oauthService.validateBearerToken(token)
-  if (!Array.contains(validation.scopes, scope)) {
-    return yield* new OAuthError({
-      error: 'insufficient_scope',
-      error_description: `This connection was not granted the ${scope} scope`,
-    })
-  }
-
-  const maybeCreds = yield* repo.getUserApiCredentials(validation.userId)
-  const creds = yield* Effect.fromOption(
-    maybeCreds,
-    () =>
-      new OAuthError({
-        error: 'invalid_token',
-        error_description: 'No API credentials found — please re-authenticate',
-      })
-  )
-
-  const jwt =
-    forceRefresh || isJwtExpired(creds.apiJwt)
-      ? yield* refreshApiJwt(creds)
-      : creds.apiJwt
-
-  return { jwt, userId: validation.userId } satisfies AuthResult
-})
+export const authorizeCall = (
+  target: Target
+): Effect.Effect<Result.Result<Authorized, Refusal>, ExternalServiceError> =>
+  Effect.gen(function* () {
+    const connection = yield* Effect.serviceOption(Connection)
+    if (Option.isNone(connection)) {
+      return Result.fail(unauthorized(TokenState.Missing()))
+    }
+    const { userId, scopes, clientKind, apiJwt } = connection.value
+    const decision = decide(target, TokenState.Valid({ scopes }), clientKind)
+    if (decision._tag !== 'Allow') {
+      return Result.fail(decision)
+    }
+    if (Option.isNone(apiJwt)) {
+      return Result.fail(unauthorized(TokenState.Missing()))
+    }
+    const jwt = yield* Effect.fromResult(apiJwt.value)
+    return Result.succeed({ jwt, userId })
+  })
 
 /**
- * Resolve auth — refreshApiJwt handles 401 retry internally.
- */
-const resolveAuthWithRetry = (scope: Scope) =>
-  resolveAuth(scope, false).pipe(
-    Effect.catchTags({
-      AccessTokenNotFound: (err) =>
-        new OAuthError({
-          error: err.error,
-          error_description: err.error_description,
-        }),
-      AccessTokenExpired: (err) =>
-        new OAuthError({
-          error: err.error,
-          error_description: err.error_description,
-        }),
-      SqlError: () =>
-        new OAuthError({
-          error: 'server_error',
-          error_description: 'Authentication failed',
-        }),
-    })
-  )
-
-/**
- * Provide `CurrentJwt` and `CurrentUserId` into context by resolving
- * the bearer token, failing unless the token was granted `scope`. If the
- * stored API JWT is expired, refreshes it transparently via `refreshApiJwt`.
+ * Provide `CurrentJwt` to a resource read, failing unless the connection
+ * may read `target`.
  */
 export const provideAuth =
-  (scope: Scope) =>
+  (target: Target) =>
   <A, E, R>(
     self: Effect.Effect<A, E, R>
   ): Effect.Effect<
     A,
-    E | OAuthError,
-    | Exclude<Exclude<R, CurrentJwt>, CurrentUserId>
-    | OAuthService
-    | OAuthRepository
-    | ApiClient
+    E | OAuthError | ExternalServiceError,
+    Exclude<R, CurrentJwt>
   > =>
-    pipe(
-      resolveAuthWithRetry(scope),
-      Effect.flatMap((auth) =>
-        pipe(
-          self,
-          Effect.provideService(CurrentJwt, auth.jwt),
-          Effect.provideService(CurrentUserId, auth.userId)
-        )
-      )
-    )
+    Effect.gen(function* () {
+      const access = yield* authorizeCall(target)
+      if (Result.isFailure(access)) {
+        return yield* new OAuthError({
+          error:
+            access.failure._tag === 'Challenge401'
+              ? 'invalid_token'
+              : 'insufficient_scope',
+          error_description: refusalText(access.failure),
+        })
+      }
+      return yield* Effect.provideService(self, CurrentJwt, access.success.jwt)
+    })

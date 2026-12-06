@@ -1,4 +1,9 @@
 import {
+  Decision,
+  protectedResourceMetadataUrl,
+  wwwAuthenticate,
+} from '@lily/mcp/auth/challenge'
+import {
   authorizationServerMetadata,
   ClientRegistrationBody,
   mcpManifest,
@@ -11,7 +16,10 @@ import {
   RATE_LIMITED_ROUTES,
   type RateLimitPolicy,
 } from '@lily/mcp/rate-limit'
-import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
+import {
+  FIXED_RESOURCES,
+  RESOURCE_TEMPLATES,
+} from '@lily/mcp/resources/registry'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/shared/auth'
@@ -68,12 +76,33 @@ const toolScopeTable = pipe(
 
 const bearerChallenge = (serverUrl: string) => ({
   ...problem(
-    'The request has no bearer token. The challenge names the protected resource metadata, where the OAuth flow starts.'
+    'The request has no bearer token (`unauthorized`), or its token is unknown, expired or revoked, or the Lily session behind it ended (`invalid_token`). The challenge names the protected resource metadata, where the OAuth flow starts, and for `invalid_token` it adds `error` and `error_description`.'
   ),
   headers: {
     'WWW-Authenticate': {
       schema: { type: 'string' },
-      example: `Bearer resource_metadata="${serverUrl}/.well-known/oauth-protected-resource"`,
+      example: `Bearer resource_metadata="${protectedResourceMetadataUrl(serverUrl)}"`,
+    },
+  },
+})
+
+const scopeChallenge = (serverUrl: string) => ({
+  ...problem(
+    'Either the token lacks the scope that a `tools/call` or `resources/read` needs (`insufficient_scope`, with the `WWW-Authenticate` challenge), or the request carries an `Origin` header that the server does not allow (`forbidden`, without it).'
+  ),
+  headers: {
+    'WWW-Authenticate': {
+      description:
+        'Sent with `insufficient_scope`. `scope` lists every scope the connection needs.',
+      schema: { type: 'string' },
+      example: wwwAuthenticate(
+        Decision.Challenge403({
+          scope: ['plants:read', 'plants:write'],
+          description:
+            'The care_plant tool needs the plants:write scope, which this connection was not granted.',
+        }),
+        protectedResourceMetadataUrl(serverUrl)
+      ),
     },
   },
 })
@@ -221,7 +250,11 @@ Versions and deprecation: the MCP protocol version is agreed at \`initialize\` a
           summary: 'Send a JSON-RPC message to the MCP server',
           description: `MCP over Streamable HTTP. Send \`initialize\` first, without an \`Mcp-Session-Id\`. The response carries the session id, and every later message must send it back. Send \`Accept: application/json, text/event-stream\`.
 
-Any access token from this server's OAuth flow opens the endpoint. The scope a call needs depends on the tool, and the server checks it when the tool runs. A token that is unknown, expired or lacks the scope ends the call with a tool result whose \`isError\` is true, not with an HTTP error. Reading the plant and care schedule resources needs \`${RESOURCE_SCOPE}\`. \`x-mcp-tool-scopes\` holds the same table as this one.
+Every message needs a valid access token from this server's OAuth flow, \`initialize\` and \`tools/list\` included. A token that is unknown, expired or revoked, or whose Lily session ended, gets a 401 whose challenge says \`error="invalid_token"\`.
+
+The scope a call needs depends on the tool, and the server checks it before the tool runs. A \`tools/call\` or \`resources/read\` that the token's scopes do not cover gets a 403 whose challenge says \`error="insufficient_scope"\` and lists in \`scope\` every scope the connection needs: the ones it holds and the missing one. Authorize again with that list, then send the call again. A client that registered a redirect URI on \`chatgpt.com\` gets the same challenge for a tool in the 200 result instead, as \`_meta["mcp/www_authenticate"]\` next to \`isError: true\`. In a batch, one message refused with a 401 or 403 refuses the whole batch and no message runs. A refusal that travels in a tool result leaves the other messages of the batch to run.
+
+Reading a plant resource needs \`${RESOURCE_TEMPLATES.plant.scope}\`, and the care schedule resource needs \`${FIXED_RESOURCES['care-schedule'].scope}\`. \`tools/list\` returns every tool whatever the scopes, each with its scope in \`_meta.securitySchemes\`. \`x-mcp-tool-scopes\` holds the same table as this one.
 
 | Tool | Scope |
 |---|---|
@@ -294,9 +327,7 @@ ${toolScopeTable}`,
               },
             },
             '401': bearerChallenge(serverUrl),
-            '403': problem(
-              'The request carries an `Origin` header that the server does not allow.'
-            ),
+            '403': scopeChallenge(serverUrl),
             '404': problem(
               'The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again.'
             ),
@@ -312,10 +343,10 @@ ${toolScopeTable}`,
           tags: ['mcp'],
           summary: 'Check that the MCP endpoint accepts the bearer token',
           description:
-            'Answers 200 with an empty body to a request that carries a bearer token. The server opens no event stream on GET.',
+            'Answers 200 with an empty body to a request that carries a valid access token. The server opens no event stream on GET.',
           security: [{ oauth2: [] }],
           responses: {
-            '200': { description: 'The request carried a bearer token.' },
+            '200': { description: 'The request carried a valid access token.' },
             '401': bearerChallenge(serverUrl),
           },
         },

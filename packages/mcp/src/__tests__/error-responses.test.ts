@@ -1,21 +1,17 @@
-import { startMcpServer } from '@lily/mcp/__tests__/server'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { SERVER_URL, startApp } from '@lily/mcp/__tests__/app'
+import { afterAll, describe, expect, it } from 'vitest'
 
-let baseUrl = ''
-let stop = () => {}
+const baseUrl = SERVER_URL
+const app = startApp()
 
-beforeAll(async () => {
-  ;({ baseUrl, stop } = await startMcpServer())
-}, 15_000)
-
-afterAll(() => stop())
+afterAll(() => app.dispose())
 
 const send = (
   method: string,
   path: string,
   headers: Record<string, string> = {},
   body: string | null = null
-) => fetch(`${baseUrl}${path}`, { method, headers, body })
+) => app.handler(new Request(`${baseUrl}${path}`, { method, headers, body }))
 
 const expectProblem = async (
   response: Response,
@@ -38,7 +34,7 @@ const expectProblem = async (
 }
 
 const MCP_REQUEST = {
-  authorization: 'Bearer any-token',
+  authorization: 'Bearer token-all',
   'content-type': 'application/json',
   accept: 'application/json, text/event-stream',
 }
@@ -88,7 +84,7 @@ describe('error responses of the MCP host', () => {
 
   it('answers a route of the MCP path that does not exist with a 404 problem once a bearer is sent', async () => {
     await expectProblem(
-      await send('GET', '/mcp/apps', { authorization: 'Bearer any-token' }),
+      await send('GET', '/mcp/apps', { authorization: 'Bearer token-all' }),
       404,
       'Not Found',
       'not_found'
