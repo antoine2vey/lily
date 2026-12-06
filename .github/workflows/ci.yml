@@ -60,7 +60,7 @@ jobs:
               - 'scripts/quint.env'
               - '.github/workflows/ci.yml'
       # The PR run that passed on this exact tree already ran integration,
-      # zone-rules, web and models. main still runs checks and app, whose Turbo cache writes PR runs read.
+      # zone-rules, web and models. main still runs checks and test, whose Turbo cache writes PR runs read.
       - name: Reuse a passing PR run on the same tree
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -76,7 +76,7 @@ jobs:
           echo "pr_run=$url" >> "$GITHUB_OUTPUT"
 
   checks:
-    name: Lint · Typecheck · Test · Build
+    name: Lint · Typecheck · Build
     # Four real cores, against two hyperthreaded ones on the x64 runner.
     runs-on: ubuntu-24.04-arm
     steps:
@@ -91,16 +91,16 @@ jobs:
       - name: Check the AASA and assetlinks.json
         run: bun packages/web/scripts/check-well-known.ts
       - name: Run Turbo pipeline
-        run: bun x turbo run lint tsc test build --filter=!@lily/app
+        run: bun x turbo run lint tsc build
       - name: Check no tsc task writes a file another task reads
         run: bash scripts/check-tsc-outputs.sh
       - name: Check bundle sizes
         run: bash scripts/check-bundle-sizes.sh
 
-  # The app's tasks, which the checks job leaves out. Jest alone is as much
-  # work as every other task together, so it gets four cores of its own.
-  app:
-    name: App · Lint · Typecheck · Test
+  # The one task the checks job leaves out. The tests are as much work as every
+  # other task together and need no build, so they get four cores of their own.
+  test:
+    name: Test
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
@@ -114,7 +114,7 @@ jobs:
           key: jest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'packages/app/babel.config.js', 'packages/app/jest.config.js') }}
           restore-keys: jest-${{ runner.os }}-${{ runner.arch }}-
       - name: Run Turbo pipeline
-        run: bun x turbo run lint tsc test build --filter=@lily/app
+        run: bun x turbo run test
 
   # One runner per check, and the join check split over four, so the browser
   # checks take as long as the slowest one, not their sum.
@@ -315,21 +315,21 @@ jobs:
   summary:
     name: CI summary
     if: always()
-    needs: [changes, checks, app, docs, integration, zone-rules, web, models]
+    needs: [changes, checks, test, docs, integration, zone-rules, web, models]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required jobs
         run: |
           changes='${{ needs.changes.result }}'
           checks='${{ needs.checks.result }}'
-          app='${{ needs.app.result }}'
+          test='${{ needs.test.result }}'
           docs='${{ needs.docs.result }}'
           integration='${{ needs.integration.result }}'
           zone_rules='${{ needs.zone-rules.result }}'
           web='${{ needs.web.result }}'
           models='${{ needs.models.result }}'
           pr_run='${{ needs.changes.outputs.pr_run }}'
-          echo "changes=$changes checks=$checks app=$app docs=$docs integration=$integration zone-rules=$zone_rules web=$web models=$models pr_run=$pr_run"
+          echo "changes=$changes checks=$checks test=$test docs=$docs integration=$integration zone-rules=$zone_rules web=$web models=$models pr_run=$pr_run"
           if [ "$changes" != 'success' ]; then
             echo '::error::changes job did not succeed'
             exit 1
@@ -338,8 +338,8 @@ jobs:
             echo '::error::checks job did not succeed'
             exit 1
           fi
-          if [ "$app" != 'success' ]; then
-            echo '::error::app job did not succeed'
+          if [ "$test" != 'success' ]; then
+            echo '::error::test job did not succeed'
             exit 1
           fi
           if [ "$docs" != 'success' ]; then
