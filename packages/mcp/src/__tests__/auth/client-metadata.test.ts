@@ -56,16 +56,19 @@ const fakeNetwork = ({
   answer?: (url: URL) => Effect.Effect<DocumentResponse>
 } = {}) => {
   const lookups: string[] = []
-  const requests: Array<{ url: string; address: ResolvedAddress }> = []
+  const requests: Array<{
+    url: string
+    addresses: ReadonlyArray<ResolvedAddress>
+  }> = []
   const layer = Layer.succeed(ClientMetadataNetwork, {
     lookup: (hostname) =>
       Effect.sync(() => {
         lookups.push(hostname)
         return addresses
       }),
-    get: (url, address) =>
+    get: (url, addresses) =>
       Effect.suspend(() => {
-        requests.push({ url: url.href, address })
+        requests.push({ url: url.href, addresses })
         return answer(url)
       }),
   })
@@ -108,7 +111,7 @@ describe('ClientMetadata.resolve', () => {
       Exit.succeed({ client_id: CLIENT_ID, redirect_uris: [REDIRECT_URI] })
     )
     expect(network.lookups).toEqual(['client.example'])
-    expect(network.requests).toEqual([{ url: CLIENT_ID, address: PUBLIC }])
+    expect(network.requests).toEqual([{ url: CLIENT_ID, addresses: [PUBLIC] }])
   })
 
   it("accepts Claude's published document, whose grant types include one Lily does not serve", async () => {
@@ -246,7 +249,31 @@ describe('ClientMetadata.resolve', () => {
     const exit = await run(resolve(CLIENT_ID), network)
 
     expect(Exit.isSuccess(exit)).toBe(true)
-    expect(network.requests).toEqual([{ url: CLIENT_ID, address }])
+    expect(network.requests).toEqual([{ url: CLIENT_ID, addresses: [address] }])
+  })
+
+  it('hands every vetted address to the connection, so it can fall back from IPv6 to IPv4', async () => {
+    const addresses: ReadonlyArray<ResolvedAddress> = [
+      { address: '2607:6bc0::10', family: 6 },
+      PUBLIC,
+    ]
+    const network = fakeNetwork({ addresses })
+
+    await run(resolve(CLIENT_ID), network)
+
+    expect(network.requests).toEqual([{ url: CLIENT_ID, addresses }])
+  })
+
+  it('refuses a host with no address', async () => {
+    const network = fakeNetwork({ addresses: [] })
+
+    const exit = await run(resolve(CLIENT_ID), network)
+
+    expect(failureOf(exit)).toMatchObject({
+      _tag: 'ClientMetadataError',
+      reason: 'unreachable',
+    })
+    expect(network.requests).toEqual([])
   })
 
   it('allows loopback only when CLIENT_METADATA_ALLOW_LOOPBACK is set, and never other private ranges', async () => {
