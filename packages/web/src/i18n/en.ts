@@ -1,3 +1,5 @@
+import { scopeLines } from './scope-lines'
+
 export const en = {
   metadata: {
     title: 'Lily: Plant Care App with Smart Watering Reminders',
@@ -1209,15 +1211,7 @@ export const en = {
         'To approve the connection, enter the email address of your Lily account. Lily sends a sign-in link to that address. Open it in the same browser to finish connecting.',
         {
           title: 'Scopes',
-          list: [
-            'plants:read: read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
-            'plants:write: log a care action, add and edit a plant, look up its species in the plant catalog, and create a room',
-            'plants:delete: delete a plant, mark a plant as dead, and delete a care log',
-            'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
-            "knowledge:read: search Lily's plant care knowledge base",
-            'account:read: read your profile, your settings, your vacation and your subscription plan',
-            'account:write: change your reminder settings and your vacation',
-          ],
+          list: scopeLines('en'),
         },
         'A client that asks for no scope gets all seven. No tool needs photos:write yet.',
       ],

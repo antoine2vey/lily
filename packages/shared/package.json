@@ -35,6 +35,10 @@
       "types": "./src/domains/auth/tool-access.ts",
       "default": "./src/domains/auth/tool-access.ts"
     },
+    "./auth/scope-descriptions": {
+      "types": "./src/domains/auth/scope-descriptions.ts",
+      "default": "./src/domains/auth/scope-descriptions.ts"
+    },
     "./care-log": {
       "types": "./src/domains/care-log/schema.ts",
       "default": "./src/domains/care-log/schema.ts"
