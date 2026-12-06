@@ -19,11 +19,11 @@ const logLine = (log: CareLogHistoryItem) => {
     Option.map((username) => ` by ${inlineCode(username)}`),
     Option.getOrElse(() => '')
   )
-  return `- ${log.careDay}: ${log.type}${by}${notesSuffix(log.notes)}`
+  return `- ${log.careDay}: ${log.type}${by}${notesSuffix(log.notes)} (log ID: ${log.id})`
 }
 
 const activityLine = (activity: RecentActivity) =>
-  `- ${activity.careDay}: ${activity.type} · **${escapeInlineMarkdown(activity.plantName)}** (ID: ${activity.plantId})${notesSuffix(activity.notes)}`
+  `- ${activity.careDay}: ${activity.type} · **${escapeInlineMarkdown(activity.plantName)}** (ID: ${activity.plantId})${notesSuffix(activity.notes)} (log ID: ${activity.id})`
 
 const NO_PLANT_CARE = 'No care has been logged for this plant yet.'
 

@@ -79,7 +79,7 @@ describe('list_rooms', () => {
 
     expect(result).toEqual({
       isError: false,
-      text: 'You have no rooms yet. Add rooms in the Lily app to group your plants.',
+      text: 'You have no rooms yet. Create one with create_room to group your plants.',
     })
   })
 
