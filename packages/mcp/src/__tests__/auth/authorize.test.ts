@@ -1,5 +1,9 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import {
+  ClientMetadata,
+  ClientMetadataError,
+} from '@lily/mcp/auth/client-metadata'
+import {
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
@@ -12,6 +16,9 @@ import { afterAll, describe, expect, it } from 'vitest'
 const SERVER_URL = 'http://localhost:3001'
 const REDIRECT_URI = 'https://chatgpt.com/connector_platform_oauth_redirect'
 
+const DOCUMENT_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+const DOCUMENT_REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback'
+
 const client: OAuthClient = {
   client_id: 'web',
   client_name: 'ChatGPT',
@@ -22,6 +29,17 @@ const { handler, dispose } = HttpRouter.toWebHandler(
   OAuthRoutes.pipe(
     Layer.provideMerge(
       OAuthServiceLive.pipe(
+        Layer.provide(
+          Layer.mock(ClientMetadata)({
+            resolve: (url) =>
+              url === DOCUMENT_CLIENT_ID
+                ? Effect.succeed({
+                    client_id: url,
+                    redirect_uris: [DOCUMENT_REDIRECT_URI],
+                  })
+                : Effect.fail(new ClientMetadataError({ reason: 'status' })),
+          })
+        ),
         Layer.provideMerge(
           Layer.mock(OAuthRepository)({
             getClient: (id) =>
@@ -101,5 +119,44 @@ describe('GET /oauth/authorize', () => {
     expect(response.status).toBe(400)
     expect(response.headers.get('location')).toBeNull()
     expect(await response.json()).toMatchObject({ error: 'invalid_request' })
+  })
+
+  it('accepts a metadata document client_id and the redirect URI its document lists', async () => {
+    const params = {
+      ...validParams,
+      client_id: DOCUMENT_CLIENT_ID,
+      redirect_uri: DOCUMENT_REDIRECT_URI,
+    }
+    const response = await authorize(params)
+
+    expect(response.status).toBe(302)
+    const location = new URL(response.headers.get('location') ?? '')
+    expect(Object.fromEntries(location.searchParams)).toEqual(params)
+  })
+
+  it('refuses a metadata document client_id whose document cannot be read', async () => {
+    const response = await authorize({
+      ...validParams,
+      client_id: 'https://unreachable.example/metadata.json',
+    })
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_client',
+      error_description: 'The client metadata document URL did not answer 200',
+    })
+  })
+})
+
+describe('GET /.well-known/oauth-authorization-server', () => {
+  it('tells Claude it may use a client metadata document, as a public client', async () => {
+    const response = await handler(
+      new Request(`${SERVER_URL}/.well-known/oauth-authorization-server`)
+    )
+    const metadata = await response.json()
+
+    expect(metadata.client_id_metadata_document_supported).toBe(true)
+    expect(metadata.token_endpoint_auth_methods_supported).toContain('none')
   })
 })

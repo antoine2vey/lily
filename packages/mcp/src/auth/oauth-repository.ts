@@ -7,6 +7,7 @@ import {
   oauthUserApiCredentials,
   rateLimits,
 } from '@lily/db/schema'
+import type { ClientMetadataUrl } from '@lily/mcp/auth/client-metadata'
 import { eq, sql } from 'drizzle-orm'
 import { Array, Context, DateTime, Effect, Layer, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -72,6 +73,14 @@ export interface IOAuthRepository {
       readonly client_id_issued_at?: number | undefined
     }
   ) => Effect.Effect<OAuthClient, SqlError>
+  /**
+   * Keeps one row per client metadata document URL, which the codes and
+   * tokens of that client reference. The row holds no metadata: the document
+   * is read from its URL on every authorization.
+   */
+  readonly saveMetadataDocumentClient: (
+    clientId: ClientMetadataUrl
+  ) => Effect.Effect<void, SqlError>
   readonly saveAuthorizationCode: (
     code: AuthorizationCode
   ) => Effect.Effect<void, SqlError>
@@ -234,6 +243,17 @@ export const OAuthRepositoryLive = Layer.effect(
           client_id_issued_at: Math.floor(clientIdIssuedAt.getTime() / 1000),
         } as OAuthClient
       }),
+
+      saveMetadataDocumentClient: (clientId) =>
+        db
+          .insert(oauthClients)
+          .values({
+            clientId,
+            redirectUris: [],
+            tokenEndpointAuthMethod: 'none',
+          })
+          .onConflictDoNothing({ target: oauthClients.clientId })
+          .pipe(Effect.asVoid),
 
       saveAuthorizationCode: (code) =>
         db

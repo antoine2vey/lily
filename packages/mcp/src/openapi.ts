@@ -361,13 +361,16 @@ ${toolScopeTable}`,
               name: 'client_id',
               in: 'query',
               required: true,
+              description:
+                'The `client_id` that registration returned, or the https URL of a client ID metadata document (draft-ietf-oauth-client-id-metadata-document). The server fetches that document and accepts only the redirect URIs it lists.',
               schema: { type: 'string' },
             },
             {
               name: 'redirect_uri',
               in: 'query',
               required: true,
-              description: 'One of the redirect URIs the client registered.',
+              description:
+                'One of the redirect URIs the client registered, or that its metadata document lists.',
               schema: { type: 'string' },
             },
             {
@@ -624,7 +627,7 @@ ${toolScopeTable}`,
       securitySchemes: {
         oauth2: {
           type: 'oauth2',
-          description: `OAuth 2.1 authorization code flow. PKCE with S256 is required. Clients register dynamically (RFC 7591) at ${oauth.registration_endpoint} and use no client secret. Authorization server metadata (RFC 8414): ${serverUrl}/.well-known/oauth-authorization-server.`,
+          description: `OAuth 2.1 authorization code flow. PKCE with S256 is required. A client uses the https URL of its client ID metadata document as its client ID, or registers dynamically (RFC 7591) at ${oauth.registration_endpoint}. Clients use no client secret. Authorization server metadata (RFC 8414): ${serverUrl}/.well-known/oauth-authorization-server.`,
           flows: {
             authorizationCode: {
               authorizationUrl: oauth.authorization_endpoint,
