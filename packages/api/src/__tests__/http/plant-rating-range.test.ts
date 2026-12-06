@@ -137,3 +137,46 @@ describe('plant ratings over HTTP', () => {
     expect(res.status, res.text).toBe(400)
   })
 })
+
+describe('plant request bounds over HTTP', () => {
+  let web: ReturnType<typeof makeHandler>
+
+  const update = async (data: object) => {
+    const form = new FormData()
+    form.append('data', JSON.stringify(data))
+    const res = await web.handler(
+      new Request(
+        `http://lily.test${API_PREFIX}/plants/${crypto.randomUUID()}`,
+        {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${alex}` },
+          body: form,
+        }
+      )
+    )
+    return { status: res.status, text: await res.text() }
+  }
+
+  beforeAll(() => {
+    web = makeHandler()
+  })
+
+  afterAll(async () => {
+    await web.dispose()
+  })
+
+  it.each([
+    ['a misting interval of 1e12 days', { mistingFrequencyDays: 1e12 }],
+    ['a watering interval of 100 000 days', { wateringFrequencyDays: 100_000 }],
+    ['a name of 200 000 characters', { name: 'a'.repeat(200_000) }],
+    ['an empty name', { name: '' }],
+    ['a negative pot width', { potWidthCm: -3 }],
+  ])(
+    'answers 400 to an update with %s, before any plant is read',
+    async (_, data) => {
+      const res = await update(data)
+
+      expect(res.status, res.text).toBe(400)
+    }
+  )
+})
