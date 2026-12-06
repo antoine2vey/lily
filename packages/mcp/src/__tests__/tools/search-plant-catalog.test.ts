@@ -1,11 +1,14 @@
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
+import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import {
   API_PREFIX,
   type CatalogPlant,
   ExternalServiceError,
   Rating,
 } from '@lily/shared'
-import { Array, Effect } from 'effect'
+import { Array, Effect, Layer, Option } from 'effect'
+import { McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
 const species = (overrides: Partial<CatalogPlant> = {}): CatalogPlant => ({
@@ -47,6 +50,26 @@ const search = async (
   )
   return { result, queries }
 }
+
+const listedTool = (name: string) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer
+    return yield* Option.match(
+      Array.findFirst(server.tools, ({ tool }) => tool.name === name),
+      {
+        onNone: () => Effect.die(new Error(`${name} is not listed`)),
+        onSome: ({ tool }) => Effect.succeed(tool),
+      }
+    )
+  }).pipe(
+    Effect.provide(
+      ToolsLayer.pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provide(createMockApiClient())
+      )
+    ),
+    Effect.runPromise
+  )
 
 describe('search_plant_catalog', () => {
   it('lists each matching species with its care needs', async () => {
@@ -112,14 +135,50 @@ describe('search_plant_catalog', () => {
     )
   })
 
+  it('counts the one match it does not show', async () => {
+    const { result } = await search(
+      { query: 'a' },
+      Array.makeBy(11, (i) =>
+        species({ id: `catalog-${i}`, name: `Plant ${i}` })
+      )
+    )
+
+    expect(result.text.split('\n').at(-1)).toBe(
+      '1 more matched. Search with a more precise name to narrow it.'
+    )
+  })
+
+  it('adds no count when it shows every match', async () => {
+    const { result } = await search(
+      { query: 'a' },
+      Array.makeBy(10, (i) =>
+        species({ id: `catalog-${i}`, name: `Plant ${i}` })
+      )
+    )
+
+    expect(result.text).not.toContain('more matched')
+  })
+
+  it('advertises the length bounds of the query in tools/list', async () => {
+    const tool = await listedTool('search_plant_catalog')
+
+    expect(tool.inputSchema.properties).toMatchObject({
+      query: { type: 'string', minLength: 1, maxLength: 100 },
+    })
+  })
+
   it('escapes catalog strings and the echoed query', async () => {
     const found = await search({ query: 'x' }, [
-      species({ name: '**bold** <b>x</b>', scientificName: '_a_' }),
+      species({
+        name: '**bold** <b>x</b>',
+        scientificName: '_a_',
+        category: '**Cat** <i>',
+      }),
     ])
     const missing = await search({ query: '**nothing** <i>' })
 
     expect(found.result.text).toContain(
-      '- **\\*\\*bold\\*\\* \\<b\\>x\\</b\\>** (_\\_a\\__)'
+      '- **\\*\\*bold\\*\\* \\<b\\>x\\</b\\>** (_\\_a\\__): \\*\\*Cat\\*\\* \\<i\\> · '
     )
     expect(missing.result).toEqual({
       isError: false,
