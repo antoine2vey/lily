@@ -1027,10 +1027,24 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
-    name: 'create_plant sends a catalog interval past 365 days',
+    name: 'create_plant sends a catalog interval a connection cannot set',
     file: `${TOOLS}/create-plant.ts`,
     from: '    Option.filter(isFrequency),\n',
     to: '',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant calls every unsettable interval over the limit',
+    file: `${TOOLS}/create-plant.ts`,
+    from: '      days > CARE_INTERVAL_MAX_DAYS\n',
+    to: '      true\n',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant calls an interval over the limit not a whole number',
+    file: `${TOOLS}/create-plant.ts`,
+    from: '      days > CARE_INTERVAL_MAX_DAYS\n',
+    to: '      false\n',
     suite: MCP,
   },
   {

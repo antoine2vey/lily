@@ -9,6 +9,7 @@ import {
   LUMINOSITY_LUX_VALUES,
   PET_TOXICITY_RATING,
 } from '@lily/shared'
+import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
 import { CATALOG } from '@lily/shared/plant-catalog'
 import {
   Array,
@@ -289,10 +290,10 @@ const careLines = (
       ],
       ', '
     )}.`,
-    ...Array.map(
-      beyond,
-      ({ care, days }) =>
-        `The catalog has ${care} every ${days} days, more than the 365 a connection can set, so ${care} has no schedule.`
+    ...Array.map(beyond, ({ care, days }) =>
+      days > CARE_INTERVAL_MAX_DAYS
+        ? `The catalog has ${care} every ${days} days, more than the ${CARE_INTERVAL_MAX_DAYS} a connection can set, so ${care} has no schedule.`
+        : `The catalog's ${care} interval of ${days} days is not a whole number from 1 to ${CARE_INTERVAL_MAX_DAYS}, so ${care} has no schedule.`
     ),
     ...(entry.wateringFrequencyDays === wateringDays
       ? []

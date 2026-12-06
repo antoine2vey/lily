@@ -12,7 +12,16 @@ import {
 } from '@lily/shared'
 import type { EnhancedPlantCreateRequest } from '@lily/shared/plant'
 import { CATALOG } from '@lily/shared/plant-catalog'
-import { Array, Effect, Layer, Option, Order, pipe, Result } from 'effect'
+import {
+  Array,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  pipe,
+  Result,
+  String,
+} from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
@@ -598,36 +607,73 @@ describe('create_plant with a species', () => {
     expect(result.text).not.toContain('catalog')
   })
 
-  it('leaves out a catalog interval past what a connection can set, and says so', async () => {
-    const cactus = catalogEntry({
-      name: 'Cactus',
-      scientificName: 'Cactaceae',
-      wateringFrequencyDays: 21,
-      fertilizationFrequencyDays: 90,
-      repottingFrequencyDays: 730,
-    })
-
-    const result = await addWithSpecies(
-      'Cactaceae',
-      catalogAnswering([cactus]),
-      {
-        wateringFrequencyDays: 14,
-      }
+  it('takes every interval of every catalog species', async () => {
+    const results = await Effect.runPromise(
+      Effect.forEach(CATALOG, ({ scientificName }) =>
+        Effect.promise(() =>
+          addWithSpecies(scientificName, catalogAnswering(servedCatalog('en')))
+        )
+      )
     )
 
     expect(
-      Array.map(result.sent, (body) => [
-        body.fertilizationFrequencyDays,
-        body.repottingFrequencyDays,
-      ])
-    ).toEqual([[90, undefined]])
-    expect(result.text).toContain(
-      'The catalog has repotting every 730 days, more than the 365 a connection can set, so repotting has no schedule.'
-    )
-    expect(result.text).toContain(
-      'The catalog waters this species every 21 days.'
-    )
+      Array.filter(
+        results,
+        ({ text }) =>
+          !String.includes('by its scientific name.')(text) ||
+          String.includes('has no schedule')(text) ||
+          String.includes('interval of')(text)
+      )
+    ).toEqual([])
+    expect(
+      Array.flatMap(results, ({ sent }) =>
+        Array.map(sent, (body) => body.repottingFrequencyDays)
+      )
+    ).toContain(730)
   })
+
+  it.each([
+    [
+      900,
+      'The catalog has repotting every 900 days, more than the 730 a connection can set, so repotting has no schedule.',
+    ],
+    [
+      0,
+      "The catalog's repotting interval of 0 days is not a whole number from 1 to 730, so repotting has no schedule.",
+    ],
+    [
+      2.5,
+      "The catalog's repotting interval of 2.5 days is not a whole number from 1 to 730, so repotting has no schedule.",
+    ],
+  ])(
+    'leaves out a catalog interval of %s days, which a connection cannot set, and says why',
+    async (days, line) => {
+      const cactus = catalogEntry({
+        name: 'Cactus',
+        scientificName: 'Cactaceae',
+        wateringFrequencyDays: 21,
+        fertilizationFrequencyDays: 90,
+        repottingFrequencyDays: days,
+      })
+
+      const result = await addWithSpecies(
+        'Cactaceae',
+        catalogAnswering([cactus]),
+        { wateringFrequencyDays: 14 }
+      )
+
+      expect(
+        Array.map(result.sent, (body) => [
+          body.fertilizationFrequencyDays,
+          body.repottingFrequencyDays,
+        ])
+      ).toEqual([[90, undefined]])
+      expect(result.text).toContain(line)
+      expect(result.text).toContain(
+        'The catalog waters this species every 21 days.'
+      )
+    }
+  )
 
   it('gives a matched entry without a light need bright indirect light', async () => {
     const result = await addWithSpecies(
