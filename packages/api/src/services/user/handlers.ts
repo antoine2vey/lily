@@ -1,6 +1,9 @@
 import type { Api } from '@lily/api/api'
 import { withInfraErrorsAsDefect } from '@lily/api/services/helpers/error-handling'
-import { settingsWithinGrant } from '@lily/api/services/user/connection-settings'
+import {
+  settingsReply,
+  settingsWithinGrant,
+} from '@lily/api/services/user/connection-settings'
 import { deleteAccount } from '@lily/api/services/user/endpoints/delete-account'
 import { getUserSettings } from '@lily/api/services/user/endpoints/get-user-settings'
 import { updateUserSettings } from '@lily/api/services/user/endpoints/update-user-settings'
@@ -17,6 +20,7 @@ export const UsersApiLive = (api: Api) =>
       .handle('updateUserSettings', ({ payload }) =>
         settingsWithinGrant(payload).pipe(
           Effect.flatMap(updateUserSettings),
+          Effect.flatMap((stored) => settingsReply(payload, stored)),
           withInfraErrorsAsDefect
         )
       )
