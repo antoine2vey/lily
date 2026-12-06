@@ -1,0 +1,118 @@
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
+import { OAuthService } from '@lily/mcp/auth/oauth-service'
+import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import { Array, Layer, Option, Record } from 'effect'
+import { McpProtocol, McpServer } from 'effect/ai'
+import { HttpRouter } from 'effect/http'
+import { afterAll, describe, expect, it } from 'vitest'
+
+const { handler, dispose } = HttpRouter.toWebHandler(
+  ToolsLayer.pipe(
+    Layer.provideMerge(
+      McpServer.layerHttp({
+        name: 'lily-test',
+        version: '1.0.0',
+        path: '/mcp',
+        protocols: [McpProtocol.v2025_06_18],
+      })
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        createMockApiClient(),
+        Layer.mock(OAuthService)({}),
+        Layer.mock(OAuthRepository)({})
+      )
+    )
+  ),
+  { disableLogger: true }
+)
+
+afterAll(dispose)
+
+const rpc = (body: object, sessionId?: string) =>
+  handler(
+    new Request('http://test.local/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(sessionId === undefined ? {} : { 'mcp-session-id': sessionId }),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+    })
+  )
+
+const listTools = async () => {
+  const init = await rpc({
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'annotations-test', version: '1.0.0' },
+    },
+  })
+  expect(init.status).toBe(200)
+  const sessionId = Option.getOrUndefined(
+    Option.fromNullishOr(init.headers.get('mcp-session-id'))
+  )
+  await rpc({ method: 'notifications/initialized' }, sessionId)
+  const response = await rpc({ id: 2, method: 'tools/list' }, sessionId)
+  expect(response.status).toBe(200)
+  const { result } = (await response.json()) as {
+    result: {
+      tools: ReadonlyArray<{
+        name: string
+        title?: string
+        annotations?: Record<string, unknown>
+      }>
+    }
+  }
+  return result.tools
+}
+
+const read = (title: string) => ({
+  title,
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+})
+
+const add = (title: string) => ({
+  title,
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+})
+
+describe('tools/list annotations', () => {
+  it('gives every tool a title and all four hints', async () => {
+    const tools = await listTools()
+
+    expect(
+      Record.fromEntries(
+        Array.map(tools, (tool) => [tool.name, tool.annotations])
+      )
+    ).toEqual({
+      list_plants: read('List plants'),
+      get_plant_details: read('Get plant details'),
+      get_care_tasks: read('Get care tasks'),
+      get_overdue_plants: read('Get overdue plants'),
+      care_plant: add('Log plant care'),
+      create_plant: add('Add a plant'),
+      ask_plant_question: read('Ask a plant care question'),
+    })
+  })
+
+  it('repeats the title at the top level of each tool', async () => {
+    const tools = await listTools()
+
+    for (const tool of tools) {
+      expect(tool.title, tool.name).toBeTypeOf('string')
+      expect(tool.title, tool.name).toBe(tool.annotations?.title)
+    }
+  })
+})

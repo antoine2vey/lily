@@ -1,9 +1,43 @@
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
 import { PlantFilter } from '@lily/shared'
-import { Schema } from 'effect'
+import { Context, Schema } from 'effect'
 import { Tool } from 'effect/ai'
 
 export const PlantId = Schema.String.check(Schema.isGUID())
+
+/**
+ * Every tool states all four hints, because the library defaults are
+ * `destructiveHint: true` and `openWorldHint: true`.
+ */
+interface ToolHints {
+  readonly title: string
+  readonly readOnly: boolean
+  readonly destructive: boolean
+  readonly idempotent: boolean
+  readonly openWorld: boolean
+}
+
+const READS = {
+  readOnly: true,
+  destructive: false,
+  idempotent: true,
+  openWorld: false,
+} as const
+
+const ADDS = {
+  readOnly: false,
+  destructive: false,
+  idempotent: false,
+  openWorld: false,
+} as const
+
+const hints = (h: ToolHints) =>
+  Context.make(Tool.Title, h.title).pipe(
+    Context.add(Tool.Readonly, h.readOnly),
+    Context.add(Tool.Destructive, h.destructive),
+    Context.add(Tool.Idempotent, h.idempotent),
+    Context.add(Tool.OpenWorld, h.openWorld)
+  )
 
 export const ListPlants = Tool.make('list_plants', {
   description:
@@ -15,7 +49,7 @@ export const ListPlants = Tool.make('list_plants', {
     }),
   }),
 })
-  .annotate(Tool.Readonly, true)
+  .annotateMerge(hints({ title: 'List plants', ...READS }))
   .annotate(Tool.Meta, widgetMeta(WidgetUri.plantList))
 
 export const GetPlantDetails = Tool.make('get_plant_details', {
@@ -27,21 +61,21 @@ export const GetPlantDetails = Tool.make('get_plant_details', {
     }),
   }),
 })
-  .annotate(Tool.Readonly, true)
+  .annotateMerge(hints({ title: 'Get plant details', ...READS }))
   .annotate(Tool.Meta, widgetMeta(WidgetUri.plantDetails))
 
 export const GetCareTasks = Tool.make('get_care_tasks', {
   description:
     'Get pending care tasks grouped by overdue, today, and upcoming (7-day window).',
 })
-  .annotate(Tool.Readonly, true)
+  .annotateMerge(hints({ title: 'Get care tasks', ...READS }))
   .annotate(Tool.Meta, widgetMeta(WidgetUri.careTasks))
 
 export const GetOverduePlants = Tool.make('get_overdue_plants', {
   description:
     'Lists plants that are overdue for care with details on what needs attention.',
 })
-  .annotate(Tool.Readonly, true)
+  .annotateMerge(hints({ title: 'Get overdue plants', ...READS }))
   .annotate(Tool.Meta, widgetMeta(WidgetUri.careTasks))
 
 export const CarePlant = Tool.make('care_plant', {
@@ -63,7 +97,9 @@ export const CarePlant = Tool.make('care_plant', {
       description: 'Optional notes about the care',
     }),
   }),
-}).annotate(Tool.Meta, widgetMeta(WidgetUri.careFeedback))
+})
+  .annotateMerge(hints({ title: 'Log plant care', ...ADDS }))
+  .annotate(Tool.Meta, widgetMeta(WidgetUri.careFeedback))
 
 const PLANT_NAME_MAX_LENGTH = 100
 
@@ -95,7 +131,7 @@ export const CreatePlant = Tool.make('create_plant', {
         "True to add the plant to the user's Canopy, the household they share plants with, so every member gets its reminders. Defaults to false, which adds it to the user's own plants.",
     }),
   }),
-}).annotate(Tool.Destructive, false)
+}).annotateMerge(hints({ title: 'Add a plant', ...ADDS }))
 
 export const AskPlantQuestion = Tool.make('ask_plant_question', {
   description:
@@ -108,4 +144,4 @@ export const AskPlantQuestion = Tool.make('ask_plant_question', {
       description: 'Optional plant name to focus the search (e.g. "Monstera")',
     }),
   }),
-}).annotate(Tool.Readonly, true)
+}).annotateMerge(hints({ title: 'Ask a plant care question', ...READS }))

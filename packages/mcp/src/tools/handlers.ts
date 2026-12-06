@@ -71,6 +71,7 @@ const toMcpTool = (tool: Tool.Any) =>
           description: Tool.getDescription(tool),
           inputSchema,
           annotations: {
+            title: Context.getOrUndefined(tool.annotations, Tool.Title),
             readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
             destructiveHint: Context.get(tool.annotations, Tool.Destructive),
             idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
