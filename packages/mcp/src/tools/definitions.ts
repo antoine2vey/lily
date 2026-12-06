@@ -142,13 +142,13 @@ const trimmedName = (maxLength: number, example: string) =>
     )
   )
 
-const FrequencyDays = Schema.Int.check(
+export const FrequencyDays = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS })
 )
 
 export const CreatePlant = Tool.make('create_plant', {
   description:
-    'Add a plant to Lily with a watering schedule. Its first watering is due today.',
+    "Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. Lily looks it up in its plant catalog and takes the plant's other care from the entry it finds. This tool takes no image.",
   parameters: Schema.Struct({
     name: storedText(
       `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`
@@ -163,9 +163,21 @@ export const CreatePlant = Tool.make('create_plant', {
     wateringFrequencyDays: FrequencyDays.annotate({
       description: 'Days between waterings',
     }),
+    species: Schema.optionalKey(
+      Schema.String.annotate({
+        description: `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Lily matches the scientific name first, then the common name, then the closest catalog entry, and the result says which it used.`,
+      }).pipe(
+        Schema.decodeTo(
+          Schema.Trim.check(
+            Schema.isNonEmpty(),
+            Schema.isMaxLength(PLANT_NAME_MAX_LENGTH)
+          )
+        )
+      )
+    ),
     petSafe: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'True when the plant is safe for cats and dogs. Defaults to false.',
+        "True when the plant is safe for cats and dogs. Without it, a plant matched in the catalog takes the catalog's pet safety, and any other plant is not marked safe.",
     }),
     canopy: Schema.optionalKey(Schema.Boolean).annotate({
       description:

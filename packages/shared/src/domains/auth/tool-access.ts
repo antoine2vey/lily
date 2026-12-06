@@ -52,7 +52,10 @@ export const TOOL_ACCESS = {
   },
   get_overdue_plants: { scope: 'plants:read', endpoints: ['plants.getPlants'] },
   care_plant: { scope: 'plants:write', endpoints: ['plants.carePlant'] },
-  create_plant: { scope: 'plants:write', endpoints: ['plants.createPlant'] },
+  create_plant: {
+    scope: 'plants:write',
+    endpoints: ['plants.createPlant', 'plantCatalog.getPlantCatalog'],
+  },
   ask_plant_question: {
     scope: 'knowledge:read',
     endpoints: ['knowledge.queryKnowledge'],

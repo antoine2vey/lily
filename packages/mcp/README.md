@@ -30,7 +30,7 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `list_plants` | The user's living plants, the plants they look after for someone else and their canopy's plants. A filter narrows it to the plants that need attention or are overdue, or lists the dead plants instead. Widget. |
 | `get_plant_details` | A plant's details and its recent care logs. Widget. |
 | `care_plant` | Records a watering, fertilization, misting or repotting. Widget. |
-| `create_plant` | Adds a plant with a watering schedule, to the user's canopy when `canopy` is true. Text only. |
+| `create_plant` | Adds a plant with a watering schedule, to the user's canopy when `canopy` is true. An optional `species`, which the model reads from a photo the user shares, is looked up in the plant catalog: the scientific name first, then the common name, then the first result. The plant takes that entry's other care, and the result names the entry, or says that none matched or that the catalog could not be checked. The tool takes no image. Text only. |
 | `update_plant` | Changes a plant's name, room and care intervals. A `null` fertilization, misting or repotting interval stops that care. Text only. |
 | `create_room` | Creates a room, in the user's canopy when `canopy` is true. Text only. |
 | `mark_plant_dead` | Marks a plant as dead with a cause and a note. Destructive. Text only. |
