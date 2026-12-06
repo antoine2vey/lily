@@ -3,12 +3,12 @@ import {
   oauthAccessTokens,
   oauthAuthorizationCodes,
   oauthClients,
+  oauthConnectionApiCredentials,
   oauthRefreshTokens,
-  oauthUserApiCredentials,
   rateLimits,
 } from '@lily/db/schema'
 import type { ClientMetadataUrl } from '@lily/mcp/auth/client-metadata'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { Array, Context, DateTime, Effect, Layer, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
@@ -62,8 +62,14 @@ export interface RefreshToken {
   readonly resource?: string | undefined
 }
 
-export interface UserApiCredentials {
+/** One connection, a user signed in through one OAuth client. */
+export interface ConnectionKey {
   readonly userId: string
+  readonly clientId: string
+}
+
+/** The API session of one connection, limited to the scopes it was granted. */
+export interface ConnectionApiCredentials extends ConnectionKey {
   readonly apiJwt: string
   readonly apiRefreshToken: string
 }
@@ -117,12 +123,13 @@ export interface IOAuthRepository {
   readonly consumeRefreshToken: (
     token: string
   ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
-  readonly upsertUserApiCredentials: (
-    creds: UserApiCredentials
+  /** Writes the connection's API session, replacing the one it had. */
+  readonly upsertConnectionApiCredentials: (
+    creds: ConnectionApiCredentials
   ) => Effect.Effect<void, SqlError>
-  readonly getUserApiCredentials: (
-    userId: string
-  ) => Effect.Effect<Option.Option<UserApiCredentials>, SqlError>
+  readonly getConnectionApiCredentials: (
+    connection: ConnectionKey
+  ) => Effect.Effect<Option.Option<ConnectionApiCredentials>, SqlError>
   readonly countAttempt: (
     key: string,
     windowSeconds: number
@@ -389,20 +396,24 @@ export const OAuthRepositoryLive = Layer.effect(
         }
       ),
 
-      upsertUserApiCredentials: Effect.fn(
-        'OAuthRepository.upsertUserApiCredentials'
-      )(function* (creds: UserApiCredentials) {
+      upsertConnectionApiCredentials: Effect.fn(
+        'OAuthRepository.upsertConnectionApiCredentials'
+      )(function* (creds: ConnectionApiCredentials) {
         const now = DateTime.toDateUtc(DateTime.nowUnsafe())
         yield* db
-          .insert(oauthUserApiCredentials)
+          .insert(oauthConnectionApiCredentials)
           .values({
             userId: creds.userId,
+            clientId: creds.clientId,
             apiJwt: creds.apiJwt,
             apiRefreshToken: creds.apiRefreshToken,
             updatedAt: now,
           })
           .onConflictDoUpdate({
-            target: oauthUserApiCredentials.userId,
+            target: [
+              oauthConnectionApiCredentials.userId,
+              oauthConnectionApiCredentials.clientId,
+            ],
             set: {
               apiJwt: creds.apiJwt,
               apiRefreshToken: creds.apiRefreshToken,
@@ -411,22 +422,25 @@ export const OAuthRepositoryLive = Layer.effect(
           })
       }),
 
-      getUserApiCredentials: Effect.fn('OAuthRepository.getUserApiCredentials')(
-        function* (userId: string) {
-          const rows = yield* db
-            .select()
-            .from(oauthUserApiCredentials)
-            .where(eq(oauthUserApiCredentials.userId, userId))
-          return pipe(
-            Array.head(rows),
-            Option.map((row) => ({
-              userId: row.userId,
-              apiJwt: row.apiJwt,
-              apiRefreshToken: row.apiRefreshToken,
-            }))
+      getConnectionApiCredentials: Effect.fn(
+        'OAuthRepository.getConnectionApiCredentials'
+      )(function* ({ userId, clientId }: ConnectionKey) {
+        const rows = yield* db
+          .select({
+            userId: oauthConnectionApiCredentials.userId,
+            clientId: oauthConnectionApiCredentials.clientId,
+            apiJwt: oauthConnectionApiCredentials.apiJwt,
+            apiRefreshToken: oauthConnectionApiCredentials.apiRefreshToken,
+          })
+          .from(oauthConnectionApiCredentials)
+          .where(
+            and(
+              eq(oauthConnectionApiCredentials.userId, userId),
+              eq(oauthConnectionApiCredentials.clientId, clientId)
+            )
           )
-        }
-      ),
+        return Array.head(rows)
+      }),
 
       countAttempt: Effect.fn('OAuthRepository.countAttempt')(function* (
         key: string,

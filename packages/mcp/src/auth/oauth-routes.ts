@@ -6,13 +6,13 @@ import {
   TOO_MANY_DOCUMENT_FETCHES,
 } from '@lily/mcp/auth/oauth-service'
 import { refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
-import { SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import {
   databaseRateLimitOutcome,
   RATE_LIMIT_POLICIES,
   rateLimitKey,
 } from '@lily/mcp/rate-limit'
+import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { DateTime, Effect, Layer, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
@@ -261,7 +261,10 @@ export const OAuthRoutes = Layer.mergeAll(
         })
 
         // Proactively refresh the API JWT if it's stale
-        yield* refreshApiJwtIfNeeded(result._userId).pipe(
+        yield* refreshApiJwtIfNeeded({
+          userId: result._userId,
+          clientId,
+        }).pipe(
           Effect.tapError((err) =>
             Effect.logWarning('JWT refresh failed', {
               error: err.message,

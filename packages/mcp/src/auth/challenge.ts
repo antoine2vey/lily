@@ -32,7 +32,7 @@ export type TokenState = Data.TaggedEnum<{
   /** Never issued, revoked, or replaced by a refresh. */
   Unknown: Record<never, never>
   Expired: Record<never, never>
-  /** The token is valid and the server holds no API credentials for its user. */
+  /** The token is valid and the server holds no API credentials for its connection. */
   NoApiSession: Record<never, never>
   /** The token is valid and the API refused to renew the user's API credentials. */
   ApiSessionEnded: Record<never, never>

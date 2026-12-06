@@ -22,41 +22,49 @@ const CHATGPT = ['https://chatgpt.com/connector_platform_oauth_redirect']
 const CONNECTIONS = {
   'token-all': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-read': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['plants:read'],
     clientRedirectUris: CLAUDE,
   },
   'token-read-chatgpt': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['plants:read'],
     clientRedirectUris: CHATGPT,
   },
   'token-knowledge': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['knowledge:read'],
     clientRedirectUris: CLAUDE,
   },
   'token-knowledge-chatgpt': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['knowledge:read'],
     clientRedirectUris: CHATGPT,
   },
   'token-no-session': {
     userId: 'user-no-session',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-session-ended': {
     userId: 'user-session-ended',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-api-down': {
     userId: 'user-api-down',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
@@ -69,12 +77,14 @@ const jwtExpiringIn = (seconds: number) =>
 
 const liveCredentials = (userId: string) => ({
   userId,
+  clientId: 'client-1',
   apiJwt: jwtExpiringIn(3600),
   apiRefreshToken: 'live',
 })
 
 const expiredCredentials = (userId: string, apiRefreshToken: string) => ({
   userId,
+  clientId: 'client-1',
   apiJwt: jwtExpiringIn(-60),
   apiRefreshToken,
 })
@@ -124,7 +134,7 @@ export const startApp = (allowedOrigins = '') => {
             ),
     }),
     Layer.mock(OAuthRepository)({
-      getUserApiCredentials: (userId) =>
+      getConnectionApiCredentials: ({ userId }) =>
         Effect.sync(() => {
           if (userId === 'user-no-session') return Option.none()
           if (userId === 'user-session-ended') {
@@ -135,7 +145,7 @@ export const startApp = (allowedOrigins = '') => {
           }
           return Option.some(liveCredentials(userId))
         }),
-      upsertUserApiCredentials: () => Effect.void,
+      upsertConnectionApiCredentials: () => Effect.void,
     }),
     createMockApiClient({
       listPlants: () =>

@@ -22,7 +22,7 @@ The vocabulary of the MCP server. It names what an AI client sees through the pr
 | **Connection** | The signed-in AI client behind one request: its user, its scopes and its client kind. The endpoint guard resolves it from the access token. | Session |
 | **Challenge** | The answer to a request the connection may not make: a 401 that asks for a sign-in, or a 403 that asks for more scopes. ChatGPT gets the scope challenge inside the tool result. | Auth error |
 | **Step-up** | A new authorization that a client runs after a scope challenge, with the scopes the challenge lists. | |
-| **API credentials** | The API JWT and API refresh token stored per user in `oauth_user_api_credentials`. The server sends the API JWT to the API on the user's behalf and refreshes it when it expires. | |
+| **API credentials** | The API JWT and API refresh token of one connection, stored per user and OAuth client in `oauth_connection_api_credentials`. The API JWT carries the scopes the connection was granted, so the API refuses what the connection may not do. The server sends it to the API on the user's behalf and refreshes it when it expires. A new authorization of the client, such as a step-up, replaces it. A connection without its own API credentials signs in again. The older `oauth_user_api_credentials`, one app session per user, is no longer read or written. | |
 | **Pending authorization** | An OAuth request that waits for the user to open the magic link. It travels in the signed `lily_mcp_pending` cookie for 10 minutes. | |
 | **Service secret** | `SERVICE_TOKEN_SECRET`, which the server shares with the API and sends as `X-Service-Secret` on the API's internal routes. It also signs the `lily_mcp_pending` cookie, so changing it voids every pending authorization. | |
 

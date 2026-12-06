@@ -1,16 +1,21 @@
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import type { ApiClient } from '@lily/mcp/api-client'
+import { Target } from '@lily/mcp/auth/challenge'
 import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import {
   type AccessToken,
   type AuthorizationCode,
+  type ConnectionApiCredentials,
+  type ConnectionKey,
   type IOAuthRepository,
   type OAuthClient,
   OAuthRepository,
   type RefreshToken,
-  type UserApiCredentials,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { admit, refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
 import { failureOf } from '@lily/shared/testing'
-import { Array, DateTime, Effect, Layer, Option, pipe } from 'effect'
+import { Array, DateTime, Effect, Layer, Option, pipe, Result } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -18,12 +23,15 @@ const REQUESTER = HttpServerRequest.fromWeb(
   new Request('http://localhost:3001/oauth/authorize')
 )
 
+const sameConnection = (a: ConnectionKey, b: ConnectionKey) =>
+  a.userId === b.userId && a.clientId === b.clientId
+
 const createInMemoryOAuthRepository = () => {
   const clients: OAuthClient[] = []
   let authCodes: AuthorizationCode[] = []
   let accessTokens: AccessToken[] = []
   let refreshTokens: RefreshToken[] = []
-  let apiCredentials: UserApiCredentials[] = []
+  let apiCredentials: ConnectionApiCredentials[] = []
 
   const attempts = new Map<string, number>()
   const repo: IOAuthRepository = {
@@ -137,17 +145,17 @@ const createInMemoryOAuthRepository = () => {
         return found
       }),
 
-    upsertUserApiCredentials: (creds) =>
+    upsertConnectionApiCredentials: (creds) =>
       Effect.sync(() => {
         apiCredentials = pipe(
-          Array.filter(apiCredentials, (c) => c.userId !== creds.userId),
+          Array.filter(apiCredentials, (c) => !sameConnection(c, creds)),
           Array.append(creds)
         )
       }),
 
-    getUserApiCredentials: (userId) =>
-      Effect.succeed(
-        Array.findFirst(apiCredentials, (c) => c.userId === userId)
+    getConnectionApiCredentials: (connection) =>
+      Effect.sync(() =>
+        Array.findFirst(apiCredentials, (c) => sameConnection(c, connection))
       ),
   }
 
@@ -679,6 +687,164 @@ describe('OAuthService', () => {
       )
 
       // Should not throw
+    })
+  })
+
+  describe('API sessions per connection', () => {
+    const HOUR = 3600
+    const NOW = Math.floor(Date.now() / 1000)
+
+    // An API JWT as the API signs it, with the claims the server reads.
+    const apiJwt = (name: string, scope: string, expiresIn = HOUR) =>
+      `h.${btoa(
+        JSON.stringify({
+          name,
+          scope,
+          exp: NOW + expiresIn,
+        })
+      )}.s`
+
+    const READ_ONLY = { userId: 'user-1', clientId: 'client-read' }
+    const EVERYTHING = { userId: 'user-1', clientId: 'client-all' }
+    const NEVER_SIGNED_IN = { userId: 'user-1', clientId: 'client-new' }
+
+    const refreshCalls: string[] = []
+
+    const connect = (
+      token: string,
+      connection: { userId: string; clientId: string },
+      scopes: readonly string[]
+    ) =>
+      repoMock.getState().accessTokens.push({
+        token,
+        ...connection,
+        scopes,
+        expiresAt: new Date(Date.now() + HOUR * 1000),
+      })
+
+    const storeSession = (
+      connection: { userId: string; clientId: string },
+      jwt: string,
+      refresh: string
+    ) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const repo = yield* OAuthRepository
+          yield* repo.upsertConnectionApiCredentials({
+            ...connection,
+            apiJwt: jwt,
+            apiRefreshToken: refresh,
+          })
+        }).pipe(Effect.provide(repoMock.layer))
+      )
+
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, OAuthService | OAuthRepository | ApiClient>
+    ) =>
+      Effect.runPromise(
+        effect.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              serviceLayer,
+              repoMock.layer,
+              createMockApiClient({
+                // The API keeps the scopes of the refresh token it renews.
+                refreshToken: (refreshToken) =>
+                  Effect.sync(() => {
+                    refreshCalls.push(refreshToken)
+                    return {
+                      accessToken: apiJwt(
+                        `renewed-${refreshToken}`,
+                        'plants:read'
+                      ),
+                      refreshToken: `${refreshToken}-next`,
+                      expiresIn: 900,
+                    }
+                  }),
+              })
+            )
+          )
+        )
+      )
+
+    const apiJwtOfCall = (token: string) =>
+      run(
+        admit(
+          `Bearer ${token}`,
+          Effect.succeed([
+            Target.Tool({ name: 'list_plants', scope: 'plants:read' }),
+          ])
+        )
+      ).then((admission) =>
+        admission._tag === 'Admitted'
+          ? pipe(
+              admission.connection.apiJwt,
+              Option.flatMap(Result.getSuccess),
+              Option.getOrNull
+            )
+          : admission.challenge._tag
+      )
+
+    beforeEach(async () => {
+      refreshCalls.length = 0
+      connect('token-read', READ_ONLY, ['plants:read'])
+      connect('token-all', EVERYTHING, ['plants:read', 'plants:write'])
+      connect('token-new', NEVER_SIGNED_IN, ['plants:read'])
+      await storeSession(
+        READ_ONLY,
+        apiJwt('read', 'plants:read'),
+        'refresh-read'
+      )
+      await storeSession(
+        EVERYTHING,
+        apiJwt('all', 'plants:read plants:write'),
+        'refresh-all'
+      )
+    })
+
+    it('gives each connection of one user its own API session', async () => {
+      expect(await apiJwtOfCall('token-read')).toBe(
+        apiJwt('read', 'plants:read')
+      )
+      expect(await apiJwtOfCall('token-all')).toBe(
+        apiJwt('all', 'plants:read plants:write')
+      )
+    })
+
+    it('asks a connection without its own session to sign in again, even when another client of the user has one', async () => {
+      expect(await apiJwtOfCall('token-new')).toBe('Challenge401')
+    })
+
+    it('renews an expired session with that connection refresh token and leaves the other connection alone', async () => {
+      await storeSession(
+        READ_ONLY,
+        apiJwt('read', 'plants:read', -60),
+        'refresh-read'
+      )
+
+      await run(refreshApiJwtIfNeeded(READ_ONLY))
+
+      expect(refreshCalls).toEqual(['refresh-read'])
+      const sessions = repoMock.getState().apiCredentials
+      expect(sessions).toHaveLength(2)
+      expect(
+        Array.findFirst(sessions, (c) => c.clientId === 'client-read')
+      ).toEqual(
+        Option.some({
+          ...READ_ONLY,
+          apiJwt: apiJwt('renewed-refresh-read', 'plants:read'),
+          apiRefreshToken: 'refresh-read-next',
+        })
+      )
+      expect(
+        Array.findFirst(sessions, (c) => c.clientId === 'client-all')
+      ).toEqual(
+        Option.some({
+          ...EVERYTHING,
+          apiJwt: apiJwt('all', 'plants:read plants:write'),
+          apiRefreshToken: 'refresh-all',
+        })
+      )
     })
   })
 })
