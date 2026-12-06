@@ -1297,7 +1297,7 @@ export const fr = {
         {
           tool: 'create_plant',
           scope: 'plants:write',
-          does: 'Ajoute une plante avec un calendrier d’arrosage. Avec une espèce, par exemple celle que l’assistant reconnaît sur une photo que vous partagez, elle prend le reste de ses soins dans le catalogue de plantes. Son premier arrosage est dû aujourd’hui.',
+          does: 'Ajoute une plante avec un calendrier d’arrosage. Avec une espèce, par exemple celle que l’assistant reconnaît sur une photo que vous partagez, elle prend le reste de ses soins dans le catalogue de plantes quand le nom correspond exactement à une fiche, et sinon liste les fiches les plus proches pour que l’assistant vous demande. Son premier arrosage est dû aujourd’hui.',
         },
         {
           tool: 'update_plant',

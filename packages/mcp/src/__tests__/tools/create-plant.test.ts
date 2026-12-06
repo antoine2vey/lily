@@ -7,10 +7,12 @@ import {
   API_PREFIX,
   type CatalogPlant,
   ExternalServiceError,
+  type LanguageCode,
   Rating,
 } from '@lily/shared'
 import type { EnhancedPlantCreateRequest } from '@lily/shared/plant'
-import { Array, Effect, Layer, Option, Result } from 'effect'
+import { CATALOG } from '@lily/shared/plant-catalog'
+import { Array, Effect, Layer, Option, Order, pipe, Result } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
@@ -276,48 +278,50 @@ const catalogEntry = (
   ...entry,
 })
 
-const adansonii = catalogEntry({
-  name: 'Swiss cheese vine',
-  scientificName: 'Monstera adansonii',
-  fertilizationFrequencyDays: 30,
-})
-
-const deliciosa = catalogEntry({
-  name: 'Monstera',
-  scientificName: 'Monstera deliciosa',
-  description: 'Tropical plant with iconic split leaves',
-  category: 'Tropical',
-  wateringFrequencyDays: 7,
-  fertilizationFrequencyDays: 21,
-  mistingFrequencyDays: 3,
-  repottingFrequencyDays: 365,
-  humidityRating: Rating.make(60),
-  lightingRating: Rating.make(3),
-  petToxicityRating: Rating.make(60),
-  wateringRating: Rating.make(60),
-  luxNeeded: 2500,
-})
-
-const goldenPothos = catalogEntry({
-  name: 'Golden pothos',
-  scientificName: 'Epipremnum aureum Golden',
-  mistingFrequencyDays: 4,
-})
-
-const pothos = catalogEntry({
-  name: 'Pothos',
-  scientificName: 'Epipremnum aureum',
-  mistingFrequencyDays: 5,
-})
+/** The catalog as `GET /plant-catalog` serves it to a user of `language`. */
+const servedCatalog = (language: LanguageCode): ReadonlyArray<CatalogPlant> =>
+  pipe(
+    CATALOG,
+    Array.map((row) =>
+      catalogEntry({
+        ...row,
+        id: `catalog-${row.scientificName}`,
+        name: row.translations[language].name,
+        description: row.translations[language].description,
+        humidityRating: Rating.make(row.humidityRating),
+        lightingRating: Rating.make(row.lightingRating),
+        petToxicityRating: Rating.make(row.petToxicityRating),
+        wateringRating: Rating.make(row.wateringRating),
+      })
+    ),
+    Array.sort(
+      Order.mapInput(Order.String, (entry: CatalogPlant) => entry.name)
+    )
+  )
 
 const catalogAnswering = (
   entries: ReadonlyArray<CatalogPlant>,
-  queries: string[] = []
+  queries: Array<string | undefined> = []
 ): Partial<IApiClient> => ({
   searchPlantCatalog: (query) => {
     queries.push(query)
     return Effect.succeed(entries)
   },
+})
+
+const catalogFailing = (
+  statusCode: number | undefined
+): Partial<IApiClient> => ({
+  searchPlantCatalog: () =>
+    Effect.fail(
+      new ExternalServiceError({
+        service: 'lily-api',
+        method: 'GET',
+        url: `http://api-withlily.railway.internal:3000${API_PREFIX}/plant-catalog`,
+        ...(statusCode === undefined ? {} : { statusCode }),
+        message: 'StatusCode: non 2xx status code (GET)',
+      })
+    ),
 })
 
 const recording =
@@ -327,25 +331,41 @@ const recording =
     return Effect.succeed(makePlant({ name: body.name }))
   }
 
-describe('create_plant with a species', () => {
-  it('takes the care of the entry whose scientific name matches, before the first result', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
-    const queries: string[] = []
+const addWithSpecies = async (
+  species: string,
+  client: Partial<IApiClient>,
+  options: Record<string, unknown> = {}
+) => {
+  const sent: EnhancedPlantCreateRequest[] = []
+  const result = await callCreatePlant(
+    { name: 'My plant', wateringFrequencyDays: 7, species, ...options },
+    recording(sent),
+    client
+  )
+  return { sent, ...result }
+}
 
-    const result = await callCreatePlant(
-      {
-        name: 'Kitchen monstera',
-        wateringFrequencyDays: 7,
-        species: 'monstera DELICIOSA',
-      },
-      recording(sent),
-      catalogAnswering([adansonii, deliciosa], queries)
+const BY_NAME_ONLY = {
+  name: 'My plant',
+  wateringFrequencyDays: 7,
+  luxNeeded: 2000,
+  petToxicityRating: 100,
+  owner: 'me',
+}
+
+describe('create_plant with a species', () => {
+  it('reads the whole catalog once and takes the care of the entry whose scientific name matches', async () => {
+    const queries: Array<string | undefined> = []
+
+    const result = await addWithSpecies(
+      'monstera DELICIOSA',
+      catalogAnswering(servedCatalog('en'), queries)
     )
 
-    expect(queries).toEqual(['monstera DELICIOSA'])
-    expect(sent).toEqual([
+    expect(queries).toEqual([undefined])
+    expect(result.sent).toEqual([
       {
-        name: 'Kitchen monstera',
+        name: 'My plant',
         wateringFrequencyDays: 7,
         description: 'Tropical plant with iconic split leaves',
         category: 'Tropical',
@@ -353,7 +373,7 @@ describe('create_plant with a species', () => {
         mistingFrequencyDays: 3,
         repottingFrequencyDays: 365,
         luxNeeded: 2500,
-        lightingRating: 3,
+        lightingRating: 50,
         humidityRating: 60,
         wateringRating: 60,
         petToxicityRating: 60,
@@ -367,103 +387,211 @@ describe('create_plant with a species', () => {
     expect(result.text).toContain(
       'fertilizing every 21 days, misting every 3 days, repotting every 365 days'
     )
+    expect(result.text).not.toContain('The catalog waters')
   })
 
-  it('matches a common name when no scientific name does', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
+  it.each([
+    [
+      'en',
+      'pothos',
+      'Matched **Pothos** (_Epipremnum aureum_) in the Lily catalog by its common name.',
+    ],
+    [
+      'en',
+      "Epipremnum aureum 'Marble Queen'",
+      'Matched **Pothos** (_Epipremnum aureum_) in the Lily catalog by its scientific name.',
+    ],
+    [
+      'en',
+      'Monstera deliciosa ‘Thai Constellation’',
+      'Matched **Monstera** (_Monstera deliciosa_) in the Lily catalog by its scientific name.',
+    ],
+    [
+      'en',
+      '"Monstera deliciosa."',
+      'Matched **Monstera** (_Monstera deliciosa_) in the Lily catalog by its scientific name.',
+    ],
+    [
+      'en',
+      'CALATHÉA',
+      'Matched **Calathea** (_Calathea orbifolia_) in the Lily catalog by its common name.',
+    ],
+    [
+      'en',
+      'Langue de belle-mère',
+      'by its French name "Langue de belle-mère".',
+    ],
+    [
+      'en',
+      'orchidee',
+      'Matched **Orchid** (_Phalaenopsis spp._) in the Lily catalog by its French name "Orchidée".',
+    ],
+    [
+      'en',
+      'chaine de coeurs',
+      'Matched **String of Hearts** (_Ceropegia woodii_) in the Lily catalog by its French name "Chaîne de cœurs".',
+    ],
+    ['fr', 'Snake Plant', 'Matched **Langue de belle-mère**'],
+    ['fr', 'Snake Plant', 'by its English name "Snake Plant".'],
+    ['fr', 'Langue de belle-mère', 'by its common name.'],
+  ] as const)(
+    'on a %s account, matches %s exactly and names the name that matched',
+    async (language, species, line) => {
+      const result = await addWithSpecies(
+        species,
+        catalogAnswering(servedCatalog(language))
+      )
 
-    const result = await callCreatePlant(
-      { name: 'Desk pothos', wateringFrequencyDays: 7, species: 'pothos' },
-      recording(sent),
-      catalogAnswering([goldenPothos, pothos])
+      expect(result.text).toContain(line)
+      expect(Array.map(result.sent, (body) => body.category)).not.toEqual([
+        undefined,
+      ])
+    }
+  )
+
+  it.each([
+    ['Rose', ['Rosemary']],
+    ['Aster', ['String of Pearls']],
+    ['Lily', ['Peace Lily']],
+    ['Grass', ['Spider Plant']],
+    ['a', []],
+    [
+      'Tropical',
+      [
+        'Alocasia',
+        'Bird of Paradise',
+        'Calathea',
+        'Cast Iron Plant',
+        'Chinese Evergreen',
+      ],
+    ],
+    [
+      'Araceae',
+      [
+        'Alocasia',
+        'Anthurium',
+        'Chinese Evergreen',
+        'Dieffenbachia',
+        'Monstera',
+      ],
+    ],
+    [
+      'Succulent',
+      ['Aloe Vera', 'Cactus', 'Echeveria', 'Jade Plant', 'Snake Plant'],
+    ],
+    ['Golden pothos', ['Pothos']],
+    ["Pothos N'Joy", ['Pothos']],
+  ] as const)(
+    'applies no catalog care for %s, which no catalog name is, and lists %j',
+    async (species, candidates) => {
+      const result = await addWithSpecies(
+        species,
+        catalogAnswering(servedCatalog('en'))
+      )
+
+      expect(result.sent).toEqual([BY_NAME_ONLY])
+      expect(result.isError).toBe(false)
+      expect(result.text).toContain(
+        `No exact catalog match was found for "${species}"`
+      )
+      expect(
+        Array.map(
+          Array.fromIterable(result.text.matchAll(/\*\*([^*]+)\*\* \(_/g)),
+          ([, name]) => name
+        )
+      ).toEqual(candidates)
+    }
+  )
+
+  it('tells the model how to give the plant a candidate care', async () => {
+    const result = await addWithSpecies(
+      'Rose',
+      catalogAnswering(servedCatalog('en'))
     )
 
-    expect(Array.map(sent, (body) => body.mistingFrequencyDays)).toEqual([5])
+    expect(result.text).toBe(
+      [
+        'Added **My plant** (ID: plant-1). Watering every 7 days, starting today.',
+        'No exact catalog match was found for "Rose", so Lily added the plant with your values, without catalog care.',
+        'Close catalog entries: **Rosemary** (_Salvia rosmarinus_).',
+        "Ask the user whether one of them is this plant. create_plant with that entry's exact name adds the plant again with the entry's care.",
+      ].join('\n')
+    )
+  })
+
+  it('says no entry is close when none is', async () => {
+    const result = await addWithSpecies(
+      'Unknownus plantus',
+      catalogAnswering(servedCatalog('en'))
+    )
+
+    expect(result.sent).toEqual([BY_NAME_ONLY])
     expect(result.text).toContain(
-      'Matched **Pothos** (_Epipremnum aureum_) in the Lily catalog by its common name.'
+      'No exact catalog match was found for "Unknownus plantus", and no catalog entry is close, so Lily added the plant with your values, without catalog care.'
     )
   })
 
-  it('uses the first catalog result when no name is exact, and says so', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
+  it('lists entries close by name before entries close by family or category, five at most', async () => {
+    const entries = [
+      catalogEntry({ name: 'Aardvark', category: 'Ivy' }),
+      ...Array.map(['Ivy A', 'Ivy B', 'Ivy C', 'Ivy D', 'Ivy E'], (name) =>
+        catalogEntry({ name })
+      ),
+    ]
 
-    const result = await callCreatePlant(
-      { name: 'Vine', wateringFrequencyDays: 7, species: 'epipremnum' },
-      recording(sent),
-      catalogAnswering([goldenPothos, pothos])
-    )
+    const result = await addWithSpecies('ivy', catalogAnswering(entries))
 
-    expect(Array.map(sent, (body) => body.mistingFrequencyDays)).toEqual([4])
     expect(result.text).toContain(
-      'No catalog name is exactly "epipremnum", so Lily used the closest entry, **Golden pothos** (_Epipremnum aureum Golden_).'
+      'Close catalog entries: **Ivy A**, **Ivy B**, **Ivy C**, **Ivy D**, **Ivy E**.'
     )
   })
 
-  it('adds the plant by its name when the catalog has no match, and says so', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
-
-    const result = await callCreatePlant(
-      {
-        name: 'Mystery',
-        wateringFrequencyDays: 9,
-        species: 'Unknownus plantus',
-      },
-      recording(sent),
-      catalogAnswering([])
+  it('lists an entry close by its family or category when no name is close', async () => {
+    const result = await addWithSpecies(
+      'ivy',
+      catalogAnswering([catalogEntry({ name: 'Aardvark', family: 'Ivyaceae' })])
     )
 
-    expect(sent).toEqual([
-      {
-        name: 'Mystery',
-        wateringFrequencyDays: 9,
-        luxNeeded: 2000,
-        petToxicityRating: 100,
-        owner: 'me',
-      },
-    ])
-    expect(result.isError).toBe(false)
-    expect(result.text).toContain(
-      'No species in the Lily catalog matches "Unknownus plantus", so Lily added the plant by its name, without catalog care.'
-    )
+    expect(result.text).toContain('Close catalog entries: **Aardvark**.')
   })
 
-  it('adds the plant by its name when the catalog fails, and says it was not checked', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
+  it.each([
+    [
+      429,
+      'The plant catalog is busy, so Lily did not check "Nephrolepis" and added the plant by its name, without catalog care. Retry the species in a moment.',
+    ],
+    [401, 'Lily refused the catalog lookup, so it did not check "Nephrolepis"'],
+    [403, 'Lily refused the catalog lookup, so it did not check "Nephrolepis"'],
+    [
+      500,
+      'Lily could not reach its plant catalog, so it did not check "Nephrolepis"',
+    ],
+    [
+      undefined,
+      'Lily could not reach its plant catalog, so it did not check "Nephrolepis"',
+    ],
+  ])(
+    'adds the plant by its name when the catalog answers %s, and says why it was not checked',
+    async (statusCode, line) => {
+      const result = await addWithSpecies(
+        'Nephrolepis',
+        catalogFailing(statusCode)
+      )
 
-    const result = await callCreatePlant(
-      { name: 'Fern', wateringFrequencyDays: 5, species: 'Nephrolepis' },
-      recording(sent),
-      {
-        searchPlantCatalog: () =>
-          Effect.fail(
-            new ExternalServiceError({
-              service: 'lily-api',
-              method: 'GET',
-              url: `http://api-withlily.railway.internal:3000${API_PREFIX}/plant-catalog?q=Nephrolepis`,
-              statusCode: 500,
-              message: 'StatusCode: non 2xx status code (500 GET)',
-            })
-          ),
-      }
-    )
-
-    expect(Array.map(sent, (body) => [body.name, body.category])).toEqual([
-      ['Fern', undefined],
-    ])
-    expect(result.isError).toBe(false)
-    expect(result.text).toContain(
-      'Lily could not reach its plant catalog, so it did not check "Nephrolepis"'
-    )
-    expect(result.text).not.toContain('railway.internal')
-  })
+      expect(result.sent).toEqual([BY_NAME_ONLY])
+      expect(result.isError).toBe(false)
+      expect(result.text).toContain(line)
+      expect(result.text).not.toContain('railway.internal')
+    }
+  )
 
   it('does not read the catalog without a species', async () => {
-    const queries: string[] = []
+    const queries: Array<string | undefined> = []
 
     const result = await callCreatePlant(
       { name: 'Fern', wateringFrequencyDays: 5 },
       () => Effect.succeed(makePlant()),
-      catalogAnswering([deliciosa], queries)
+      catalogAnswering(servedCatalog('en'), queries)
     )
 
     expect(queries).toEqual([])
@@ -471,7 +599,6 @@ describe('create_plant with a species', () => {
   })
 
   it('leaves out a catalog interval past what a connection can set, and says so', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
     const cactus = catalogEntry({
       name: 'Cactus',
       scientificName: 'Cactaceae',
@@ -480,14 +607,16 @@ describe('create_plant with a species', () => {
       repottingFrequencyDays: 730,
     })
 
-    const result = await callCreatePlant(
-      { name: 'Spike', wateringFrequencyDays: 14, species: 'Cactaceae' },
-      recording(sent),
-      catalogAnswering([cactus])
+    const result = await addWithSpecies(
+      'Cactaceae',
+      catalogAnswering([cactus]),
+      {
+        wateringFrequencyDays: 14,
+      }
     )
 
     expect(
-      Array.map(sent, (body) => [
+      Array.map(result.sent, (body) => [
         body.fertilizationFrequencyDays,
         body.repottingFrequencyDays,
       ])
@@ -500,35 +629,53 @@ describe('create_plant with a species', () => {
     )
   })
 
-  it.each([
-    [true, 0],
-    [false, 100],
-  ])('lets petSafe %s win over the catalog', async (petSafe, rating) => {
-    const sent: EnhancedPlantCreateRequest[] = []
-
-    await callCreatePlant(
-      {
-        name: 'Monstera',
-        wateringFrequencyDays: 7,
-        species: 'Monstera deliciosa',
-        petSafe,
-      },
-      recording(sent),
-      catalogAnswering([deliciosa])
+  it('gives a matched entry without a light need bright indirect light', async () => {
+    const result = await addWithSpecies(
+      'Shadeus',
+      catalogAnswering([catalogEntry({ name: 'Shadeus', luxNeeded: null })])
     )
 
-    expect(Array.map(sent, (body) => body.petToxicityRating)).toEqual([rating])
+    expect(Array.map(result.sent, (body) => body.luxNeeded)).toEqual([2000])
   })
 
+  it.each([
+    ['Dieffenbachia', true, 80, true],
+    ['Monstera deliciosa', true, 60, true],
+    ['Calathea', true, 0, false],
+    ['Dieffenbachia', false, 100, false],
+    ['Calathea', false, 100, false],
+    ['Dieffenbachia', undefined, 80, false],
+    ['Calathea', undefined, 10, false],
+  ] as const)(
+    '%s with petSafe %s stores pet toxicity %s',
+    async (species, petSafe, rating, overruled) => {
+      const result = await addWithSpecies(
+        species,
+        catalogAnswering(servedCatalog('en')),
+        petSafe === undefined ? {} : { petSafe }
+      )
+
+      expect(Array.map(result.sent, (body) => body.petToxicityRating)).toEqual([
+        rating,
+      ])
+      expect(
+        result.text.includes(
+          'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.'
+        )
+      ).toBe(overruled)
+    }
+  )
+
   it('escapes the species and the catalog names it prints', async () => {
-    const result = await callCreatePlant(
-      { name: 'Odd', wateringFrequencyDays: 7, species: '**bold** [x](y)' },
-      () => Effect.succeed(makePlant()),
-      catalogAnswering([catalogEntry({ name: 'A_b*c', scientificName: 'D`e' })])
+    const result = await addWithSpecies(
+      '**bold** [x](y) abc',
+      catalogAnswering([
+        catalogEntry({ name: 'abc_d*e', scientificName: 'D`e' }),
+      ])
     )
 
-    expect(result.text).toContain('"\\*\\*bold\\*\\* \\[x\\]\\(y\\)"')
-    expect(result.text).toContain('**A\\_b\\*c** (_D\\`e_)')
+    expect(result.text).toContain('"\\*\\*bold\\*\\* \\[x\\]\\(y\\) abc"')
+    expect(result.text).toContain('**abc\\_d\\*e** (_D\\`e_)')
   })
 
   it.each([
@@ -537,17 +684,15 @@ describe('create_plant with a species', () => {
   ])(
     'refuses a %s species before reading the catalog or adding the plant',
     async (_, species) => {
-      const sent: EnhancedPlantCreateRequest[] = []
-      const queries: string[] = []
+      const queries: Array<string | undefined> = []
 
-      const result = await callCreatePlant(
-        { name: 'Fern', wateringFrequencyDays: 7, species },
-        recording(sent),
-        catalogAnswering([deliciosa], queries)
+      const result = await addWithSpecies(
+        species,
+        catalogAnswering(servedCatalog('en'), queries)
       )
 
       expect(result.isError).toBe(true)
-      expect([queries, sent]).toEqual([[], []])
+      expect([queries, result.sent]).toEqual([[], []])
     }
   )
 
@@ -559,7 +704,7 @@ describe('create_plant with a species', () => {
         species: 'Monstera deliciosa',
       },
       () => Effect.fail(apiRefusal(403)),
-      catalogAnswering([deliciosa])
+      catalogAnswering(servedCatalog('en'))
     )
 
     expect(result).toEqual({
@@ -571,7 +716,7 @@ describe('create_plant with a species', () => {
     expect(result.text).not.toMatch(/premium|upgrade|catalog/i)
   })
 
-  it('tells the model to identify a shared photo and pass the species', async () => {
+  it('tells the model to identify a shared photo, pass the species, and what an inexact name does', async () => {
     const tool = await withServer(
       {},
       Effect.gen(function* () {
@@ -592,7 +737,7 @@ describe('create_plant with a species', () => {
     ).toEqual(
       Option.some([
         expect.stringMatching(
-          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*takes no image/
+          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*only when species is exactly.*up to five.*ask the user.*takes no image/
         ),
         ['name', 'wateringFrequencyDays'],
         expect.objectContaining({

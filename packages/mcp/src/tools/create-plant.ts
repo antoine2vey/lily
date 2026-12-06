@@ -3,17 +3,23 @@ import { FrequencyDays } from '@lily/mcp/tools/definitions'
 import { escapeInlineMarkdown, ownershipSuffix } from '@lily/mcp/tools/markdown'
 import {
   type CatalogPlant,
+  type ExternalServiceError,
+  isPetSafe,
+  type LanguageCode,
   LUMINOSITY_LUX_VALUES,
   PET_TOXICITY_RATING,
 } from '@lily/shared'
+import { CATALOG } from '@lily/shared/plant-catalog'
 import {
   Array,
   Data,
   Effect,
   Match,
   Option,
+  Order,
   Predicate,
   pipe,
+  Record,
   Schema,
   String,
 } from 'effect'
@@ -25,54 +31,172 @@ export class CreatePlantRefusedError extends Schema.TaggedError<
 
 const BRIGHT_INDIRECT_LUX = LUMINOSITY_LUX_VALUES[3]
 
-/** The catalog entry a species name found, and how, or why there is none. */
+const MAX_CANDIDATES = 5
+
+/**
+ * A name the catalog holds for an entry: its scientific name, the common name
+ * the API serves in the user's language, or the common name in a language.
+ */
+interface CatalogName {
+  readonly name: string
+  readonly kind: 'scientific' | 'common' | LanguageCode
+}
+
+type CatalogFailure = 'busy' | 'refused' | 'unreachable'
+
+/** What the catalog says about a species. */
 type SpeciesMatch = Data.TaggedEnum<{
-  ScientificName: { readonly entry: CatalogPlant }
-  CommonName: { readonly entry: CatalogPlant }
-  Closest: { readonly entry: CatalogPlant }
-  NoMatch: Record<never, never>
-  NotChecked: Record<never, never>
+  Found: { readonly entry: CatalogPlant; readonly by: CatalogName }
+  NotFound: { readonly candidates: ReadonlyArray<CatalogPlant> }
+  NotChecked: { readonly failure: CatalogFailure }
 }>
 
 const SpeciesMatch = Data.taggedEnum<SpeciesMatch>()
 
-const sameName =
-  (species: string) =>
-  (name: string | null): boolean =>
-    Predicate.isNotNull(name) &&
-    String.toLowerCase(name) === String.toLowerCase(species)
+const QUOTED_CULTIVAR = /\s+['‘’"“”][^'‘’"“”]*['‘’"“”]/gu
 
+/**
+ * The words of a name without case, accents, punctuation or a quoted
+ * cultivar: "Epipremnum aureum 'Marble Queen'" reads "epipremnum aureum".
+ */
+const wordsOf = (text: string): ReadonlyArray<string> =>
+  pipe(
+    text,
+    String.normalize('NFKD'),
+    String.replaceAll(/\p{M}/gu, ''),
+    String.toLowerCase,
+    String.replaceAll('œ', 'oe'),
+    String.replaceAll('æ', 'ae'),
+    String.replaceAll(QUOTED_CULTIVAR, ' '),
+    String.split(/[^\p{L}\p{N}]+/u),
+    Array.filter(String.isNonEmpty)
+  )
+
+const normalized = (text: string): string => Array.join(wordsOf(text), ' ')
+
+/** Words of catalog names that tell no species apart. */
+const GENERIC_WORDS: ReadonlyArray<string> = ['plant', 'plante', 'of', 'de']
+
+const telling = (words: ReadonlyArray<string>): ReadonlyArray<string> =>
+  Array.filter(words, (word) => !Array.contains(GENERIC_WORDS, word))
+
+const translationsOf = (entry: CatalogPlant): ReadonlyArray<CatalogName> =>
+  pipe(
+    Array.findFirst(
+      CATALOG,
+      (row) => row.scientificName === entry.scientificName
+    ),
+    Option.map(({ translations }) =>
+      Array.map(
+        Record.toEntries(translations),
+        ([language, { name }]): CatalogName => ({ name, kind: language })
+      )
+    ),
+    Option.getOrElse((): ReadonlyArray<CatalogName> => [])
+  )
+
+/** Every name of an entry, the scientific name first. */
+const namesOf = (entry: CatalogPlant): ReadonlyArray<CatalogName> => [
+  ...Option.toArray(
+    Option.map(
+      Option.fromNullishOr(entry.scientificName),
+      (name): CatalogName => ({ name, kind: 'scientific' })
+    )
+  ),
+  { name: entry.name, kind: 'common' },
+  ...translationsOf(entry),
+]
+
+/** Two words of which one is the other, or starts it with 3 letters or more. */
+const related = (a: string, b: string): boolean =>
+  a === b ||
+  (Math.min(a.length, b.length) >= 3 &&
+    (String.startsWith(b)(a) || String.startsWith(a)(b)))
+
+/**
+ * How close an entry is to the asked words: 2 for each word that relates to a
+ * word of one of its names, 1 for one that relates only to its family or
+ * category.
+ */
+const closeness = (
+  asked: ReadonlyArray<string>,
+  entry: CatalogPlant
+): number => {
+  const nameWords = telling(
+    Array.flatMap(namesOf(entry), ({ name }) => wordsOf(name))
+  )
+  const groupWords = Array.flatMap(
+    Array.filter([entry.family, entry.category], Predicate.isNotNull),
+    wordsOf
+  )
+  const relatesTo = (words: ReadonlyArray<string>) => (word: string) =>
+    Array.some(words, (other) => related(word, other))
+  return Array.reduce(asked, 0, (total, word) =>
+    Match.value(word).pipe(
+      Match.when(relatesTo(nameWords), () => total + 2),
+      Match.when(relatesTo(groupWords), () => total + 1),
+      Match.orElse(() => total)
+    )
+  )
+}
+
+interface Scored {
+  readonly entry: CatalogPlant
+  readonly score: number
+}
+
+const byCloseness = Order.combine(
+  Order.flip(Order.mapInput(Order.Number, ({ score }: Scored) => score)),
+  Order.mapInput(Order.String, ({ entry }: Scored) => entry.name)
+)
+
+const candidatesFor = (
+  species: string,
+  entries: ReadonlyArray<CatalogPlant>
+): ReadonlyArray<CatalogPlant> =>
+  pipe(
+    entries,
+    Array.map(
+      (entry): Scored => ({
+        entry,
+        score: closeness(telling(wordsOf(species)), entry),
+      })
+    ),
+    Array.filter(({ score }) => score > 0),
+    Array.sort(byCloseness),
+    Array.take(MAX_CANDIDATES),
+    Array.map(({ entry }) => entry)
+  )
+
+/**
+ * The entry one of whose names is exactly the species, once both are
+ * normalized. Any other species finds no entry, only candidates.
+ */
 const matchSpecies = (
   species: string,
   entries: ReadonlyArray<CatalogPlant>
 ): SpeciesMatch =>
   pipe(
     Array.findFirst(entries, (entry) =>
-      sameName(species)(entry.scientificName)
+      Array.findFirst(
+        namesOf(entry),
+        ({ name }) => normalized(name) === normalized(species)
+      ).pipe(Option.map((by) => SpeciesMatch.Found({ entry, by })))
     ),
-    Option.map((entry) => SpeciesMatch.ScientificName({ entry })),
-    Option.orElse(() =>
-      Option.map(
-        Array.findFirst(entries, (entry) => sameName(species)(entry.name)),
-        (entry) => SpeciesMatch.CommonName({ entry })
-      )
-    ),
-    Option.orElse(() =>
-      Option.map(Array.head(entries), (entry) =>
-        SpeciesMatch.Closest({ entry })
-      )
-    ),
-    Option.getOrElse(() => SpeciesMatch.NoMatch())
+    Option.getOrElse(() =>
+      SpeciesMatch.NotFound({ candidates: candidatesFor(species, entries) })
+    )
   )
 
-const entryOf: (match: SpeciesMatch) => Option.Option<CatalogPlant> =
-  SpeciesMatch.$match({
-    ScientificName: ({ entry }) => Option.some(entry),
-    CommonName: ({ entry }) => Option.some(entry),
-    Closest: ({ entry }) => Option.some(entry),
-    NoMatch: () => Option.none(),
-    NotChecked: () => Option.none(),
-  })
+const failureOf = (error: ExternalServiceError): CatalogFailure =>
+  Match.value(error.statusCode).pipe(
+    Match.when(429, (): CatalogFailure => 'busy'),
+    Match.when(
+      (status) => status === 401 || status === 403,
+      (): CatalogFailure => 'refused'
+    ),
+    Match.orElse((): CatalogFailure => 'unreachable')
+  )
 
 const isFrequency = Schema.is(FrequencyDays)
 
@@ -89,6 +213,12 @@ const petToxicity = (petSafe: boolean | undefined) =>
     ? PET_TOXICITY_RATING.petSafe
     : PET_TOXICITY_RATING.notMarkedSafe
 
+/** The catalog rates the species toxic, while the model said it is safe. */
+const overrulesPetSafe = (
+  entry: CatalogPlant,
+  petSafe: boolean | undefined
+): boolean => petSafe === true && !isPetSafe(entry.petToxicityRating)
+
 const careFrom = (entry: CatalogPlant, petSafe: boolean | undefined) => ({
   description: Option.getOrUndefined(Option.fromNullishOr(entry.description)),
   category: Option.getOrUndefined(Option.fromNullishOr(entry.category)),
@@ -102,9 +232,10 @@ const careFrom = (entry: CatalogPlant, petSafe: boolean | undefined) => ({
   lightingRating: entry.lightingRating,
   humidityRating: entry.humidityRating,
   wateringRating: entry.wateringRating,
-  petToxicityRating: Predicate.isUndefined(petSafe)
-    ? entry.petToxicityRating
-    : petToxicity(petSafe),
+  petToxicityRating:
+    Predicate.isUndefined(petSafe) || overrulesPetSafe(entry, petSafe)
+      ? entry.petToxicityRating
+      : petToxicity(petSafe),
 })
 
 const intervals = (entry: CatalogPlant) =>
@@ -127,7 +258,26 @@ const entryName = (entry: CatalogPlant) =>
     Option.getOrElse(() => '')
   )}`
 
-const careLines = (entry: CatalogPlant, wateringDays: number) => {
+const LANGUAGE_NAMES: Record<LanguageCode, string> = {
+  en: 'English',
+  fr: 'French',
+}
+
+const matchedBy = ({ name, kind }: CatalogName): string =>
+  Match.value(kind).pipe(
+    Match.when('scientific', () => 'its scientific name'),
+    Match.when('common', () => 'its common name'),
+    Match.orElse(
+      (language) =>
+        `its ${LANGUAGE_NAMES[language]} name "${escapeInlineMarkdown(name)}"`
+    )
+  )
+
+const careLines = (
+  entry: CatalogPlant,
+  wateringDays: number,
+  petSafe: boolean | undefined
+) => {
   const all = intervals(entry)
   const kept = Array.filter(all, ({ days }) => isFrequency(days))
   const beyond = Array.filter(all, ({ days }) => !isFrequency(days))
@@ -135,7 +285,7 @@ const careLines = (entry: CatalogPlant, wateringDays: number) => {
     `Lily set its care from that entry: ${Array.join(
       [
         ...Array.map(kept, ({ care, days }) => `${care} every ${days} days`),
-        'its light and humidity needs',
+        'its description, category, light and humidity needs and pet safety',
       ],
       ', '
     )}.`,
@@ -149,34 +299,58 @@ const careLines = (entry: CatalogPlant, wateringDays: number) => {
       : [
           `The catalog waters this species every ${entry.wateringFrequencyDays} days. update_plant changes the schedule.`,
         ]),
+    ...(overrulesPetSafe(entry, petSafe)
+      ? [
+          'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.',
+        ]
+      : []),
   ]
 }
+
+const notCheckedLine = (failure: CatalogFailure, asked: string): string =>
+  Match.value(failure).pipe(
+    Match.when(
+      'busy',
+      () =>
+        `The plant catalog is busy, so Lily did not check ${asked} and added the plant by its name, without catalog care. Retry the species in a moment.`
+    ),
+    Match.when(
+      'refused',
+      () =>
+        `Lily refused the catalog lookup, so it did not check ${asked} and added the plant by its name, without catalog care.`
+    ),
+    Match.when(
+      'unreachable',
+      () =>
+        `Lily could not reach its plant catalog, so it did not check ${asked} and added the plant by its name, without catalog care.`
+    ),
+    Match.exhaustive
+  )
 
 const speciesLines = (
   species: string,
   match: SpeciesMatch,
-  wateringDays: number
+  wateringDays: number,
+  petSafe: boolean | undefined
 ): ReadonlyArray<string> => {
   const asked = `"${escapeInlineMarkdown(species)}"`
   return SpeciesMatch.$match(match, {
-    ScientificName: ({ entry }) => [
-      `Matched ${entryName(entry)} in the Lily catalog by its scientific name.`,
-      ...careLines(entry, wateringDays),
+    Found: ({ entry, by }) => [
+      `Matched ${entryName(entry)} in the Lily catalog by ${matchedBy(by)}.`,
+      ...careLines(entry, wateringDays, petSafe),
     ],
-    CommonName: ({ entry }) => [
-      `Matched ${entryName(entry)} in the Lily catalog by its common name.`,
-      ...careLines(entry, wateringDays),
-    ],
-    Closest: ({ entry }) => [
-      `No catalog name is exactly ${asked}, so Lily used the closest entry, ${entryName(entry)}.`,
-      ...careLines(entry, wateringDays),
-    ],
-    NoMatch: () => [
-      `No species in the Lily catalog matches ${asked}, so Lily added the plant by its name, without catalog care.`,
-    ],
-    NotChecked: () => [
-      `Lily could not reach its plant catalog, so it did not check ${asked} and added the plant by its name, without catalog care.`,
-    ],
+    NotFound: ({ candidates }) =>
+      Array.match(candidates, {
+        onEmpty: () => [
+          `No exact catalog match was found for ${asked}, and no catalog entry is close, so Lily added the plant with your values, without catalog care.`,
+        ],
+        onNonEmpty: (close) => [
+          `No exact catalog match was found for ${asked}, so Lily added the plant with your values, without catalog care.`,
+          `Close catalog entries: ${Array.join(Array.map(close, entryName), ', ')}.`,
+          "Ask the user whether one of them is this plant. create_plant with that entry's exact name adds the plant again with the entry's care.",
+        ],
+      }),
+    NotChecked: ({ failure }) => [notCheckedLine(failure, asked)],
   })
 }
 
@@ -195,12 +369,12 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
       onNone: () =>
         Effect.succeed(Option.none<{ species: string; match: SpeciesMatch }>()),
       onSome: (species) =>
-        apiClient.searchPlantCatalog(species).pipe(
+        apiClient.searchPlantCatalog().pipe(
           Effect.map((entries) => matchSpecies(species, entries)),
           Effect.catchTag('ExternalServiceError', (error) =>
             Effect.as(
               Effect.logWarning('create_plant catalog lookup failed', error),
-              SpeciesMatch.NotChecked()
+              SpeciesMatch.NotChecked({ failure: failureOf(error) })
             )
           ),
           Effect.map((match) => Option.some({ species, match }))
@@ -215,7 +389,11 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
         petToxicityRating: petToxicity(params.petSafe),
         ...pipe(
           lookup,
-          Option.flatMap(({ match }) => entryOf(match)),
+          Option.flatMap(({ match }) =>
+            SpeciesMatch.$is('Found')(match)
+              ? Option.some(match.entry)
+              : Option.none()
+          ),
           Option.match({
             onNone: () => ({}),
             onSome: (entry) => careFrom(entry, params.petSafe),
@@ -258,7 +436,12 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
           ...Option.match(lookup, {
             onNone: () => [],
             onSome: ({ species, match }) =>
-              speciesLines(species, match, params.wateringFrequencyDays),
+              speciesLines(
+                species,
+                match,
+                params.wateringFrequencyDays,
+                params.petSafe
+              ),
           }),
         ],
         '\n'
