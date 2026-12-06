@@ -19,8 +19,9 @@ import {
   JWTServiceLive,
   type SignAccessTokenInput,
 } from '@lily/api/services/jwt/service'
-import { PlantNotAuthorizedError } from '@lily/shared'
+import { API_PREFIX, PlantNotAuthorizedError } from '@lily/shared'
 import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
+import { MCP_ENDPOINTS, TOOL_ACCESS } from '@lily/shared/auth/tool-access'
 import { failureOf } from '@lily/shared/testing'
 import {
   Array,
@@ -31,6 +32,7 @@ import {
   Order,
   pipe,
   Record,
+  String,
 } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
@@ -208,6 +210,33 @@ describe('ENDPOINT_SCOPES', () => {
       'plants.deletePlant: plants:delete',
       'users.updateUserSettings: account:write',
     ])
+  })
+})
+
+describe('TOOL_ACCESS', () => {
+  const toolCalls = Array.flatMap(
+    Record.toEntries(TOOL_ACCESS),
+    ([tool, { scope, endpoints }]) =>
+      Array.map(endpoints, (endpoint) => ({ tool, endpoint, scope }))
+  )
+
+  it.each(toolCalls)(
+    '$tool calls $endpoint, whose row opens to $scope',
+    ({ endpoint, scope }) => {
+      expect(scopesOf([endpoint])).toEqual([scope])
+    }
+  )
+
+  it.each(Record.toEntries(MCP_ENDPOINTS))('%s serves %s', (name, route) => {
+    const served = pipe(
+      rows,
+      Array.filter((row) => row.name === name),
+      Array.map(
+        (row) => `${row.method} ${String.replace(API_PREFIX, '')(row.path)}`
+      )
+    )
+
+    expect(served).toEqual([route])
   })
 })
 

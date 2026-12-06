@@ -1,5 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
-import type { IApiClient } from '@lily/mcp/api-client'
+import type { ApiClient, IApiClient } from '@lily/mcp/api-client'
 import { Connection } from '@lily/mcp/auth/resolve-user'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import type { Scope } from '@lily/shared/auth'
@@ -27,6 +27,13 @@ export const callTool = (
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>,
   api: Partial<IApiClient> = {}
+) => callToolOn(createMockApiClient(api), name, args, connection)
+
+export const callToolOn = <E>(
+  apiClient: Layer.Layer<ApiClient, E>,
+  name: string,
+  args: Record<string, unknown>,
+  connection: Option.Option<Connection['Service']>
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
@@ -62,7 +69,7 @@ export const callTool = (
           })
         ),
         Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(createMockApiClient(api))
+        Layer.provide(apiClient)
       )
     ),
     Effect.runPromise
