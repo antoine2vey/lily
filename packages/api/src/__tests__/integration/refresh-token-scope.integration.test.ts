@@ -9,7 +9,15 @@ import { DrizzleLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Path,
+  References,
+} from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder, HttpApiGroup } from 'effect/http-api'
 import * as jose from 'jose'
@@ -35,11 +43,23 @@ const ConfigLive = ConfigProvider.layer(
 
 const JwtLive = JWTServiceLive.pipe(Layer.provide(ConfigLive))
 
+const warnings: { message: unknown; annotations: unknown }[] = []
+
+const captureWarnings = Logger.make(({ logLevel, message, fiber }) => {
+  if (logLevel === 'Warn') {
+    warnings.push({
+      message,
+      annotations: fiber.getRef(References.CurrentLogAnnotations),
+    })
+  }
+})
+
 const ServicesLive = Layer.mergeAll(
   RefreshTokenRepositoryLive,
   UserRepositoryLive,
   RateLimiterServiceLive,
-  JwtLive
+  JwtLive,
+  Logger.layer([captureWarnings])
 ).pipe(Layer.provideMerge(DrizzleLive), Layer.provide(ConfigLive))
 
 const hashOf = (token: string) =>
@@ -243,18 +263,50 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    it.each([
-      ['an empty list', '{}'],
-      ['a name that is no scope', '{plants:read,plants:admin}'],
-    ])('refuses a stored token whose scopes are %s', async (_, scopes) => {
-      const { userId, token } = await storedToken(scopes)
+    it('signs and stores each scope once, in a fixed order', async () => {
+      const { token } = await storedToken(
+        '{plants:write,plants:read,plants:write}'
+      )
 
       const refreshed = await refresh({ refreshToken: token })
 
       expect({
         status: refreshed.status,
-        tokens: await tokenCount(userId),
-      }).toEqual({ status: 401, tokens: 1 })
+        scope: scopeClaim(refreshed.accessToken),
+        rotated: await storedScopes(refreshed.refreshToken),
+      }).toEqual({
+        status: 200,
+        scope: 'plants:read plants:write',
+        rotated: [['plants:read', 'plants:write']],
+      })
     })
+
+    it.each([
+      ['an empty list', '{}'],
+      ['a name that is no scope', '{plants:read,plants:admin}'],
+    ])(
+      'refuses a stored token whose scopes are %s, and says why in a warning',
+      async (_, scopes) => {
+        warnings.length = 0
+        const { userId, token } = await storedToken(scopes)
+
+        const refreshed = await refresh({ refreshToken: token })
+
+        expect({
+          status: refreshed.status,
+          tokens: await tokenCount(userId),
+        }).toEqual({ status: 401, tokens: 1 })
+        expect(warnings).toEqual([
+          {
+            message: [
+              'Refresh token scopes are not a grant, so the token is refused',
+            ],
+            annotations: expect.objectContaining({
+              scopes: scopes === '{}' ? [] : ['plants:read', 'plants:admin'],
+            }),
+          },
+        ])
+      }
+    )
   }
 )

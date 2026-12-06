@@ -1,3 +1,7 @@
+import {
+  type GrantScopes,
+  normalizeGrantScopes,
+} from '@lily/api/services/auth/middleware.types'
 import { UserRole, UserStatus } from '@lily/shared'
 import { Scope } from '@lily/shared/auth'
 import {
@@ -47,8 +51,8 @@ export interface SignAccessTokenInput {
   email: string
   role: UserRole
   status: UserStatus
-  /** Absent for the app's own session. A token that names scopes is held to them. */
-  scopes?: Array.NonEmptyReadonlyArray<Scope>
+  /** `None` for the app's own session. A token that names scopes is held to them. */
+  scopes: GrantScopes
 }
 
 const JWTConfig = Config.all({
@@ -94,7 +98,7 @@ export const JWTServiceLive = Layer.effect(
               email: input.email,
               role: input.role,
               status: input.status,
-              ...Option.match(Option.fromNullishOr(input.scopes), {
+              ...Option.match(normalizeGrantScopes(input.scopes), {
                 onNone: () => ({}),
                 onSome: (scopes) => ({ scope: Array.join(scopes, ' ') }),
               }),

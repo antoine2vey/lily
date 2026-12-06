@@ -55,7 +55,7 @@ import type { Scope } from '@lily/shared/auth'
 import type { UserSettingsUpdateRequest } from '@lily/shared/user'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import * as SqlClient from 'effect/sql/SqlClient'
@@ -179,7 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             email: 'settings@example.com',
             role: 'user',
             status: 'active',
-            ...(scopes === undefined ? {} : { scopes }),
+            scopes: Option.fromNullishOr(scopes),
           })
         }).pipe(Effect.provide(JwtLive))
       )

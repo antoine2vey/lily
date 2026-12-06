@@ -1,5 +1,5 @@
 import { UserRepository } from '@lily/api/repositories/user.repository'
-import { Grant } from '@lily/api/services/auth/middleware.types'
+import { Grant, grantOf } from '@lily/api/services/auth/middleware.types'
 import type { JWTError } from '@lily/api/services/jwt/errors'
 import { JWTService } from '@lily/api/services/jwt/service'
 import type { users } from '@lily/db/schema'
@@ -12,8 +12,6 @@ export interface ValidatedUserResult {
   profile: UserProfile
   grant: Grant
 }
-
-const APP_GRANT = Grant.App()
 
 export interface TokenValidationConfig<E> {
   token: Redacted.Redacted<string>
@@ -36,10 +34,7 @@ export const validateUserFromToken = <E>(
     const tokenValue = Redacted.value(token)
 
     const payload = yield* jwtService.verifyAccessToken(tokenValue)
-    const grant = Option.match(Option.fromNullishOr(payload.scope), {
-      onNone: () => APP_GRANT,
-      onSome: (scopes) => Grant.Connection({ scopes: new Set(scopes) }),
-    })
+    const grant = grantOf(Option.fromNullishOr(payload.scope))
 
     // Check user status from JWT payload (early exit before DB hit)
     if (payload.status !== 'active') {
