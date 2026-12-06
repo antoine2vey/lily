@@ -1,5 +1,4 @@
 import type { MagicLinkRepository } from '@lily/api/repositories/magic-link.repository'
-import { UserRepository } from '@lily/api/repositories/user.repository'
 import {
   checkMagicLinkEmailLimits,
   createMagicLinkToken,
@@ -8,46 +7,50 @@ import {
 } from '@lily/api/services/auth/helpers/create-magic-link'
 import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
+import type { InternalMagicLinkRequest } from '@lily/api/services/internal/api'
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
-import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
-import type { AuthError, LanguageCode } from '@lily/shared'
-import { Console, Effect } from 'effect'
+import {
+  RATE_LIMITS,
+  RateLimiterService,
+} from '@lily/api/services/rate-limiter/service'
+import type { AuthError } from '@lily/shared'
+import { Console, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
  * Sends a magic link email with a custom callback URL.
  *
- * Called by the MCP server to initiate the login flow. The callback URL
- * points back to the MCP's /verify endpoint with OAuth params appended,
- * so when the user clicks the link they return to MCP's OAuth flow.
+ * Called by the MCP server to start its sign-in. The callback URL points back
+ * to the MCP's /verify endpoint, so the link returns the user to the OAuth
+ * flow. Every valid address gets a link, as in the app: the link signs in an
+ * existing account and creates a new one. The answer and the work done are
+ * the same either way, so the endpoint reveals no account.
  *
  * Security: Only callable with valid service secret — the callback URL
  * is not user-controlled since this endpoint is behind ServiceAuthentication.
  */
-export const sendInternalMagicLink = (input: {
-  email: string
-  callbackUrl: string
-  language?: LanguageCode | undefined
-}): Effect.Effect<
+export const sendInternalMagicLink = (
+  input: InternalMagicLinkRequest
+): Effect.Effect<
   { message: string },
   AuthError | SqlError | RateLimitExceededError,
-  MagicLinkRepository | RateLimiterService | UserRepository | EmailService
+  MagicLinkRepository | RateLimiterService | EmailService
 > =>
   Effect.gen(function* () {
-    const userRepo = yield* UserRepository
-
     const normalized = normalizeEmail(input.email)
 
     yield* validateEmail(normalized)
 
-    // Rate-limit before the account lookup so known and unknown emails hit
-    // the limit identically and the 429 can't reveal which accounts exist.
+    const rateLimiter = yield* RateLimiterService
+    yield* Option.match(Option.fromUndefinedOr(input.clientIp), {
+      onNone: () => Effect.void,
+      onSome: (ip) =>
+        rateLimiter.checkRateLimit(
+          `magic-link-ip:${ip}`,
+          RATE_LIMITS.MAGIC_LINK_PER_IP
+        ),
+    })
     yield* checkMagicLinkEmailLimits(normalized)
-
-    const existingUser = yield* userRepo.findByEmail(normalized)
-    if (!existingUser) {
-      return { message: 'Magic link sent' }
-    }
 
     const { token } = yield* createMagicLinkToken(normalized)
 

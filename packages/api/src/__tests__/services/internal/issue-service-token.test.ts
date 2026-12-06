@@ -1,3 +1,7 @@
+import {
+  type CreateUserData,
+  UserRepository,
+} from '@lily/api/repositories/user.repository'
 import { ACCESS_TOKEN_EXPIRY_SECONDS } from '@lily/api/services/auth/constants'
 import { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { issueServiceToken } from '@lily/api/services/internal/endpoints/issue-service-token'
@@ -135,19 +139,82 @@ describe('issueServiceToken', () => {
     expectFailureMessage(exit, 'Invalid or expired magic link')
   })
 
-  it('should fail when email has no matching user', async () => {
-    const magicLink = {
-      ...mockMagicLink,
-      email: 'nobody@example.com',
+  describe('an email without an account', () => {
+    const magicLink = { ...mockMagicLink, email: 'nobody@example.com' }
+
+    /** Signs in `request` against existing `users`, recording each account it creates. */
+    const signIn = async (
+      request: Omit<ServiceTokenRequest, 'magicLinkCode'>,
+      users = mockUsers
+    ) => {
+      const created: Array<CreateUserData> = []
+      const recordingUsers = Layer.effect(
+        UserRepository,
+        Effect.map(UserRepository, (repo) => ({
+          ...repo,
+          create: (data: CreateUserData) => {
+            created.push(data)
+            return repo.create(data)
+          },
+        }))
+      ).pipe(Layer.provide(createMockUserRepository(users)))
+      const result = await Effect.runPromise(
+        issueServiceToken({ magicLinkCode: magicLink.token, ...request }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              createMockMagicLinkRepository({ magicLinks: [magicLink] }),
+              createMockRefreshTokenRepository({ tokens: [] }),
+              recordingUsers,
+              createMockJWTService({}),
+              createChainablePgDrizzle()
+            )
+          )
+        )
+      )
+      return { created, result }
     }
 
-    const exit = await Effect.runPromiseExit(
-      issueServiceToken({ magicLinkCode: magicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [magicLink] }))
-      )
-    )
+    it('gets a verified account in the zone and language of the browser', async () => {
+      const { created, result } = await signIn({
+        timezone: 'Europe/Paris',
+        language: 'fr',
+      })
 
-    expectFailureMessage(exit, 'No account found for this email')
+      expect(created).toEqual([
+        {
+          email: 'nobody@example.com',
+          emailVerified: true,
+          timezone: 'Europe/Paris',
+          language: 'fr',
+        },
+      ])
+      expect(result.user.email).toBe('nobody@example.com')
+      expect(getRefreshTokenStore()).toHaveLength(1)
+    })
+
+    it('stores the canonical zone of an alias the browser reports', async () => {
+      const { created } = await signIn({ timezone: 'Eire' })
+
+      expect(created).toMatchObject([{ timezone: 'Europe/Dublin' }])
+    })
+
+    it('keeps the account defaults when the browser sends no zone or language it can use', async () => {
+      const { created } = await signIn({ timezone: 'Not/AZone' })
+
+      expect(created).toEqual([
+        { email: 'nobody@example.com', emailVerified: true },
+      ])
+    })
+
+    it('creates no account for an email that has one', async () => {
+      const { created, result } = await signIn(
+        { timezone: 'Europe/Paris', language: 'fr' },
+        [{ ...mockUser1, email: 'nobody@example.com' }]
+      )
+
+      expect(created).toEqual([])
+      expect(result.user.id).toBe(mockUser1.id)
+    })
   })
 
   it('should fail when user is suspended', async () => {
@@ -272,21 +339,24 @@ describe('issueServiceToken', () => {
       expect(row?.scopes).toEqual(Option.none())
     })
 
-    it('issues nothing for an email without an account', async () => {
-      const exit = await Effect.runPromiseExit(
+    it('signs the session of a new account with the scopes it is asked for', async () => {
+      const result = await Effect.runPromise(
         issueServiceToken({
           magicLinkCode: magicLink.token,
           scopes: ['plants:read'],
         }).pipe(Effect.provide(signingLayer([mockUser2])))
       )
 
-      expectFailureMessage(exit, 'No account found for this email')
-      expect(getRefreshTokenStore()).toEqual([])
+      expect(result.user.email).toBe(mockUser1.email)
+      expect(jose.decodeJwt(result.accessToken).scope).toBe('plants:read')
+      const [row] = getRefreshTokenStore()
+      expect(row?.scopes).toEqual(Option.some(['plants:read']))
     })
 
     it.each([
       [{ magicLinkCode: 'code' }],
       [{ magicLinkCode: 'code', scopes: ['knowledge:read'] }],
+      [{ magicLinkCode: 'code', timezone: 'Europe/Paris', language: 'fr' }],
     ])('accepts the request %j', (request) => {
       expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
         Option.some(request)
@@ -296,6 +366,7 @@ describe('issueServiceToken', () => {
     it.each([
       [{ magicLinkCode: 'code', scopes: [] }],
       [{ magicLinkCode: 'code', scopes: ['plants:admin'] }],
+      [{ magicLinkCode: 'code', language: 'de' }],
     ])('refuses the request %j', (request) => {
       expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
         Option.none()

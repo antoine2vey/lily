@@ -7,6 +7,7 @@ import {
   REFRESH_TOKEN_EXPIRY,
 } from '@lily/api/services/auth/constants'
 import { normalizeGrantScopes } from '@lily/api/services/auth/middleware.types'
+import { deviceTimezone } from '@lily/api/services/helpers/resolve-timezone'
 import type { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { JWTService } from '@lily/api/services/jwt/service'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
@@ -16,10 +17,11 @@ import { Array, DateTime, Effect, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
- * Issues a service token (JWT) for an existing user identified via magic link code.
+ * Issues a service token (JWT) for the user a magic link code names.
  *
  * Validates + consumes the magic link, resolves the email, and issues a JWT.
- * Rejects unknown emails — only existing users can authenticate through MCP.
+ * An email without an account gets one, with the browser's zone and language,
+ * as the app's sign-up creates it (`verify-magic-link.ts`).
  *
  * This is the core of the MCP → API auth bridge: the MCP server calls this
  * after a user completes the OAuth consent flow to obtain an API JWT. The
@@ -50,9 +52,22 @@ export const issueServiceToken = (
       Option.fromNullishOr(existingUser),
       Option.match({
         onNone: () =>
-          Effect.fail(
-            new AuthError({ message: 'No account found for this email' })
-          ),
+          userRepo
+            .create({
+              email,
+              emailVerified: true,
+              ...deviceTimezone(input.timezone),
+              ...(input.language ? { language: input.language } : {}),
+            })
+            .pipe(
+              Effect.flatMap((created) =>
+                Effect.fromNullishOr(created).pipe(
+                  Effect.mapError(
+                    () => new AuthError({ message: 'Failed to create user' })
+                  )
+                )
+              )
+            ),
         onSome: (existing) =>
           Effect.gen(function* () {
             if (existing.emailVerified) return existing
