@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown, ownershipSuffix } from '@lily/mcp/tools/markdown'
 import { toPlantSummary } from '@lily/mcp/widgets/mappers'
 import type { PlantSummary } from '@lily/mcp/widgets/schemas'
@@ -27,7 +27,7 @@ const dueLabel = (schedule: PlantCareSchedule): Option.Option<string> =>
  */
 export const getOverduePlantsEffect = Effect.fn('MCP.getOverduePlants')(
   function* () {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('get_overdue_plants')
 
     const result = yield* apiClient.listPlants({
       filter: 'overdue',

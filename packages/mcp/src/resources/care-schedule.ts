@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import type { CareTask } from '@lily/shared'
 import { Array, Effect, Schema } from 'effect'
 
@@ -28,7 +28,7 @@ const encodeCareSchedule = Schema.encodeEffect(CareScheduleJson)
 export const readCareScheduleResource = Effect.fn(
   'MCP.readCareScheduleResource'
 )(function* () {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('care-schedule')
   const tasks = yield* apiClient.getCareTasks
 
   const formatTask = (task: CareTask) => ({

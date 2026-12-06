@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown, ownershipSuffix } from '@lily/mcp/tools/markdown'
 import { LUMINOSITY_LUX_VALUES, PET_TOXICITY_RATING } from '@lily/shared'
 import { Effect, Match, pipe, Schema } from 'effect'
@@ -17,7 +17,7 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
     petSafe?: boolean
     canopy?: boolean
   }) {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('create_plant')
     const canopy = params.canopy === true
 
     const plant = yield* apiClient

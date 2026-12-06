@@ -1,5 +1,6 @@
+import { type ApiAccess, clientFor } from '@lily/mcp/api-access'
 import {
-  type ApiClient,
+  ApiClient,
   CurrentJwt,
   PLANT_NOT_FOUND,
   publicApiFailure,
@@ -174,14 +175,14 @@ type ToolFailure = ExternalServiceError | CreatePlantRefusedError
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
-    const deps = yield* Effect.context<ApiClient>()
+    const apiClient = yield* ApiClient
     const resourceMetadataUrl = protectedResourceMetadataUrl(
       yield* McpServerUrl
     )
 
-    const register = <P>(
+    const register = <N extends ToolName, P>(
       tool: Tool.Tool<
-        ToolName,
+        N,
         {
           readonly parameters: Schema.Decoder<P>
           readonly success: Schema.Top
@@ -193,7 +194,11 @@ export const ToolsLayer = Layer.effectDiscard(
       notFound: string,
       run: (
         params: P
-      ) => Effect.Effect<ToolOutput, ToolFailure, ApiClient | CurrentJwt>
+      ) => Effect.Effect<
+        ToolOutput,
+        ToolFailure,
+        ApiAccess<NoInfer<N>> | CurrentJwt
+      >
     ) => {
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
       const scope = TOOL_SCOPES[tool.name]
@@ -229,14 +234,14 @@ export const ToolsLayer = Layer.effectDiscard(
                 decode
               )
               const output = yield* run(params).pipe(
-                Effect.provideService(CurrentJwt, jwt)
+                Effect.provideService(CurrentJwt, jwt),
+                Effect.provideService(clientFor(tool.name), apiClient)
               )
               yield* Effect.log(
                 `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
               )
               return successResult(tool, output)
             }).pipe(
-              Effect.provide(deps),
               Effect.catchTags({
                 ExternalServiceError: failed,
                 CreatePlantRefusedError: failed,

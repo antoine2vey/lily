@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import {
   deathCauseLabel,
@@ -19,7 +19,7 @@ import { Array, Effect, Option, pipe } from 'effect'
  */
 export const getPlantDetailsEffect = Effect.fn('MCP.getPlantDetails')(
   function* (params: { plantId: string }) {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('get_plant_details')
 
     const [plant, recentLogs] = yield* Effect.all(
       [

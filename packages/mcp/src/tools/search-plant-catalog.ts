@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import type { CatalogPlant } from '@lily/shared'
 import { Array, Effect, Option, pipe } from 'effect'
@@ -36,7 +36,7 @@ const speciesLines = (plant: CatalogPlant) => {
 
 export const searchPlantCatalogEffect = Effect.fn('MCP.searchPlantCatalog')(
   function* (params: { query: string }) {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('search_plant_catalog')
     const matches = yield* apiClient.searchPlantCatalog(params.query)
     const shown = Array.take(matches, CATALOG_RESULTS_SHOWN)
     const more = Array.length(matches) - Array.length(shown)

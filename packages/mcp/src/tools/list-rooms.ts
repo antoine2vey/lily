@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import type { RoomWithCount } from '@lily/shared'
 import { Array, Effect, Option } from 'effect'
@@ -18,7 +18,7 @@ const roomLine = (room: RoomWithCount) => {
 }
 
 export const listRoomsEffect = Effect.fn('MCP.listRooms')(function* () {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('list_rooms')
   const rooms = yield* apiClient.getRooms
 
   return {

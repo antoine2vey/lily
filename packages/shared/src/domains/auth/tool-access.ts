@@ -75,3 +75,25 @@ export const TOOL_ACCESS = {
 >
 
 export type ToolName = keyof typeof TOOL_ACCESS
+
+/**
+ * Each resource of the MCP server that reads the API, by its name in the
+ * server's resource registry, in the shape of `TOOL_ACCESS`. The registry
+ * reads the scope from here, and the same test in `@lily/api` checks the
+ * rows of its endpoints.
+ */
+export const RESOURCE_ACCESS = {
+  'care-schedule': {
+    scope: 'plants:read',
+    endpoints: ['careTasks.getCareTasks'],
+  },
+  plant: { scope: 'plants:read', endpoints: ['plants.getPlant'] },
+} as const satisfies Record<
+  string,
+  {
+    readonly scope: Scope
+    readonly endpoints: Array.NonEmptyReadonlyArray<McpEndpoint>
+  }
+>
+
+export type ApiResourceName = keyof typeof RESOURCE_ACCESS

@@ -1,5 +1,6 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { makePlant, seen } from '@lily/mcp/__tests__/mocks/plant'
+import type { AccessName, ApiAccess } from '@lily/mcp/api-access'
 import { CurrentJwt } from '@lily/mcp/api-client'
 import {
   carePlantEffect,
@@ -84,7 +85,16 @@ const api = createMockApiClient({
   }),
 })
 
-const tools = [
+const tools: ReadonlyArray<
+  readonly [
+    string,
+    Effect.Effect<
+      { readonly text: string },
+      unknown,
+      ApiAccess<AccessName> | CurrentJwt
+    >,
+  ]
+> = [
   ['list_plants', listPlantsEffect({})],
   ['get_overdue_plants', getOverduePlantsEffect()],
   ['get_plant_details', getPlantDetailsEffect({ plantId: spoofed.id })],
@@ -94,7 +104,7 @@ const tools = [
     'create_plant',
     createPlantEffect({ name: 'Fern', wateringFrequencyDays: 7, canopy: true }),
   ],
-] as const
+]
 
 describe('tool text with a name a member chose', () => {
   it.each(tools)('%s keeps the name inside its own line', async (_, tool) => {

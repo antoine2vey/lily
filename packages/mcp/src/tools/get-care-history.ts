@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import type { CareLogHistoryItem, RecentActivity } from '@lily/shared/care-log'
 import { Array, Effect, Option, pipe } from 'effect'
@@ -34,7 +34,7 @@ const CANOPY_NOTE =
 /** Each line shows the care day the API stores, in the plant's care timezone. */
 export const getCareHistoryEffect = Effect.fn('MCP.getCareHistory')(
   function* (params: { plantId?: string; limit?: number }) {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('get_care_history')
     const limit = String(
       Option.getOrElse(Option.fromNullishOr(params.limit), () => DEFAULT_LIMIT)
     )

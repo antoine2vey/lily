@@ -1,5 +1,7 @@
+import { type ApiAccess, clientFor } from '@lily/mcp/api-access'
 import {
   ApiClient,
+  type CurrentJwt,
   PLANT_NOT_FOUND,
   publicApiFailure,
 } from '@lily/mcp/api-client'
@@ -11,18 +13,31 @@ import {
 } from '@lily/mcp/resources'
 import { fixedResource, templateResource } from '@lily/mcp/resources/registry'
 import { PlantId } from '@lily/mcp/tools/definitions'
+import type { ApiResourceName } from '@lily/shared/auth/tool-access'
 import { Effect, Schema } from 'effect'
 import { McpSchema } from 'effect/ai'
 
 const decodePlantId = Schema.decodeUnknownEffect(PlantId)
 
+/**
+ * Runs a resource read on the client narrowed to its `RESOURCE_ACCESS`
+ * entry, for a connection that may read the resource.
+ */
+const authorizedRead =
+  <N extends ApiResourceName>(name: N) =>
+  <A, E>(read: Effect.Effect<A, E, ApiAccess<N> | CurrentJwt>) =>
+    read.pipe(
+      Effect.provideServiceEffect(clientFor(name), ApiClient),
+      provideAuth(resourceTarget(name))
+    )
+
 const authedPlantContent = (plantId: string) =>
   Effect.gen(function* () {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('plant')
     const plant = yield* apiClient.getPlant(plantId)
     return yield* readPlantResource(plant)
   }).pipe(
-    provideAuth(resourceTarget('plant')),
+    authorizedRead('plant'),
     Effect.catchTags({
       OAuthError: (err) =>
         Effect.succeed(JSON.stringify({ error: err.error_description })),
@@ -47,7 +62,7 @@ export const PlantResourceLayer = templateResource('plant', {
 })
 
 const authedCareScheduleContent = readCareScheduleResource().pipe(
-  provideAuth(resourceTarget('care-schedule')),
+  authorizedRead('care-schedule'),
   Effect.catchTags({
     OAuthError: (err) =>
       Effect.succeed(JSON.stringify({ error: err.error_description })),
