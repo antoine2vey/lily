@@ -1,5 +1,6 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { makePlant, seen } from '@lily/mcp/__tests__/mocks/plant'
+import type { AccessName, ApiAccess } from '@lily/mcp/api-access'
 import { CurrentJwt } from '@lily/mcp/api-client'
 import {
   carePlantEffect,
@@ -9,7 +10,7 @@ import {
   getPlantDetailsEffect,
   listPlantsEffect,
 } from '@lily/mcp/tools'
-import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import type { CanopyId } from '@lily/shared'
 import { Array, Effect, Layer, String } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -84,7 +85,16 @@ const api = createMockApiClient({
   }),
 })
 
-const tools = [
+const tools: ReadonlyArray<
+  readonly [
+    string,
+    Effect.Effect<
+      { readonly text: string },
+      unknown,
+      ApiAccess<AccessName> | CurrentJwt
+    >,
+  ]
+> = [
   ['list_plants', listPlantsEffect({})],
   ['get_overdue_plants', getOverduePlantsEffect()],
   ['get_plant_details', getPlantDetailsEffect({ plantId: spoofed.id })],
@@ -94,7 +104,7 @@ const tools = [
     'create_plant',
     createPlantEffect({ name: 'Fern', wateringFrequencyDays: 7, canopy: true }),
   ],
-] as const
+]
 
 describe('tool text with a name a member chose', () => {
   it.each(tools)('%s keeps the name inside its own line', async (_, tool) => {
@@ -131,5 +141,26 @@ describe('escapeInlineMarkdown', () => {
     expect(escapeInlineMarkdown(`Evil${lineBreak}- Injected`)).toBe(
       'Evil - Injected'
     )
+  })
+})
+
+describe('inlineCode', () => {
+  it.each([
+    ['an email with underscores', 'a_b_c@example.test', '`a_b_c@example.test`'],
+    ['a value with a backtick', 'a`b', '``a`b``'],
+    ['a value with two backticks in a row', 'a``b', '```a``b```'],
+    ['a value that starts with a backtick', '`ab', '`` `ab ``'],
+    ['a value between spaces', ' ab ', '`  ab  `'],
+    ['a value with a line break', 'a\n- b', '`a - b`'],
+  ])('keeps %s as it is inside the span', (_, value, span) => {
+    expect(inlineCode(value)).toBe(span)
+  })
+
+  it.each([
+    ['an empty value', ''],
+    ['a value of spaces', '   '],
+    ['a value of line breaks', '\n\r\n'],
+  ])('prints %s as not set, without bare backticks', (_, value) => {
+    expect(inlineCode(value)).toBe('not set')
   })
 })

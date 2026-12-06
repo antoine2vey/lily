@@ -1,5 +1,6 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
-import { ApiClientLive, CurrentJwt } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
+import { ApiClient, ApiClientLive, CurrentJwt } from '@lily/mcp/api-client'
 import { readCareScheduleResource } from '@lily/mcp/resources/care-schedule'
 import type { CareTask } from '@lily/shared'
 import { ConfigProvider, Effect, Layer } from 'effect'
@@ -115,6 +116,7 @@ describe('readCareScheduleResource over the live API client', () => {
 
     const result = await Effect.runPromise(
       readCareScheduleResource().pipe(
+        Effect.provideServiceEffect(clientFor('care-schedule'), ApiClient),
         Effect.provide(
           ApiClientLive.pipe(
             Layer.provide(FetchHttpClient.layer),

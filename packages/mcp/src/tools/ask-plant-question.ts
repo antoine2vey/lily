@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { Array, Effect, pipe } from 'effect'
 
 /**
@@ -7,7 +7,7 @@ import { Array, Effect, pipe } from 'effect'
  */
 export const askPlantQuestionEffect = Effect.fn('MCP.askPlantQuestion')(
   function* (params: { question: string; plantName?: string }) {
-    const apiClient = yield* ApiClient
+    const apiClient = yield* clientFor('ask_plant_question')
 
     const result = yield* apiClient.queryKnowledge(
       params.question,

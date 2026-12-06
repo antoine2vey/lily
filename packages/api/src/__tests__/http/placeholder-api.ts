@@ -1,6 +1,10 @@
 import { Api } from '@lily/api/api'
 import type { AdminAuth } from '@lily/api/services/admin/middleware.types'
-import type { Authentication } from '@lily/api/services/auth/middleware.types'
+import type {
+  Authentication,
+  CurrentGrant,
+  CurrentUser,
+} from '@lily/api/services/auth/middleware.types'
 import type { ServiceAuthentication } from '@lily/api/services/internal/middleware'
 import {
   Array,
@@ -56,7 +60,7 @@ const PlatformLive = Layer.mergeAll(
 type AnyHandlers = {
   readonly handle: (
     identifier: string,
-    handler: () => Effect.Effect<never, unknown>
+    handler: () => Effect.Effect<unknown, unknown, Requester>
   ) => AnyHandlers
 }
 
@@ -71,8 +75,13 @@ const groupUntyped = HttpApiBuilder.group as unknown as (
   build: (handlers: AnyHandlers) => AnyHandlers
 ) => Layer.Layer<ApiGroupServices>
 
+/** What the security middleware gives a handler. */
+type Requester = CurrentUser | CurrentGrant
+
 /** What an endpoint answers, by `<group>.<endpoint>`. */
-type Outcomes = Readonly<Record<string, Effect.Effect<never, unknown>>>
+type Outcomes = Readonly<
+  Record<string, Effect.Effect<unknown, unknown, Requester>>
+>
 
 const placeholderGroup = (
   identifier: string,
@@ -96,8 +105,9 @@ const placeholderGroup = (
 /**
  * The live `Api` behind the given security middleware, as a web handler.
  * An endpoint handler dies if reached, unless `outcomes` names what it
- * answers. So a request the middleware lets through answers 400 or 500,
- * never the middleware's own status.
+ * answers, which may read the user and the grant the middleware provides.
+ * So a request the middleware lets through answers 400 or 500, never the
+ * middleware's own status, unless `outcomes` answers it.
  */
 export const placeholderApi = <E>(
   middleware: Layer.Layer<

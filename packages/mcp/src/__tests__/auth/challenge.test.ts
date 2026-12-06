@@ -237,6 +237,11 @@ describe('targetsOf', () => {
     ['care_plant', 'plants:write'],
     ['create_plant', 'plants:write'],
     ['ask_plant_question', 'knowledge:read'],
+    ['list_rooms', 'plants:read'],
+    ['get_care_history', 'plants:read'],
+    ['search_plant_catalog', 'plants:read'],
+    ['get_vacation', 'account:read'],
+    ['get_account', 'account:read'],
   ] as const)('reads a call of %s as needing %s', (name, scope) => {
     expect(targetsOf(call(name))).toEqual([Target.Tool({ name, scope })])
   })
@@ -702,6 +707,11 @@ describe('the MCP endpoint', () => {
         care_plant: [{ type: 'oauth2', scopes: ['plants:write'] }],
         create_plant: [{ type: 'oauth2', scopes: ['plants:write'] }],
         ask_plant_question: [{ type: 'oauth2', scopes: ['knowledge:read'] }],
+        list_rooms: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        get_care_history: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        search_plant_catalog: [{ type: 'oauth2', scopes: ['plants:read'] }],
+        get_vacation: [{ type: 'oauth2', scopes: ['account:read'] }],
+        get_account: [{ type: 'oauth2', scopes: ['account:read'] }],
       })
     })
 

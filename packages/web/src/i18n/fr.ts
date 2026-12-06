@@ -1227,16 +1227,16 @@ export const fr = {
         {
           title: 'Portées',
           list: [
-            'plants:read : lire vos plantes, leurs calendriers de soins et ce qui est dû ou en retard',
+            'plants:read : lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
             'plants:write : noter un soin et ajouter une plante',
             'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté ou une photo',
             'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
             'knowledge:read : chercher dans la base de connaissances de Lily',
-            'account:read : lire votre profil, vos réglages et votre abonnement',
+            'account:read : lire votre profil, vos réglages, vos vacances et votre abonnement',
             'account:write : modifier vos réglages de rappels, votre nom d’utilisateur et vos vacances',
           ],
         },
-        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore plants:delete, photos:write, account:read ni account:write.',
+        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore plants:delete, photos:write ni account:write.',
       ],
     },
     metadata: {
@@ -1251,7 +1251,7 @@ export const fr = {
     tools: {
       heading: 'Outils',
       intro:
-        'Le serveur propose sept outils. Chacun demande la portée indiquée à côté.',
+        'Le serveur propose douze outils. Chacun demande la portée indiquée à côté.',
       columns: { tool: 'Outil', scope: 'Portée', does: 'Ce qu’il fait' },
       rows: [
         {
@@ -1275,6 +1275,21 @@ export const fr = {
           does: 'Liste les plantes en retard de soins et ce dont chacune a besoin.',
         },
         {
+          tool: 'list_rooms',
+          scope: 'plants:read',
+          does: 'Liste vos pièces et celles de votre Canopy, avec le nombre de plantes dans chacune.',
+        },
+        {
+          tool: 'get_care_history',
+          scope: 'plants:read',
+          does: 'Liste les soins notés sur une plante, du plus récent au plus ancien, ou les soins récents sur vos propres plantes. Une plante partagée dans une Canopy demande son identifiant.',
+        },
+        {
+          tool: 'search_plant_catalog',
+          scope: 'plants:read',
+          does: 'Cherche dans le catalogue de plantes de Lily et donne les besoins d’entretien de chaque espèce.',
+        },
+        {
           tool: 'care_plant',
           scope: 'plants:write',
           does: 'Note un arrosage, un engrais, une brumisation ou un rempotage pour une plante, avec des notes facultatives.',
@@ -1288,6 +1303,16 @@ export const fr = {
           tool: 'ask_plant_question',
           scope: 'knowledge:read',
           does: 'Cherche dans la base de connaissances sur l’entretien des plantes et renvoie des conseils de sources communautaires et expertes.',
+        },
+        {
+          tool: 'get_vacation',
+          scope: 'account:read',
+          does: 'Indique si vous avez des vacances prévues, avec leur premier et leur dernier jour.',
+        },
+        {
+          tool: 'get_account',
+          scope: 'account:read',
+          does: 'Affiche votre nom, votre fuseau horaire, l’heure de vos rappels et vos réglages de notifications, votre offre et sa limite de plantes.',
         },
       ],
     },
