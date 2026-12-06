@@ -12,6 +12,10 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/__tests__/**/*.test.ts'],
+    setupFiles: ['./src/__tests__/setup.ts'],
+    // Importing the module graph again for each file was three quarters of
+    // the run. A worker imports the packages once, for every file it runs.
+    isolate: false,
     projects: [
       { extends: true, test: { name: 'machine zone' } },
       ...FAR_ZONES.map((zone) => ({
