@@ -84,10 +84,6 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Check Turbo hashes every tracked file
         run: bash scripts/check-turbo-inputs.sh
-      - name: Check SQL applies no time zone but UTC
-        run: bash scripts/check-sql-time-zones.sh
-      - name: Check migration numbers and lock timeouts
-        run: bash scripts/check-migrations.sh && bash scripts/test-check-migrations.sh
       - name: Check the AASA and assetlinks.json
         run: bun packages/web/scripts/check-well-known.ts
       - name: Run Turbo pipeline
@@ -201,6 +197,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check doc links, paths and package coverage
         run: bash scripts/check-docs.sh
+      # These two need only the checkout, and this job ends long before the
+      # checks job does.
+      - name: Check SQL applies no time zone but UTC
+        run: bash scripts/check-sql-time-zones.sh
+      - name: Check migration numbers and lock timeouts
+        run: bash scripts/check-migrations.sh && bash scripts/test-check-migrations.sh
       # Bun alone, no install: the OTA check parses its workflow with Bun.YAML.
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
