@@ -1,9 +1,11 @@
 import type { Api } from '@lily/api/api'
 import { withInfraErrorsAsDefect } from '@lily/api/services/helpers/error-handling'
+import { settingsWithinGrant } from '@lily/api/services/user/connection-settings'
 import { deleteAccount } from '@lily/api/services/user/endpoints/delete-account'
 import { getUserSettings } from '@lily/api/services/user/endpoints/get-user-settings'
 import { updateUserSettings } from '@lily/api/services/user/endpoints/update-user-settings'
 import { uploadAvatar } from '@lily/api/services/user/endpoints/upload-avatar'
+import { Effect } from 'effect'
 import { HttpApiBuilder } from 'effect/http-api'
 
 export const UsersApiLive = (api: Api) =>
@@ -13,7 +15,10 @@ export const UsersApiLive = (api: Api) =>
         getUserSettings.pipe(withInfraErrorsAsDefect)
       )
       .handle('updateUserSettings', ({ payload }) =>
-        updateUserSettings(payload).pipe(withInfraErrorsAsDefect)
+        settingsWithinGrant(payload).pipe(
+          Effect.flatMap(updateUserSettings),
+          withInfraErrorsAsDefect
+        )
       )
       .handle('uploadAvatar', ({ payload: { files } }) =>
         uploadAvatar(files).pipe(withInfraErrorsAsDefect)

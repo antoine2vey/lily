@@ -272,8 +272,10 @@ What a bearer token may reach on the endpoints behind the `Authentication` middl
 
 1. **Only an absent claim is the app.** A `scope` claim that is not a list of scopes separated by one space, such as a number, an empty string or an unknown name, makes the token invalid, and the request answers 401.
 2. **A connection without the endpoint scope gets 403.** The answer is `InsufficientScopeError` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the endpoint scope>"`. An `'app-only'` endpoint answers the same without the `scope` part.
-3. **An endpoint the scopes do not name is `'app-only'`.** That holds for every Canopy, delegation, social, care plan, chat and device endpoint, and for account deletion.
-4. **No connection reaches an admin endpoint.** `AdminAuth` refuses every token with a `scope` claim, whatever the role of its user.
+3. **An endpoint has a scope only when a tool of the MCP server calls it.** Every other endpoint is `'app-only'`. That holds for every endpoint of the `canopy`, `delegations`, `social`, `carePlans`, `aiChat` and `deviceTokens` groups, and for account deletion. Two rows have a scope and no tool yet: `plants.deletePlant` under `plants:delete` and `users.updateUserSettings` under `account:write`.
+4. **Two scoped endpoints reach Canopy data.** `GET /care-tasks?includeCanopy=true` under `plants:read` returns the tasks of the Canopy's plants. `createPlant` with `owner: 'canopy'` under `plants:write` adds a plant to the Canopy. Both act on plants the user can already see and care for.
+5. **A connection changes only the reminder settings.** From a connection, `PUT /users/settings` takes `notifications.careReminders`, `notifications.doNotDisturb`, `notifications.doNotDisturbStart`, `notifications.doNotDisturbEnd` and `preferredNotificationTime`. A request that sets any other key answers the `'app-only'` 403 and writes nothing. `A_CONNECTION_MAY_SET` in `src/services/user/connection-settings.ts` holds one decision per settings key, and `tsc` fails on a key without one.
+6. **No connection reaches an admin endpoint.** `AdminAuth` refuses every token with a `scope` claim, whatever the role of its user.
 
 ## Infrastructure services
 
