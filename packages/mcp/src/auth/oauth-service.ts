@@ -1,4 +1,11 @@
 import {
+  CLIENT_METADATA_REFUSALS,
+  ClientMetadata,
+  ClientMetadataError,
+  ClientMetadataUrl,
+  namesMetadataDocument,
+} from '@lily/mcp/auth/client-metadata'
+import {
   type AuthorizationCode,
   type OAuthClient,
   OAuthRepository,
@@ -11,7 +18,7 @@ import {
   Effect,
   Layer,
   Match,
-  type Option,
+  Option,
   pipe,
   Schema,
 } from 'effect'
@@ -22,9 +29,14 @@ const REFRESH_TOKEN_LIFETIME = Duration.days(365)
 const AUTH_CODE_LIFETIME = Duration.minutes(10)
 
 export interface IOAuthService {
+  /**
+   * A registered client from the database, or, for an https client_id, the
+   * client its metadata document describes. A document that cannot be read
+   * or is not valid fails with invalid_client.
+   */
   readonly getClient: (
     clientId: string
-  ) => Effect.Effect<Option.Option<OAuthClient>, SqlError>
+  ) => Effect.Effect<Option.Option<OAuthClient>, OAuthError | SqlError>
 
   readonly registerClient: (params: {
     readonly redirect_uris: readonly string[]
@@ -150,9 +162,32 @@ export const OAuthServiceLive = Layer.effect(
   OAuthService,
   Effect.gen(function* () {
     const repo = yield* OAuthRepository
+    const clientMetadata = yield* ClientMetadata
+
+    const getDocumentClient = (clientId: string) =>
+      Schema.decodeEffect(ClientMetadataUrl)(clientId).pipe(
+        Effect.mapError(() => new ClientMetadataError({ reason: 'url' })),
+        Effect.flatMap(clientMetadata.resolve),
+        Effect.map((document) =>
+          Option.some<OAuthClient>({
+            client_id: document.client_id,
+            redirect_uris: document.redirect_uris,
+          })
+        ),
+        Effect.mapError(
+          (refusal) =>
+            new OAuthError({
+              error: 'invalid_client',
+              error_description: CLIENT_METADATA_REFUSALS[refusal.reason],
+            })
+        )
+      )
 
     return {
-      getClient: (clientId) => repo.getClient(clientId),
+      getClient: (clientId) =>
+        namesMetadataDocument(clientId)
+          ? getDocumentClient(clientId)
+          : repo.getClient(clientId),
 
       registerClient: (params) => repo.registerClient(params),
 
@@ -172,6 +207,9 @@ export const OAuthServiceLive = Layer.effect(
           DateTime.addDuration(DateTime.nowUnsafe(), AUTH_CODE_LIFETIME)
         )
 
+        if (Schema.is(ClientMetadataUrl)(params.clientId)) {
+          yield* repo.saveMetadataDocumentClient(params.clientId)
+        }
         yield* repo.saveAuthorizationCode({
           authorizationCode: code,
           clientId: params.clientId,

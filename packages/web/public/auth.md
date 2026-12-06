@@ -2,7 +2,7 @@
 
 You are an agent. This page tells you how to get an access token for Lily's MCP server, so you can read and change a user's plants on their behalf. Lily has no public REST API. The MCP server at `https://mcp.withlily.app/mcp` is its only programmatic interface, and it accepts only OAuth 2.1 access tokens that a signed-in user granted.
 
-The flow is: discover, register a client, send the user to sign in, exchange the code for tokens, call the MCP server, refresh, revoke. Follow the steps in order.
+The flow is: discover, identify your client, send the user to sign in, exchange the code for tokens, call the MCP server, refresh, revoke. Follow the steps in order.
 
 ## Step 1. Discover
 
@@ -57,7 +57,8 @@ GET https://mcp.withlily.app/.well-known/oauth-authorization-server
   "response_types_supported": ["code"],
   "grant_types_supported": ["authorization_code", "refresh_token"],
   "token_endpoint_auth_methods_supported": ["none"],
-  "code_challenge_methods_supported": ["S256"]
+  "code_challenge_methods_supported": ["S256"],
+  "client_id_metadata_document_supported": true
 }
 ```
 
@@ -69,7 +70,36 @@ Lily supports one method: the OAuth 2.1 authorization code flow with PKCE (S256)
 
 A human must sign in once, in a browser, with the email of their Lily account. Lily does not support agent-only registration: there is no anonymous registration, no identity assertion (ID-JAG) exchange, no email-only service registration and no claim code. If no user can open a browser, stop here.
 
-## Step 3. Register a client
+## Step 3. Identify your client
+
+Use one of two ways. A client metadata document needs no call to Lily. Registration gives you a `client_id` to keep.
+
+### 3a. Publish a client metadata document
+
+Host a JSON document at an `https` URL with a path, and use that URL as your `client_id` ([draft-ietf-oauth-client-id-metadata-document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)):
+
+```http
+GET https://agent.example/oauth/client.json
+```
+
+```json
+{
+  "client_id": "https://agent.example/oauth/client.json",
+  "client_name": "Example Agent",
+  "redirect_uris": ["https://agent.example/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+- `client_id` must equal the document's URL character for character. Lily does not normalize it, so write it with a lower-case host, without the default port and without `.` or `..` segments. The URL has no user name, password or fragment.
+- `redirect_uris` is required and follows the rules of registration below. The redirect URI you send later must equal one of these exactly.
+- `grant_types` and `response_types` are optional. When present they must include `authorization_code` and `code`. `token_endpoint_auth_method`, when present, must be `none`. A `client_secret` is refused.
+- Lily fetches the document when the user opens the authorization URL. The URL must answer `200` within 5 seconds, without a redirect, with at most 64 KB of JSON. Its host must resolve only to public addresses.
+- Lily keeps a valid document for its `Cache-Control` `max-age`, at most 24 hours, and 5 minutes when the response gives none. `no-store` and `no-cache` make Lily fetch it on every authorization.
+
+### 3b. Register with dynamic client registration
 
 Register once with dynamic client registration (RFC 7591), then keep the `client_id`.
 
@@ -103,7 +133,7 @@ Content-Type: application/json
 
 - `redirect_uris` is the only required field. Each entry must be an absolute URI. `javascript:`, `data:` and `vbscript:` URIs are refused. A loopback `http` address or a custom scheme such as `myagent://callback` is accepted.
 - The redirect URI you send later must equal one of these exactly.
-- The server allows 10 registrations per client IP address per hour. The 11th answers 429 with `Retry-After`, the seconds left in the hour. Register once and reuse the `client_id`.
+- The server allows 300 registrations per client IP address per hour. The 301st answers 429 with `Retry-After`, the seconds left in the hour. Register once and reuse the `client_id`.
 
 ## Step 4. Send the user to sign in
 
@@ -227,7 +257,7 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
 | `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
-| `invalid_client` | `/oauth/authorize` | The `client_id` is unknown. Register again (Step 3). |
+| `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, its host resolves to a private, loopback or reserved address, it could not be fetched, did not answer 200, took longer than 5 seconds, is larger than 64 KB, is not valid client metadata, or names another `client_id`. Fix the document, or register (Step 3). |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
 | `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
@@ -250,7 +280,7 @@ Two quotas apply to each client IP address, in fixed windows:
 | Policy | Quota | Routes |
 |---|---|---|
 | `discovery` | 120 requests per 60 seconds, shared by the routes | `GET` or `HEAD` of `/openapi.json`, `/mcp/server-card`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/mcp.json` |
-| `oauth-register` | 10 requests per 3600 seconds | `POST /oauth/register` |
+| `oauth-register` | 300 requests per 3600 seconds | `POST /oauth/register` |
 
 Their responses, except a 304 or a 5xx, carry the `RateLimit-Policy` and `RateLimit` fields of the IETF draft [RateLimit header fields for HTTP](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) (draft 12, not yet an RFC). `q` is the quota, `a` is what is left of it, and `w` is in seconds:
 

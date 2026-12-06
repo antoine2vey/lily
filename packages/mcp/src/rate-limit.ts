@@ -22,9 +22,11 @@ export const RATE_LIMIT_POLICIES = {
     windowSeconds: 60,
     counter: 'memory',
   },
+  // ChatGPT and Claude register from a few shared egress addresses, so one
+  // address carries every user of one host who connects in that hour.
   registration: {
     name: 'oauth-register',
-    quota: 10,
+    quota: 300,
     windowSeconds: 3600,
     counter: 'database',
   },

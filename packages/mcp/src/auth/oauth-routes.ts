@@ -1,4 +1,5 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { RedirectUri } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { refreshApiJwtIfNeeded } from '@lily/mcp/auth/resolve-user'
@@ -9,20 +10,8 @@ import {
   rateLimitKey,
   rateLimitOutcome,
 } from '@lily/mcp/rate-limit'
-import { Array, DateTime, Duration, Effect, Layer, Schema } from 'effect'
+import { DateTime, Duration, Effect, Layer, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
-
-const SCRIPT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:'])
-
-// Custom schemes stay allowed: native MCP clients register `myapp://...`
-export const RedirectUri = Schema.String.check(
-  Schema.makeFilter(
-    (uri) => URL.canParse(uri) && !SCRIPT_SCHEMES.has(new URL(uri).protocol),
-    { message: 'Expected an absolute, non-script redirect URI' }
-  )
-).annotate({
-  description: `An absolute URI whose scheme is not ${Array.join(Array.fromIterable(SCRIPT_SCHEMES), ' ')}`,
-})
 
 export const ClientRegistrationBody = Schema.Struct({
   redirect_uris: Schema.NonEmptyArray(RedirectUri),
