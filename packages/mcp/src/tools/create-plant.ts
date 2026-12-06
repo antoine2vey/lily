@@ -49,8 +49,8 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
               Effect.fail(
                 new CreatePlantRefusedError({
                   message: canopy
-                    ? 'Your Canopy has reached its plant limit. The limit lifts while any member has Lily Premium.'
-                    : 'You have reached your plant limit. Upgrade to Lily Premium in the Lily app to add more plants.',
+                    ? 'Your Canopy has reached its plant limit, so Lily did not add this plant. You can try adding it to your own plants without the canopy option.'
+                    : 'You have reached your plant limit, so Lily did not add this plant.',
                 })
               )
             ),
