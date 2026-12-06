@@ -19,6 +19,7 @@ const connectionWith = (scopes: readonly Scope[]) =>
   Option.some<Connection['Service']>({
     userId: 'user-1',
     scopes,
+    usable: scopes,
     clientKind: 'standard',
     apiJwt: Option.some(Result.succeed('api-jwt')),
   })

@@ -1,9 +1,9 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { signApiJwt } from '@lily/mcp/__tests__/mocks/api-jwt'
 import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { confirmHandler } from '@lily/mcp/auth/confirm'
 import {
   type AuthorizationCode,
-  type ConnectionApiCredentials,
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
@@ -47,10 +47,6 @@ const authResponse = {
   expiresIn: 3600,
 }
 
-/** An API JWT whose `scope` claim names `scopes`, or that has none. */
-const apiJwtFor = (scopes: ReadonlyArray<string> | null) =>
-  `h.${btoa(JSON.stringify(scopes === null ? {} : { scope: scopes.join(' ') }))}.s`
-
 /**
  * `signs` is the scope claim the API puts on the token it issues for the
  * scopes asked. `null` plays an API that predates scoped sessions and signs
@@ -58,6 +54,7 @@ const apiJwtFor = (scopes: ReadonlyArray<string> | null) =>
  */
 const makeHarness = ({
   signs = (asked: ReadonlyArray<string>): ReadonlyArray<string> | null => asked,
+  email = 'alice@example.com',
 } = {}) => {
   const magicLinks: Array<{ email: string; callbackUrl: string }> = []
   const serviceTokenCalls: Array<{
@@ -65,7 +62,7 @@ const makeHarness = ({
     scopes: ReadonlyArray<string>
   }> = []
   const authCodes: AuthorizationCode[] = []
-  const sessions = new Map<string, ConnectionApiCredentials>()
+  const issued: string[] = []
 
   const layer = Layer.mergeAll(
     OAuthServiceLive.pipe(
@@ -80,10 +77,6 @@ const makeHarness = ({
             Effect.sync(() => {
               authCodes.push(code)
             }),
-          upsertConnectionApiCredentials: (creds) =>
-            Effect.sync(() => {
-              sessions.set(`${creds.userId} ${creds.clientId}`, creds)
-            }),
         })
       )
     ),
@@ -94,12 +87,11 @@ const makeHarness = ({
           return { message: 'sent' }
         }),
       issueServiceToken: ({ magicLinkCode, scopes }) =>
-        Effect.sync(() => {
+        Effect.promise(async () => {
           serviceTokenCalls.push({ magicLinkCode, scopes })
-          return {
-            ...authResponse,
-            accessToken: apiJwtFor(signs(scopes)),
-          }
+          const accessToken = await signApiJwt({ email, scopes: signs(scopes) })
+          issued.push(accessToken)
+          return { ...authResponse, accessToken }
         }),
     }),
     ConfigProvider.layer(
@@ -155,7 +147,7 @@ const makeHarness = ({
     magicLinks,
     serviceTokenCalls,
     authCodes,
-    sessions,
+    issued,
     confirm,
     verify,
     signIn,
@@ -263,7 +255,7 @@ describe('magic link binding', () => {
   })
 
   describe('the API session of the connection', () => {
-    it('signs in to the API with the scopes of the authorization and keeps that session for this user and client', async () => {
+    it('signs in to the API with the scopes of the authorization and keeps that session on the code until it is exchanged', async () => {
       const harness = makeHarness()
 
       const response = await harness.signIn(authorizationParams, 'magic-1')
@@ -272,17 +264,15 @@ describe('magic link binding', () => {
       expect(harness.serviceTokenCalls).toEqual([
         { magicLinkCode: 'magic-1', scopes: ['plants:read'] },
       ])
-      expect([...harness.sessions.values()]).toEqual([
-        {
-          userId: 'user-1',
-          clientId: client.client_id,
-          apiJwt: apiJwtFor(['plants:read']),
+      expect(harness.authCodes[0]?.apiSession).toEqual(
+        Option.some({
+          apiJwt: harness.issued[0],
           apiRefreshToken: 'api-refresh',
-        },
-      ])
+        })
+      )
     })
 
-    it('replaces the session of the client with the wider one of a step-up', async () => {
+    it('keeps the session of a step-up on its own code', async () => {
       const harness = makeHarness()
       await harness.signIn(authorizationParams, 'magic-1')
 
@@ -295,39 +285,40 @@ describe('magic link binding', () => {
         'magic-2'
       )
 
-      expect([...harness.sessions.values()]).toEqual([
-        {
-          userId: 'user-1',
-          clientId: client.client_id,
-          apiJwt: apiJwtFor(['plants:read', 'plants:write']),
+      expect(harness.authCodes[1]).toMatchObject({
+        scopes: ['plants:read', 'plants:write'],
+        apiSession: Option.some({
+          apiJwt: harness.issued[1],
           apiRefreshToken: 'api-refresh',
-        },
-      ])
-      expect(harness.authCodes[1]?.scopes).toEqual([
-        'plants:read',
-        'plants:write',
-      ])
+        }),
+      })
+    })
+
+    it('accepts a session whose JWT payload carries base64url characters', async () => {
+      const harness = makeHarness({ email: 'a~b@example.com' })
+
+      const response = await harness.signIn(authorizationParams, 'magic-1')
+
+      expect(harness.issued[0]?.split('.')[1]).toMatch(/[-_]/)
+      expect(response.status).toBe(302)
+      expect(harness.authCodes).toHaveLength(1)
     })
 
     it.each([
       ['an app token', () => null],
       ['fewer scopes', () => ['plants:read']],
       ['more scopes', () => ['plants:read', 'plants:write', 'plants:delete']],
-    ])(
-      'keeps no session and issues no code when the API signs %s',
-      async (_, signs) => {
-        const harness = makeHarness({ signs })
+    ])('issues no code when the API signs %s', async (_, signs) => {
+      const harness = makeHarness({ signs })
 
-        const response = await harness.signIn(
-          { ...authorizationParams, scope: 'plants:read plants:write' },
-          'magic-1'
-        )
+      const response = await harness.signIn(
+        { ...authorizationParams, scope: 'plants:read plants:write' },
+        'magic-1'
+      )
 
-        expect(response.status).toBe(400)
-        expect(await bodyText(response)).toContain('Service unavailable')
-        expect(harness.sessions.size).toBe(0)
-        expect(harness.authCodes).toEqual([])
-      }
-    )
+      expect(response.status).toBe(400)
+      expect(await bodyText(response)).toContain('Service unavailable')
+      expect(harness.authCodes).toEqual([])
+    })
   })
 })

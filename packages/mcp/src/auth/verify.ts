@@ -1,6 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
+import { isScopedTo } from '@lily/mcp/auth/api-jwt'
 import { errorPage } from '@lily/mcp/auth/html'
-import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
@@ -8,7 +8,6 @@ import {
   PENDING_COOKIE,
   PendingSecret,
 } from '@lily/mcp/auth/pending-authorization'
-import { isScopedTo } from '@lily/mcp/auth/resolve-user'
 import { McpServerUrl } from '@lily/mcp/config'
 import { DateTime, Effect, Option } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -33,16 +32,15 @@ const SAME_BROWSER_MESSAGE =
  * 2. Calls ApiClient.issueServiceToken({ magicLinkCode, scopes }) to
  *    validate the magic link and obtain an API JWT limited to the scopes of
  *    the authorization, with the user profile
- * 3. Writes that API session for this user and client, replacing the one a
- *    previous authorization of the client left, so a step-up widens it
- * 4. Creates an OAuth authorization code
- * 5. Redirects back to the MCP client with the auth code
+ * 3. Creates an OAuth authorization code that keeps that API session. The
+ *    code exchange makes it the session of this user and client, so an
+ *    authorization the client never redeems changes nothing
+ * 4. Redirects back to the MCP client with the auth code
  */
 export const verifyHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
   const apiClient = yield* ApiClient
   const oauthService = yield* OAuthService
-  const repo = yield* OAuthRepository
 
   const serverUrl = yield* McpServerUrl
   const url = new URL(request.url, serverUrl)
@@ -91,26 +89,19 @@ export const verifyHandler = Effect.gen(function* () {
     return errorHtml(SERVICE_UNAVAILABLE)
   }
 
-  const [, authCode] = yield* Effect.all(
-    [
-      repo.upsertConnectionApiCredentials({
-        userId: authResponse.user.id,
-        clientId,
-        apiJwt: authResponse.accessToken,
-        apiRefreshToken: authResponse.refreshToken,
-      }),
-      oauthService.createAuthorizationCode({
-        clientId,
-        userId: authResponse.user.id,
-        redirectUri,
-        codeChallenge,
-        scopes,
-        ...(state != null ? { state } : {}),
-        ...(resource != null ? { resource } : {}),
-      }),
-    ],
-    { concurrency: 'unbounded' }
-  )
+  const authCode = yield* oauthService.createAuthorizationCode({
+    clientId,
+    userId: authResponse.user.id,
+    redirectUri,
+    codeChallenge,
+    scopes,
+    ...(state != null ? { state } : {}),
+    ...(resource != null ? { resource } : {}),
+    apiSession: {
+      apiJwt: authResponse.accessToken,
+      apiRefreshToken: authResponse.refreshToken,
+    },
+  })
 
   const redirectUrl = new URL(redirectUri)
   redirectUrl.searchParams.set('code', authCode)

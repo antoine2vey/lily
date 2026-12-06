@@ -6,6 +6,7 @@ import {
   namesMetadataDocument,
 } from '@lily/mcp/auth/client-metadata'
 import {
+  type ApiSession,
   type AuthorizationCode,
   type OAuthClient,
   OAuthRepository,
@@ -61,7 +62,10 @@ export interface IOAuthService {
     readonly token_endpoint_auth_method?: string
   }) => Effect.Effect<OAuthClient, SqlError>
 
-  /** Create an authorization code for a user after consent */
+  /**
+   * Create an authorization code for a user after sign-in. It keeps the API
+   * session of the sign-in until the code is exchanged.
+   */
   readonly createAuthorizationCode: (params: {
     readonly clientId: string
     readonly userId: string
@@ -70,9 +74,14 @@ export interface IOAuthService {
     readonly scopes: readonly string[]
     readonly state?: string
     readonly resource?: string
+    readonly apiSession: ApiSession
   }) => Effect.Effect<string, SqlError>
 
-  /** Exchange an authorization code for access + refresh tokens */
+  /**
+   * Exchange an authorization code for access + refresh tokens. The API
+   * session the code kept replaces the one of its connection, in the same
+   * transaction as the tokens.
+   */
   readonly exchangeAuthorizationCode: (params: {
     readonly code: string
     readonly clientId: string
@@ -99,8 +108,6 @@ export interface IOAuthService {
       readonly expires_in: number
       readonly scope: string
       readonly refresh_token: string
-      /** Internal — not part of the OAuth wire format. */
-      readonly _userId: string
     },
     OAuthError | SqlError
   >
@@ -257,6 +264,7 @@ export const OAuthServiceLive = Layer.effect(
         readonly scopes: readonly string[]
         readonly state?: string
         readonly resource?: string
+        readonly apiSession: ApiSession
       }) {
         const code = generateToken()
         const expiresAt = DateTime.toDateUtc(
@@ -276,6 +284,7 @@ export const OAuthServiceLive = Layer.effect(
           expiresAt,
           ...(params.state != null ? { state: params.state } : {}),
           ...(params.resource != null ? { resource: params.resource } : {}),
+          apiSession: Option.some(params.apiSession),
         })
 
         return code
@@ -338,31 +347,27 @@ export const OAuthServiceLive = Layer.effect(
           DateTime.addDuration(now, REFRESH_TOKEN_LIFETIME)
         )
 
-        yield* Effect.all(
-          [
-            repo.saveAccessToken({
-              token: accessTokenValue,
-              clientId: authCode.clientId,
-              userId: authCode.userId,
-              scopes: authCode.scopes,
-              expiresAt: accessExpiresAt,
-              ...(authCode.resource != null
-                ? { resource: authCode.resource }
-                : {}),
-            }),
-            repo.saveRefreshToken({
-              token: refreshTokenValue,
-              clientId: authCode.clientId,
-              userId: authCode.userId,
-              scopes: authCode.scopes,
-              expiresAt: refreshExpiresAt,
-              ...(authCode.resource != null
-                ? { resource: authCode.resource }
-                : {}),
-            }),
-          ],
-          { concurrency: 'unbounded' }
-        )
+        const resource =
+          authCode.resource != null ? { resource: authCode.resource } : {}
+        yield* repo.saveIssuedTokens({
+          accessToken: {
+            token: accessTokenValue,
+            clientId: authCode.clientId,
+            userId: authCode.userId,
+            scopes: authCode.scopes,
+            expiresAt: accessExpiresAt,
+            ...resource,
+          },
+          refreshToken: {
+            token: refreshTokenValue,
+            clientId: authCode.clientId,
+            userId: authCode.userId,
+            scopes: authCode.scopes,
+            expiresAt: refreshExpiresAt,
+            ...resource,
+          },
+          apiSession: authCode.apiSession,
+        })
 
         return {
           access_token: accessTokenValue,
@@ -419,31 +424,29 @@ export const OAuthServiceLive = Layer.effect(
             DateTime.addDuration(now, REFRESH_TOKEN_LIFETIME)
           )
 
-          yield* Effect.all(
-            [
-              repo.saveAccessToken({
-                token: accessTokenValue,
-                clientId: refreshToken.clientId,
-                userId: refreshToken.userId,
-                scopes: refreshToken.scopes,
-                expiresAt: accessExpiresAt,
-                ...(refreshToken.resource != null
-                  ? { resource: refreshToken.resource }
-                  : {}),
-              }),
-              repo.saveRefreshToken({
-                token: newRefreshTokenValue,
-                clientId: refreshToken.clientId,
-                userId: refreshToken.userId,
-                scopes: refreshToken.scopes,
-                expiresAt: newRefreshExpiresAt,
-                ...(refreshToken.resource != null
-                  ? { resource: refreshToken.resource }
-                  : {}),
-              }),
-            ],
-            { concurrency: 'unbounded' }
-          )
+          const resource =
+            refreshToken.resource != null
+              ? { resource: refreshToken.resource }
+              : {}
+          yield* repo.saveIssuedTokens({
+            accessToken: {
+              token: accessTokenValue,
+              clientId: refreshToken.clientId,
+              userId: refreshToken.userId,
+              scopes: refreshToken.scopes,
+              expiresAt: accessExpiresAt,
+              ...resource,
+            },
+            refreshToken: {
+              token: newRefreshTokenValue,
+              clientId: refreshToken.clientId,
+              userId: refreshToken.userId,
+              scopes: refreshToken.scopes,
+              expiresAt: newRefreshExpiresAt,
+              ...resource,
+            },
+            apiSession: Option.none(),
+          })
 
           return {
             access_token: accessTokenValue,
@@ -451,7 +454,6 @@ export const OAuthServiceLive = Layer.effect(
             expires_in: Duration.toSeconds(ACCESS_TOKEN_LIFETIME),
             scope: Array.join(refreshToken.scopes, ' '),
             refresh_token: newRefreshTokenValue,
-            _userId: refreshToken.userId,
           }
         }
       ),

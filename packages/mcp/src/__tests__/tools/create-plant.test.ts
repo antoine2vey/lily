@@ -28,6 +28,7 @@ const withServer = <A, E>(
     Effect.provideService(Connection, {
       userId: 'user-1',
       scopes: ['plants:write'],
+      usable: ['plants:write'],
       clientKind: 'standard',
       apiJwt: Option.some(Result.succeed('api-jwt')),
     }),
