@@ -145,3 +145,56 @@ export const AskPlantQuestion = Tool.make('ask_plant_question', {
     }),
   }),
 }).annotateMerge(hints({ title: 'Ask a plant care question', ...READS }))
+
+export const ListRooms = Tool.make('list_rooms', {
+  description:
+    'Lists your rooms and your Canopy rooms with how many plants each one holds.',
+}).annotateMerge(hints({ title: 'List rooms', ...READS }))
+
+export const CARE_HISTORY_MAX = 50
+
+export const GetCareHistory = Tool.make('get_care_history', {
+  description:
+    "Lists logged care actions, newest first. With plantId it lists that plant's history, without it the recent care across all your plants.",
+  parameters: Schema.Struct({
+    plantId: Schema.optionalKey(PlantId).annotate({
+      description: 'The plant ID. Leave it out for every plant.',
+    }),
+    limit: Schema.optionalKey(
+      Schema.Int.check(
+        Schema.isBetween({ minimum: 1, maximum: CARE_HISTORY_MAX })
+      )
+    ).annotate({
+      description: `How many care actions to list, 1 to ${CARE_HISTORY_MAX}. Defaults to 20.`,
+    }),
+  }),
+}).annotateMerge(hints({ title: 'Get care history', ...READS }))
+
+const CATALOG_QUERY_MAX_LENGTH = 100
+
+export const SearchPlantCatalog = Tool.make('search_plant_catalog', {
+  description:
+    "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs.",
+  parameters: Schema.Struct({
+    query: Schema.String.annotate({
+      description: `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
+    }).pipe(
+      Schema.decodeTo(
+        Schema.Trim.check(
+          Schema.isNonEmpty(),
+          Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+        )
+      )
+    ),
+  }),
+}).annotateMerge(hints({ title: 'Search the plant catalog', ...READS }))
+
+export const GetVacation = Tool.make('get_vacation', {
+  description:
+    'Tells whether you have a vacation set in Lily, and its first and last day. Lily sends no care reminders while you are away.',
+}).annotateMerge(hints({ title: 'Get vacation', ...READS }))
+
+export const GetAccount = Tool.make('get_account', {
+  description:
+    'Shows your Lily account: name, timezone, reminder time and notification settings, your plan and its plant limit.',
+}).annotateMerge(hints({ title: 'Get account', ...READS }))

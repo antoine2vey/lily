@@ -41,6 +41,11 @@ describe('ToolsLayer', () => {
       care_plant: widgetMeta('ui://widget/care-feedback', 'plants:write'),
       create_plant: needs('plants:write'),
       ask_plant_question: needs('knowledge:read'),
+      list_rooms: needs('plants:read'),
+      get_care_history: needs('plants:read'),
+      search_plant_catalog: needs('plants:read'),
+      get_vacation: needs('account:read'),
+      get_account: needs('account:read'),
     })
   })
 

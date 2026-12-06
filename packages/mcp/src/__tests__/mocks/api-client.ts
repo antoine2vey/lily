@@ -28,6 +28,17 @@ export const createMockApiClient = (
       windowDays: [],
     }),
     queryKnowledge: () => Effect.succeed({ answer: '', sources: [] }),
+    getRecentActivities: () => Effect.succeed({ items: [] }),
+    getRooms: Effect.succeed([]),
+    searchPlantCatalog: () => Effect.succeed([]),
+    getVacation: Effect.succeed({
+      status: 'none',
+      startDate: null,
+      endDate: null,
+    }),
+    getUserSettings: Effect.die(new Error('Not mocked')),
+    getCurrentUser: Effect.die(new Error('Not mocked')),
+    getSubscription: Effect.die(new Error('Not mocked')),
     refreshToken: () => Effect.die(new Error('Not mocked')),
   }
   return Layer.succeed(ApiClient, { ...defaults, ...overrides })
