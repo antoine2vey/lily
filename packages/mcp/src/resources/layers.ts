@@ -1,11 +1,11 @@
 import { ApiClient, publicApiFailure } from '@lily/mcp/api-client'
 import { provideAuth } from '@lily/mcp/auth/resolve-user'
-import type { Scope } from '@lily/mcp/auth/scopes'
 import {
   readCareScheduleResource,
   readPlantResource,
 } from '@lily/mcp/resources'
 import { PlantId } from '@lily/mcp/tools/definitions'
+import type { Scope } from '@lily/shared/auth'
 import { Effect } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 
