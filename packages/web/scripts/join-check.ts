@@ -254,13 +254,16 @@ const problem = (kind: Problem, detail: string) => ({ kind, detail })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-// Records every layout shift, and the box of the card in the first frame, while it still holds the skeleton.
+// Records every layout shift, and the box of the card in the first frame that has one, while it still holds the
+// skeleton. Frames count from that one: a page that loads slowly draws frames before it has a card.
 const BOX = `(q=>{const e=document.querySelector(q);if(e===null)return null;const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}})`
-const PROBE = `window.joinFrames=0;(function count(){window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true});requestAnimationFrame(()=>{window.joinSkeleton=${BOX}('main > div')})`
+const PROBE = `window.joinFrames=0;(function count(){if(window.joinSkeleton===undefined){const box=${BOX}('main > div');if(box!==null)window.joinSkeleton=box}if(window.joinSkeleton!==undefined)window.joinFrames++;requestAnimationFrame(count)})();window.joinShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.joinShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
 const TWO_FRAMES = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`
 
 // A tab draws frames only while it is the visible tab of its browser, and every run waits on frames and on real
-// time. So each viewport of a pass gets a Chrome of its own, and the five run side by side.
+// time. So each viewport of a pass gets a Chrome of its own, and BROWSERS of them run side by side. A CI runner has
+// four processors, and a Chrome that waits for one draws its first frames late.
+const BROWSERS = 3
 const measure = async (
   { font, language, t }: (typeof PASSES)[number],
   viewport: (typeof VIEWPORTS)[number]
@@ -356,10 +359,10 @@ const measure = async (
     // The first load under mobile emulation draws the fallback font even when the web font is cached, so it happens
     // here and not in a web font pass that a shard starts with.
     await send('Emulation.setDeviceMetricsOverride', {
-      width: VIEWPORTS[0].width,
-      height: VIEWPORTS[0].height,
+      width: viewport.width,
+      height: viewport.height,
       deviceScaleFactor: 1,
-      mobile: VIEWPORTS[0].mobile,
+      mobile: viewport.mobile,
     })
     await send('Page.navigate', { url: `${base}/join/abc` })
     await until('load', `document.readyState === 'complete'`)
@@ -381,12 +384,6 @@ const measure = async (
     await send('Emulation.setUserAgentOverride', {
       userAgent,
       acceptLanguage: language,
-    })
-    await send('Emulation.setDeviceMetricsOverride', {
-      width: viewport.width,
-      height: viewport.height,
-      deviceScaleFactor: 1,
-      mobile: viewport.mobile,
     })
     // How many lines each sweep text takes unclamped on this phone, and the counts a run has measured.
     const wraps = new Map<string, string>()
@@ -564,14 +561,31 @@ const measure = async (
 
 let failed = false
 const found = new Set<Problem>()
-for (const pass of PASSES)
-  for (const outcome of await Promise.all(
-    Array.map(VIEWPORTS, (viewport) => measure(pass, viewport))
-  )) {
+for (const pass of PASSES) {
+  const waiting = [...VIEWPORTS]
+  const outcomes = new Map<
+    (typeof VIEWPORTS)[number],
+    Awaited<ReturnType<typeof measure>>
+  >()
+  await Promise.all(
+    Array.map(Array.range(1, BROWSERS), async () => {
+      for (
+        let viewport = waiting.shift();
+        viewport !== undefined;
+        viewport = waiting.shift()
+      )
+        outcomes.set(viewport, await measure(pass, viewport))
+    })
+  )
+  for (const viewport of VIEWPORTS) {
+    const outcome = outcomes.get(viewport)
+    if (outcome === undefined)
+      throw new Error(`no browser measured the ${viewport.name}`)
     for (const line of outcome.lines) console.log(line)
     for (const kind of outcome.found) found.add(kind)
     if (outcome.failed) failed = true
   }
+}
 if (found.size > 0) {
   console.log(
     '\nTo fix, see "The join card hangs from a fixed top edge" in packages/web/CLAUDE.md:'
