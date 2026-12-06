@@ -40,14 +40,6 @@ export class CurrentJwt extends Context.Service<CurrentJwt, string>()(
   'CurrentJwt'
 ) {}
 
-/**
- * Request-scoped service carrying the authenticated user's ID.
- * Provided alongside CurrentJwt by provideAuth.
- */
-export class CurrentUserId extends Context.Service<CurrentUserId, string>()(
-  'CurrentUserId'
-) {}
-
 const KnowledgeQueryResult = Schema.Struct({
   answer: Schema.String,
   sources: Schema.Array(

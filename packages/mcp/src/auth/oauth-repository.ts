@@ -48,6 +48,11 @@ export interface AccessToken {
   readonly resource?: string | undefined
 }
 
+/** A stored access token with the redirect URIs its client registered. */
+export interface IssuedAccessToken extends AccessToken {
+  readonly clientRedirectUris: readonly string[]
+}
+
 export interface RefreshToken {
   readonly token: string
   readonly clientId: string
@@ -99,7 +104,7 @@ export interface IOAuthRepository {
   ) => Effect.Effect<void, SqlError>
   readonly getAccessToken: (
     token: string
-  ) => Effect.Effect<Option.Option<AccessToken>, SqlError>
+  ) => Effect.Effect<Option.Option<IssuedAccessToken>, SqlError>
   readonly revokeAccessToken: (token: string) => Effect.Effect<void, SqlError>
   readonly saveRefreshToken: (
     token: RefreshToken
@@ -316,10 +321,23 @@ export const OAuthRepositoryLive = Layer.effect(
         accessToken: string
       ) {
         const rows = yield* db
-          .select()
+          .select({
+            token: oauthAccessTokens,
+            clientRedirectUris: oauthClients.redirectUris,
+          })
           .from(oauthAccessTokens)
+          .innerJoin(
+            oauthClients,
+            eq(oauthClients.clientId, oauthAccessTokens.clientId)
+          )
           .where(eq(oauthAccessTokens.token, accessToken))
-        return pipe(Array.head(rows), Option.map(rowToAccessToken))
+        return pipe(
+          Array.head(rows),
+          Option.map(({ token, clientRedirectUris }) => ({
+            ...rowToAccessToken(token),
+            clientRedirectUris,
+          }))
+        )
       }),
 
       revokeAccessToken: Effect.fn('OAuthRepository.revokeAccessToken')(

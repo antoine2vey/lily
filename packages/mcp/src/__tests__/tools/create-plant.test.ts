@@ -1,17 +1,14 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { canopyPlant, makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import type { IApiClient } from '@lily/mcp/api-client'
-import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
-import { OAuthService } from '@lily/mcp/auth/oauth-service'
+import { Connection } from '@lily/mcp/auth/resolve-user'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { API_PREFIX, ExternalServiceError } from '@lily/shared'
 import type { EnhancedPlantCreateRequest } from '@lily/shared/plant'
-import { Array, Effect, Layer, Option } from 'effect'
+import { Array, Effect, Layer, Option, Result } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
-import { HttpServerRequest } from 'effect/http'
 import { describe, expect, it } from 'vitest'
 
-const unexpiredJwt = `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.s`
 const clientInfo = { name: 'create-plant-test', version: '1.0.0' }
 
 const apiRefusal = (statusCode: number) =>
@@ -28,15 +25,12 @@ const withServer = <A, E>(
   body: Effect.Effect<A, E, McpServer.McpServer | McpSchema.McpServerClient>
 ) =>
   body.pipe(
-    Effect.provideService(
-      HttpServerRequest.HttpServerRequest,
-      HttpServerRequest.fromWeb(
-        new Request('http://test.local/mcp', {
-          method: 'POST',
-          headers: { authorization: 'Bearer oauth-token' },
-        })
-      )
-    ),
+    Effect.provideService(Connection, {
+      userId: 'user-1',
+      scopes: ['plants:write'],
+      clientKind: 'standard',
+      apiJwt: Option.some(Result.succeed('api-jwt')),
+    }),
     Effect.provide(
       ToolsLayer.pipe(
         Layer.merge(
@@ -53,23 +47,7 @@ const withServer = <A, E>(
           })
         ),
         Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(
-          Layer.mergeAll(
-            createMockApiClient({ createPlant }),
-            Layer.mock(OAuthService)({
-              validateBearerToken: () =>
-                Effect.succeed({ userId: 'user-1', scopes: ['plants:write'] }),
-            }),
-            Layer.mock(OAuthRepository)({
-              getUserApiCredentials: (userId) =>
-                Effect.succeedSome({
-                  userId,
-                  apiJwt: unexpiredJwt,
-                  apiRefreshToken: 'api-refresh',
-                }),
-            })
-          )
-        )
+        Layer.provide(createMockApiClient({ createPlant }))
       )
     ),
     Effect.runPromise

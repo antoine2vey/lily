@@ -1,12 +1,17 @@
 import {
   type ApiClient,
-  type CurrentJwt,
-  CurrentUserId,
+  CurrentJwt,
   publicApiFailure,
 } from '@lily/mcp/api-client'
-import type { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
-import type { OAuthService } from '@lily/mcp/auth/oauth-service'
-import { provideAuth } from '@lily/mcp/auth/resolve-user'
+import {
+  protectedResourceMetadataUrl,
+  type Refusal,
+  refusalText,
+  Target,
+  wwwAuthenticate,
+} from '@lily/mcp/auth/challenge'
+import { authorizeCall } from '@lily/mcp/auth/resolve-user'
+import { McpServerUrl } from '@lily/mcp/config'
 import {
   askPlantQuestionEffect,
   carePlantEffect,
@@ -27,6 +32,7 @@ import {
 } from '@lily/mcp/tools/definitions'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
+import type { Scope } from '@lily/shared/auth'
 import {
   Cause,
   Context,
@@ -37,11 +43,10 @@ import {
   Predicate,
   pipe,
   Record,
+  Result,
   Schema,
 } from 'effect'
 import { McpSchema, McpServer, Tool } from 'effect/ai'
-
-type ToolDeps = ApiClient | OAuthService | OAuthRepository
 
 type ToolOutput = { readonly text: string; readonly [key: string]: unknown }
 
@@ -62,7 +67,11 @@ const inputJsonSchema = (tool: Tool.Any) => {
     : { ...document.schema, $defs: document.definitions }
 }
 
-const toMcpTool = (tool: Tool.Any) =>
+/**
+ * ChatGPT reads `securitySchemes` to know which scopes a tool needs before
+ * it calls it. `McpSchema.Tool` has no such field, so it travels in `_meta`.
+ */
+const toMcpTool = (tool: Tool.Any, scope: Scope) =>
   Schema.decodeUnknownEffect(McpSchema.ToolJson)(inputJsonSchema(tool)).pipe(
     Effect.map(
       (inputSchema) =>
@@ -77,7 +86,10 @@ const toMcpTool = (tool: Tool.Any) =>
             idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
             openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
           },
-          _meta: Option.getOrUndefined(widgetMetaOf(tool)),
+          _meta: {
+            ...Option.getOrUndefined(widgetMetaOf(tool)),
+            securitySchemes: [{ type: 'oauth2', scopes: [scope] }],
+          },
         })
     ),
     Effect.orDie
@@ -117,15 +129,38 @@ const errorResult = (error: unknown) =>
                 Predicate.isString(error.message) &&
                 EffectString.isNonEmpty(error.message)
               ? error.message
-              : JSON.stringify(error),
+              : 'Lily could not complete this request.',
       },
     ],
+  })
+
+/**
+ * ChatGPT starts a new authorization when the result of a call carries
+ * `_meta["mcp/www_authenticate"]`. Every other refusal reaches a tool only
+ * when the request did not pass the endpoint guard.
+ */
+const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) =>
+  new McpSchema.CallToolResult({
+    isError: true,
+    content: [{ type: 'text', text: refusalText(refusal) }],
+    ...(refusal._tag === 'MetaChallenge'
+      ? {
+          _meta: {
+            'mcp/www_authenticate': [
+              wwwAuthenticate(refusal, resourceMetadataUrl),
+            ],
+          },
+        }
+      : {}),
   })
 
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
-    const deps = yield* Effect.context<ToolDeps>()
+    const deps = yield* Effect.context<ApiClient>()
+    const resourceMetadataUrl = protectedResourceMetadataUrl(
+      yield* McpServerUrl
+    )
 
     const register = <P, E>(
       tool: Tool.Tool<
@@ -141,37 +176,44 @@ export const ToolsLayer = Layer.effectDiscard(
       run: (params: P) => Effect.Effect<ToolOutput, E, ApiClient | CurrentJwt>
     ) => {
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
-      return Effect.flatMap(toMcpTool(tool), (mcpTool) =>
+      const scope = TOOL_SCOPES[tool.name]
+      const target = Target.Tool({ name: tool.name, scope })
+      return Effect.flatMap(toMcpTool(tool, scope), (mcpTool) =>
         server.addTool({
           tool: mcpTool,
           annotations: tool.annotations,
+          // The scope is settled before the arguments are decoded, so a
+          // connection that lacks it gets the challenge, not a schema error.
           handle: (payload: unknown) =>
-            pipe(
-              Option.fromNullishOr(payload),
-              Option.getOrElse(() => ({})),
-              decode,
-              Effect.flatMap((params) =>
-                run(params).pipe(
-                  Effect.tap(() =>
-                    Effect.flatMap(CurrentUserId, (userId) =>
-                      Effect.log(
-                        `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
-                      )
-                    )
-                  ),
-                  provideAuth(TOOL_SCOPES[tool.name])
+            Effect.gen(function* () {
+              const access = yield* authorizeCall(target)
+              if (Result.isFailure(access)) {
+                yield* Effect.logWarning(
+                  `tool=${tool.name} refused=${access.failure._tag}`
                 )
-              ),
+                return refusalResult(access.failure, resourceMetadataUrl)
+              }
+              const { jwt, userId } = access.success
+              const params = yield* pipe(
+                Option.fromNullishOr(payload),
+                Option.getOrElse(() => ({})),
+                decode
+              )
+              const output = yield* run(params).pipe(
+                Effect.provideService(CurrentJwt, jwt)
+              )
+              yield* Effect.log(
+                `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
+              )
+              return successResult(tool, output)
+            }).pipe(
               Effect.provide(deps),
-              Effect.matchCauseEffect({
-                onFailure: (cause) =>
-                  Effect.as(
-                    Effect.logWarning(`tool=${tool.name} failed`, cause),
-                    errorResult(Cause.squash(cause))
-                  ),
-                onSuccess: (output) =>
-                  Effect.succeed(successResult(tool, output)),
-              })
+              Effect.catchCause((cause) =>
+                Effect.as(
+                  Effect.logWarning(`tool=${tool.name} failed`, cause),
+                  errorResult(Cause.squash(cause))
+                )
+              )
             ),
         })
       )
