@@ -42,6 +42,7 @@ import {
   Layer,
   Option,
   Order,
+  Predicate,
   pipe,
   Record,
   String,
@@ -212,6 +213,23 @@ describe('ENDPOINT_SCOPES', () => {
     expect(Array.dedupe(scopes)).toEqual(['app-only'])
   })
 
+  it('holds a list of scopes only on the catalog row', () => {
+    const lists = pipe(
+      Record.toEntries(ENDPOINT_SCOPES),
+      Array.flatMap(([group, groupRows]) =>
+        pipe(
+          Record.toEntries(groupRows),
+          Array.filter(([, row]) => !Predicate.isString(row)),
+          Array.map(([endpoint, row]) => [`${group}.${endpoint}`, row])
+        )
+      )
+    )
+
+    expect(lists).toEqual([
+      ['plantCatalog.getPlantCatalog', ['plants:read', 'plants:write']],
+    ])
+  })
+
   it('gives no scope to account deletion or sign-out', () => {
     expect(scopesOf(['users.deleteAccount', 'auth.logout'])).toEqual([
       'app-only',
@@ -244,10 +262,24 @@ describe('TOOL_ACCESS and RESOURCE_ACCESS', () => {
       Array.map(endpoints, (endpoint) => ({ tool, endpoint, scope }))
   )
 
-  it.each(toolCalls)(
-    '$tool calls $endpoint, whose row opens to $scope',
-    ({ endpoint, scope }) => {
-      expect(scopesOf([endpoint])).toContain(scope)
+  const callers = Array.map(
+    Array.dedupe(Array.map(toolCalls, ({ endpoint }) => endpoint)),
+    (endpoint) => ({
+      endpoint,
+      scopes: pipe(
+        toolCalls,
+        Array.filter((call) => call.endpoint === endpoint),
+        Array.map(({ scope }) => scope),
+        Array.dedupe,
+        Array.sort(Order.String)
+      ),
+    })
+  )
+
+  it.each(callers)(
+    '$endpoint opens to exactly $scopes, the scopes of the tools that call it',
+    ({ endpoint, scopes }) => {
+      expect(Array.sort(scopesOf([endpoint]), Order.String)).toEqual(scopes)
     }
   )
 

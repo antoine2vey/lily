@@ -266,7 +266,7 @@ What a bearer token may reach on the endpoints behind the `Authentication` middl
 | **App grant** | The grant of a token with no `scope` claim, which is the app's own session. It passes every endpoint. | |
 | **Connection grant** | The grant of a token whose `scope` claim names scopes. It stands for a signed-in AI client, the [mcp Connection](../mcp/CONTEXT.md#connection), and reaches only the endpoints whose endpoint scope it holds. | "Delegated", "Delegation", which is plant-sitting |
 | **Scope** | One of `SCOPES_SUPPORTED` from `@lily/shared/auth`, such as `plants:read`. The claim lists them separated by one space. | |
-| **Endpoint scope** | The row of an endpoint in `ENDPOINT_SCOPES` (`src/services/auth/endpoint-scopes.ts`), keyed by group and then endpoint. It is the one scope a connection needs, a list of scopes any one of which opens the endpoint, or `'app-only'` when no scope opens it. `plantCatalog.getPlantCatalog` is the one list: `plants:read` or `plants:write`, because `create_plant` reads a species' care from the catalog. | |
+| **Endpoint scope** | The row of an endpoint in `ENDPOINT_SCOPES` (`src/services/auth/endpoint-scopes.ts`), keyed by group and then endpoint. It is the one scope a connection needs, or `'app-only'` when no scope opens it. A row named in `ListRow` there holds a list of scopes instead, any one of which opens the endpoint, and `tsc` fails on a list on any other row. `plantCatalog.getPlantCatalog` is the only one: `plants:read` or `plants:write`, because `create_plant` reads a species' care from the catalog. A test pins the rows that hold a list, and each row a tool calls opens to exactly the scopes of the tools that call it. | |
 
 ### Rules
 

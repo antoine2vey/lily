@@ -14,6 +14,7 @@ import { Array, Match, Option, pipe, String } from 'effect'
 type Suite =
   | { readonly package: 'mcp' }
   | { readonly package: 'mcp-tsc' }
+  | { readonly package: 'api-tsc' }
   | {
       readonly package: 'api' | 'shared'
       readonly files: ReadonlyArray<string>
@@ -29,6 +30,7 @@ interface Mutant {
 
 const MCP: Suite = { package: 'mcp' }
 const MCP_TSC: Suite = { package: 'mcp-tsc' }
+const API_TSC: Suite = { package: 'api-tsc' }
 const api = (...files: ReadonlyArray<string>): Suite => ({
   package: 'api',
   files,
@@ -947,6 +949,31 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     to: "    getPlantCatalog: 'plants:read',",
     suite: api(ENDPOINT_SCOPES_TEST),
   },
+  ...Array.map(
+    [
+      ["    carePlant: 'plants:write',", "['plants:write', 'plants:read']"],
+      [
+        "    markPlantDead: 'plants:delete',",
+        "['plants:delete', 'plants:write']",
+      ],
+      ["    createPlant: 'plants:write',", "['plants:write', 'account:read']"],
+      ["    deletePlant: 'plants:delete',", "['plants:delete', 'plants:read']"],
+    ] as const,
+    ([from, list]): Mutant => ({
+      name: `a list widens the row ${from.trim()}`,
+      file: 'packages/api/src/services/auth/endpoint-scopes.ts',
+      from,
+      to: `${from.slice(0, from.indexOf(':') + 2)}${list},`,
+      suite: API_TSC,
+    })
+  ),
+  {
+    name: 'a list joins the catalog row',
+    file: 'packages/api/src/services/auth/endpoint-scopes.ts',
+    from: "    getPlantCatalog: ['plants:read', 'plants:write'],",
+    to: "    getPlantCatalog: ['plants:read', 'plants:write', 'account:read'],",
+    suite: api(ENDPOINT_SCOPES_TEST),
+  },
   {
     name: 'a row with a list needs every scope of it',
     file: 'packages/api/src/services/auth/endpoint-scopes.ts',
@@ -977,6 +1004,13 @@ const testCommand = (suite: Suite): ReadonlyArray<string> =>
       'run',
       'tsc',
       '--filter=@lily/mcp',
+    ]),
+    Match.when({ package: 'api-tsc' }, () => [
+      'bunx',
+      'turbo',
+      'run',
+      'tsc',
+      '--filter=@lily/api',
     ]),
     Match.when({ package: 'api' }, ({ files }) => [
       'bun',

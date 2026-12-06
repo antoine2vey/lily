@@ -22,21 +22,31 @@ type Guarded<Endpoint> = Endpoint extends {
 type GuardedEndpoint<Group> = Guarded<HttpApiGroup.Endpoints<Group>>
 
 /**
+ * The rows that hold a list of scopes, any one of which opens the endpoint.
+ * Every other row holds one scope or `'app-only'`.
+ */
+type ListRow = 'plantCatalog.getPlantCatalog'
+
+/**
  * The scope that opens an endpoint, or a list of scopes any one of which
  * opens it. A connection's challenge names the first.
  */
 export type EndpointRow = EndpointScope | Array.NonEmptyReadonlyArray<Scope>
 
+type RowOf<Name extends string> = Name extends ListRow
+  ? Array.NonEmptyReadonlyArray<Scope>
+  : EndpointScope
+
 /**
  * One row per endpoint behind `Authentication`, by group identifier and then
- * endpoint identifier. `tsc` fails on a guarded endpoint without a row and on
- * a row that names no guarded endpoint.
+ * endpoint identifier. `tsc` fails on a guarded endpoint without a row, on
+ * a row that names no guarded endpoint, and on a list outside `ListRow`.
  */
 type EndpointScopes = {
   readonly [Group in ApiGroup as [GuardedEndpoint<Group>] extends [never]
     ? never
     : Group['identifier']]: {
-    readonly [Endpoint in GuardedEndpoint<Group> as Endpoint['identifier']]: EndpointRow
+    readonly [Endpoint in GuardedEndpoint<Group> as Endpoint['identifier']]: RowOf<`${Group['identifier']}.${Endpoint['identifier']}`>
   }
 }
 
