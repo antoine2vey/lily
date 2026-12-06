@@ -2,14 +2,15 @@ import { ApiClient, CurrentJwt } from '@lily/mcp/api-client'
 import {
   type ClientKind,
   clientKindOf,
-  Decision,
   decide,
   type HttpChallenge,
   httpChallengeOf,
+  type InvalidToken,
   type Refusal,
   refusalText,
-  Target,
+  type Target,
   TokenState,
+  unauthorized,
 } from '@lily/mcp/auth/challenge'
 import type { UserApiCredentials } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
@@ -120,34 +121,11 @@ export const refreshApiJwtIfNeeded = Effect.fn('MCP.refreshApiJwtIfNeeded')(
 type ApiJwt = Result.Result<string, ExternalServiceError>
 
 /**
- * The API rotates the refresh token on use, so of two requests that renew
- * the same credentials at once, the API refuses one. That one reads the
- * credentials the other stored.
- */
-const renewedElsewhere = Effect.fn('MCP.renewedElsewhere')(function* (
-  used: UserApiCredentials
-) {
-  const repo = yield* OAuthRepository
-  const stored = yield* repo.getUserApiCredentials(used.userId)
-  return yield* pipe(
-    stored,
-    Option.filter(
-      (creds) =>
-        creds.apiRefreshToken !== used.apiRefreshToken &&
-        !isJwtExpired(creds.apiJwt)
-    ),
-    Effect.fromOption,
-    Effect.mapBoth({
-      onFailure: () => TokenState.ApiSessionEnded(),
-      onSuccess: (creds): ApiJwt => Result.succeed(creds.apiJwt),
-    })
-  )
-})
-
-/**
  * The user's API JWT, renewed when it expired. It succeeds with the failure
  * when the API is down, so the tool reports it to the model, and fails only
- * when the user has to sign in again.
+ * when the user has to sign in again. Two requests may renew the same
+ * credentials at once: the API accepts a rotated refresh token again for 60
+ * seconds, so both get a session.
  */
 const apiSession = Effect.fn('MCP.apiSession')(function* (userId: string) {
   const repo = yield* OAuthRepository
@@ -164,7 +142,7 @@ const apiSession = Effect.fn('MCP.apiSession')(function* (userId: string) {
     Effect.map((jwt): ApiJwt => Result.succeed(jwt)),
     Effect.catchTag('ExternalServiceError', (err) =>
       err.statusCode === 401
-        ? renewedElsewhere(creds)
+        ? Effect.fail(TokenState.ApiSessionEnded())
         : Effect.succeed<ApiJwt>(Result.fail(err))
     )
   )
@@ -198,25 +176,8 @@ const bearerOf = (authorization: string | undefined): Option.Option<string> =>
     Option.map(EffectString.slice(7))
   )
 
-// `decide` refuses every request whose token is not valid, so the fallback
-// is unreachable. It keeps a request without a connection out all the same.
-const refused = (
-  targets: ReadonlyArray<Target>,
-  token: TokenState,
-  clientKind: ClientKind
-) =>
-  Admission.Refused({
-    challenge: pipe(
-      httpChallengeOf(
-        Array.map(targets, (target) => decide(target, token, clientKind))
-      ),
-      Option.getOrElse(() =>
-        Decision.Challenge401({ description: Option.none() })
-      )
-    ),
-  })
-
-const anyMessage = [Target.Open()]
+const refused = (token: InvalidToken) =>
+  Admission.Refused({ challenge: unauthorized(token) })
 
 type BearerGrant = Effect.Success<
   ReturnType<OAuthService['Service']['validateBearerToken']>
@@ -233,8 +194,9 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
   const decisions = Array.map(targets, (target) =>
     decide(target, token, clientKind)
   )
-  if (Option.isSome(httpChallengeOf(decisions))) {
-    return refused(targets, token, clientKind)
+  const challenge = httpChallengeOf(decisions)
+  if (Option.isSome(challenge)) {
+    return Admission.Refused({ challenge: challenge.value })
   }
 
   const callsApi = Array.some(
@@ -254,10 +216,8 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
       })
     ),
     Effect.catchTags({
-      NoApiSession: (state) =>
-        Effect.succeed(refused(targets, state, clientKind)),
-      ApiSessionEnded: (state) =>
-        Effect.succeed(refused(targets, state, clientKind)),
+      NoApiSession: (state) => Effect.succeed(refused(state)),
+      ApiSessionEnded: (state) => Effect.succeed(refused(state)),
     })
   )
 })
@@ -275,16 +235,14 @@ export const admit = Effect.fn('MCP.admit')(function* (
 
   const bearer = bearerOf(authorization)
   if (Option.isNone(bearer)) {
-    return refused(anyMessage, TokenState.Missing(), 'standard')
+    return refused(TokenState.Missing())
   }
 
   return yield* oauthService.validateBearerToken(bearer.value).pipe(
     Effect.flatMap((granted) => admitGranted(granted, readTargets)),
     Effect.catchTags({
-      AccessTokenNotFound: () =>
-        Effect.succeed(refused(anyMessage, TokenState.Unknown(), 'standard')),
-      AccessTokenExpired: () =>
-        Effect.succeed(refused(anyMessage, TokenState.Expired(), 'standard')),
+      AccessTokenNotFound: () => Effect.succeed(refused(TokenState.Unknown())),
+      AccessTokenExpired: () => Effect.succeed(refused(TokenState.Expired())),
     })
   )
 })
@@ -304,7 +262,7 @@ export const authorizeCall = (
   Effect.gen(function* () {
     const connection = yield* Effect.serviceOption(Connection)
     if (Option.isNone(connection)) {
-      return Result.fail(Decision.Challenge401({ description: Option.none() }))
+      return Result.fail(unauthorized(TokenState.Missing()))
     }
     const { userId, scopes, clientKind, apiJwt } = connection.value
     const decision = decide(target, TokenState.Valid({ scopes }), clientKind)
@@ -312,7 +270,7 @@ export const authorizeCall = (
       return Result.fail(decision)
     }
     if (Option.isNone(apiJwt)) {
-      return Result.fail(Decision.Challenge401({ description: Option.none() }))
+      return Result.fail(unauthorized(TokenState.Missing()))
     }
     const jwt = yield* Effect.fromResult(apiJwt.value)
     return Result.succeed({ jwt, userId })

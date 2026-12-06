@@ -1,5 +1,9 @@
-import { resourceScope } from '@lily/mcp/resources/scopes'
-import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
+import {
+  type ResourceName,
+  resourceScope,
+  routeResource,
+} from '@lily/mcp/resources/registry'
+import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
 import {
   Array,
@@ -9,6 +13,8 @@ import {
   Predicate,
   pipe,
   Record,
+  Result,
+  Schema,
   String,
 } from 'effect'
 
@@ -16,8 +22,8 @@ import {
 export type Target = Data.TaggedEnum<{
   /** Needs a valid token and no scope: `initialize`, `tools/list`, a notification, a name the server does not know. */
   Open: Record<never, never>
-  Tool: { readonly name: string; readonly scope: Scope }
-  Resource: { readonly uri: string; readonly scope: Scope }
+  Tool: { readonly name: ToolName; readonly scope: Scope }
+  Resource: { readonly name: ResourceName; readonly scope: Scope }
 }>
 export const Target = Data.taggedEnum<Target>()
 
@@ -40,13 +46,15 @@ export const TokenState = Data.taggedEnum<TokenState>()
  */
 export type ClientKind = 'standard' | 'chatgpt'
 
+export type InvalidToken = Exclude<TokenState, { readonly _tag: 'Valid' }>
+
 const INVALID_TOKEN_CAUSES = {
   Unknown: 'The access token is unknown or was revoked.',
   Expired: 'The access token expired.',
   NoApiSession: 'This connection has no Lily session. Sign in again.',
   ApiSessionEnded:
     'The Lily session behind this connection ended. Sign in again.',
-} as const satisfies Partial<Record<TokenState['_tag'], string>>
+} as const satisfies Record<Exclude<InvalidToken['_tag'], 'Missing'>, string>
 
 interface ScopeChallenge {
   /** Every scope the connection needs after the step-up: the granted ones and the missing ones. */
@@ -88,23 +96,27 @@ const paramsOf = (message: unknown): unknown =>
 const toolTarget = (message: unknown): Option.Option<Target> =>
   pipe(
     stringField(paramsOf(message), 'name'),
-    Option.flatMap((name) =>
-      pipe(
-        Record.get<string, Scope>(TOOL_SCOPES, name),
-        Option.map((scope) => Target.Tool({ name, scope }))
+    Option.flatMap((called) =>
+      Array.findFirst(
+        Record.toEntries(TOOL_SCOPES),
+        ([name]) => name === called
       )
-    )
+    ),
+    Option.map(([name, scope]) => Target.Tool({ name, scope }))
   )
 
-const resourceTarget = (message: unknown): Option.Option<Target> =>
+/** What reading a registered resource asks for. Its scope comes from the registry. */
+export const resourceTarget = (name: ResourceName): Target =>
+  Option.match(resourceScope(name), {
+    onNone: () => Target.Open(),
+    onSome: (scope) => Target.Resource({ name, scope }),
+  })
+
+const readTarget = (message: unknown): Option.Option<Target> =>
   pipe(
     stringField(paramsOf(message), 'uri'),
-    Option.flatMap((uri) =>
-      pipe(
-        resourceScope(uri),
-        Option.map((scope) => Target.Resource({ uri, scope }))
-      )
-    )
+    Option.flatMap(routeResource),
+    Option.map(({ name }) => resourceTarget(name))
   )
 
 const targetOf = (message: unknown): Target =>
@@ -113,7 +125,7 @@ const targetOf = (message: unknown): Target =>
     Option.flatMap((method) =>
       Match.value(method).pipe(
         Match.when('tools/call', () => toolTarget(message)),
-        Match.when('resources/read', () => resourceTarget(message)),
+        Match.when('resources/read', () => readTarget(message)),
         Match.orElse(() => Option.none())
       )
     ),
@@ -136,6 +148,15 @@ const scopeChallenge = (
   description: `${subject} needs the ${needed} scope, which this connection was not granted.`,
 })
 
+/** The 401 of a request whose token cannot be used. */
+export const unauthorized = (token: InvalidToken) =>
+  Decision.Challenge401({
+    description:
+      token._tag === 'Missing'
+        ? Option.none()
+        : Option.some(INVALID_TOKEN_CAUSES[token._tag]),
+  })
+
 const decideScoped = (
   subject: string,
   needed: Scope,
@@ -143,13 +164,13 @@ const decideScoped = (
   refuse: (challenge: ScopeChallenge) => Decision
 ): Decision =>
   Match.value(token).pipe(
-    Match.tag('Missing', () =>
-      Decision.Challenge401({ description: Option.none() })
-    ),
-    Match.tag('Unknown', 'Expired', 'NoApiSession', 'ApiSessionEnded', (t) =>
-      Decision.Challenge401({
-        description: Option.some(INVALID_TOKEN_CAUSES[t._tag]),
-      })
+    Match.tag(
+      'Missing',
+      'Unknown',
+      'Expired',
+      'NoApiSession',
+      'ApiSessionEnded',
+      unauthorized
     ),
     Match.tag('Valid', ({ scopes }) =>
       Array.contains(scopes, needed)
@@ -172,14 +193,7 @@ export const decide = (
   Match.value(target).pipe(
     Match.tag('Open', () =>
       Match.value(token).pipe(
-        Match.tag('Missing', () =>
-          Decision.Challenge401({ description: Option.none() })
-        ),
-        Match.tag('Unknown', 'Expired', (t) =>
-          Decision.Challenge401({
-            description: Option.some(INVALID_TOKEN_CAUSES[t._tag]),
-          })
-        ),
+        Match.tag('Missing', 'Unknown', 'Expired', unauthorized),
         Match.tag('NoApiSession', 'ApiSessionEnded', 'Valid', () =>
           Decision.Allow()
         ),
@@ -196,8 +210,8 @@ export const decide = (
           : Decision.Challenge403
       )
     ),
-    Match.tag('Resource', ({ uri, scope }) =>
-      decideScoped(`The resource ${uri}`, scope, token, Decision.Challenge403)
+    Match.tag('Resource', ({ name, scope }) =>
+      decideScoped(`The ${name} resource`, scope, token, Decision.Challenge403)
     ),
     Match.exhaustive
   )
@@ -237,34 +251,54 @@ export const httpChallengeOf = (
   )
 }
 
-const quoted = (name: string, value: string) => `${name}="${value}"`
+/** The server built a challenge that is not a legal header value. */
+export class MalformedChallenge extends Schema.TaggedError<
+  MalformedChallenge,
+  { readonly brand: unique symbol }
+>()('MalformedChallenge', { parameter: Schema.String }) {}
+
+// RFC 6750 §3 allows %x20-21 / %x23-5B / %x5D-7E between the quotes. A
+// header value outside it, such as a line break, makes the HTTP server throw
+// while it writes the response, and the request then gets no answer.
+const isQuotable = Schema.is(
+  Schema.String.check(Schema.isPattern(/^[\x20\x21\x23-\x5B\x5D-\x7E]*$/))
+)
+
+const quoted = (
+  parameter: string,
+  value: string
+): Result.Result<string, MalformedChallenge> =>
+  isQuotable(value)
+    ? Result.succeed(`${parameter}="${value}"`)
+    : Result.fail(new MalformedChallenge({ parameter }))
 
 /** The `WWW-Authenticate` value of a challenge (RFC 6750 §3, RFC 9728 §5.1). */
 export const wwwAuthenticate = (
   challenge: Refusal,
   resourceMetadataUrl: string
-): string => {
-  const params = Match.value(challenge).pipe(
-    Match.tag('Challenge401', ({ description }) =>
-      Option.match(description, {
-        onNone: () => [],
-        onSome: (text) => [
-          quoted('error', 'invalid_token'),
-          quoted('error_description', text),
-        ],
-      })
-    ),
-    Match.tag('Challenge403', 'MetaChallenge', ({ description, scope }) => [
-      quoted('error', 'insufficient_scope'),
-      quoted('error_description', description),
-      quoted('scope', Array.join(scope, ' ')),
-    ]),
-    Match.exhaustive
+): Result.Result<string, MalformedChallenge> => {
+  const params: ReadonlyArray<Result.Result<string, MalformedChallenge>> =
+    Match.value(challenge).pipe(
+      Match.tag('Challenge401', ({ description }) =>
+        Option.match(description, {
+          onNone: () => [],
+          onSome: (text) => [
+            quoted('error', 'invalid_token'),
+            quoted('error_description', text),
+          ],
+        })
+      ),
+      Match.tag('Challenge403', 'MetaChallenge', ({ description, scope }) => [
+        quoted('error', 'insufficient_scope'),
+        quoted('error_description', description),
+        quoted('scope', Array.join(scope, ' ')),
+      ]),
+      Match.exhaustive
+    )
+  return pipe(
+    Result.all([...params, quoted('resource_metadata', resourceMetadataUrl)]),
+    Result.map((all) => `Bearer ${Array.join(all, ', ')}`)
   )
-  return `Bearer ${Array.join(
-    [...params, quoted('resource_metadata', resourceMetadataUrl)],
-    ', '
-  )}`
 }
 
 /** What the model reads when a call is refused inside a tool result. */

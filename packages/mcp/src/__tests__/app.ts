@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import { AppLayer } from '@lily/mcp/app'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import {
@@ -59,11 +60,6 @@ const CONNECTIONS = {
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
-  'token-refresh-raced': {
-    userId: 'user-refresh-raced',
-    scopes: SCOPES_SUPPORTED,
-    clientRedirectUris: CLAUDE,
-  },
 } as const
 
 export type TestToken = keyof typeof CONNECTIONS | 'token-expired'
@@ -103,8 +99,6 @@ export const startApp = (allowedOrigins = '') => {
       apiCalls.push(name)
       return value
     })
-  const credentialReads: Record<string, number> = {}
-
   const store = Layer.mergeAll(
     Layer.mock(OAuthService)({
       validateBearerToken: (token) =>
@@ -132,17 +126,12 @@ export const startApp = (allowedOrigins = '') => {
     Layer.mock(OAuthRepository)({
       getUserApiCredentials: (userId) =>
         Effect.sync(() => {
-          const reads = (credentialReads[userId] ?? 0) + 1
-          credentialReads[userId] = reads
           if (userId === 'user-no-session') return Option.none()
           if (userId === 'user-session-ended') {
             return Option.some(expiredCredentials(userId, 'ended'))
           }
           if (userId === 'user-api-down') {
             return Option.some(expiredCredentials(userId, 'down'))
-          }
-          if (userId === 'user-refresh-raced' && reads === 1) {
-            return Option.some(expiredCredentials(userId, 'rotated'))
           }
           return Option.some(liveCredentials(userId))
         }),
@@ -164,7 +153,11 @@ export const startApp = (allowedOrigins = '') => {
         completedToday: 0,
         windowDays: [],
       }),
-      getPlant: () => Effect.die(new Error('getPlant must not run')),
+      getPlant: (plantId) =>
+        called(`getPlant ${plantId}`, {
+          ...makePlant({ id: plantId }),
+          photos: [],
+        }),
       carePlant: () => Effect.die(new Error('carePlant must not run')),
       refreshToken: (refreshToken) =>
         Effect.flatMap(called('refreshToken', refreshToken), (token) =>

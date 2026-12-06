@@ -4,6 +4,7 @@ import {
   publicApiFailure,
 } from '@lily/mcp/api-client'
 import {
+  type MalformedChallenge,
   protectedResourceMetadataUrl,
   type Refusal,
   refusalText,
@@ -21,6 +22,7 @@ import {
   getPlantDetailsEffect,
   listPlantsEffect,
 } from '@lily/mcp/tools'
+import type { CreatePlantRefusedError } from '@lily/mcp/tools/create-plant'
 import {
   AskPlantQuestion,
   CarePlant,
@@ -34,7 +36,6 @@ import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import {
-  Cause,
   Context,
   Effect,
   String as EffectString,
@@ -139,20 +140,25 @@ const errorResult = (error: unknown) =>
  * `_meta["mcp/www_authenticate"]`. Every other refusal reaches a tool only
  * when the request did not pass the endpoint guard.
  */
-const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) =>
-  new McpSchema.CallToolResult({
-    isError: true,
-    content: [{ type: 'text', text: refusalText(refusal) }],
-    ...(refusal._tag === 'MetaChallenge'
-      ? {
-          _meta: {
-            'mcp/www_authenticate': [
-              wwwAuthenticate(refusal, resourceMetadataUrl),
-            ],
-          },
-        }
-      : {}),
-  })
+const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) => {
+  const result = (meta: Option.Option<string>) =>
+    new McpSchema.CallToolResult({
+      isError: true,
+      content: [{ type: 'text', text: refusalText(refusal) }],
+      ...Option.match(meta, {
+        onNone: () => ({}),
+        onSome: (header) => ({ _meta: { 'mcp/www_authenticate': [header] } }),
+      }),
+    })
+  return refusal._tag === 'MetaChallenge'
+    ? pipe(
+        wwwAuthenticate(refusal, resourceMetadataUrl),
+        Result.map((header) => result(Option.some(header)))
+      )
+    : Result.succeed(result(Option.none()))
+}
+
+type ToolFailure = ExternalServiceError | CreatePlantRefusedError
 
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -162,7 +168,7 @@ export const ToolsLayer = Layer.effectDiscard(
       yield* McpServerUrl
     )
 
-    const register = <P, E>(
+    const register = <P>(
       tool: Tool.Tool<
         ToolName,
         {
@@ -173,11 +179,20 @@ export const ToolsLayer = Layer.effectDiscard(
         },
         unknown
       >,
-      run: (params: P) => Effect.Effect<ToolOutput, E, ApiClient | CurrentJwt>
+      run: (
+        params: P
+      ) => Effect.Effect<ToolOutput, ToolFailure, ApiClient | CurrentJwt>
     ) => {
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
       const scope = TOOL_SCOPES[tool.name]
       const target = Target.Tool({ name: tool.name, scope })
+      const failed = (
+        error: ToolFailure | Schema.SchemaError | MalformedChallenge
+      ) =>
+        Effect.as(
+          Effect.logWarning(`tool=${tool.name} failed`, error),
+          errorResult(error)
+        )
       return Effect.flatMap(toMcpTool(tool, scope), (mcpTool) =>
         server.addTool({
           tool: mcpTool,
@@ -191,7 +206,9 @@ export const ToolsLayer = Layer.effectDiscard(
                 yield* Effect.logWarning(
                   `tool=${tool.name} refused=${access.failure._tag}`
                 )
-                return refusalResult(access.failure, resourceMetadataUrl)
+                return yield* Effect.fromResult(
+                  refusalResult(access.failure, resourceMetadataUrl)
+                )
               }
               const { jwt, userId } = access.success
               const params = yield* pipe(
@@ -208,10 +225,18 @@ export const ToolsLayer = Layer.effectDiscard(
               return successResult(tool, output)
             }).pipe(
               Effect.provide(deps),
-              Effect.catchCause((cause) =>
+              Effect.catchTags({
+                ExternalServiceError: failed,
+                CreatePlantRefusedError: failed,
+                SchemaError: failed,
+                MalformedChallenge: failed,
+              }),
+              // A bug in a tool still answers with a result: on a JSON-RPC
+              // error the client marks the tool unavailable.
+              Effect.catchDefect((defect) =>
                 Effect.as(
-                  Effect.logWarning(`tool=${tool.name} failed`, cause),
-                  errorResult(Cause.squash(cause))
+                  Effect.logError(`tool=${tool.name} died`, defect),
+                  errorResult(undefined)
                 )
               )
             ),

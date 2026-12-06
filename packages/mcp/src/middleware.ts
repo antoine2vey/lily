@@ -20,7 +20,7 @@ import {
 } from '@lily/mcp/rate-limit'
 import { SecurityHeadersMiddleware } from '@lily/mcp/security-headers'
 import { makeServerCardMiddleware } from '@lily/mcp/server-card'
-import { type Context, Effect, Layer, Option, pipe } from 'effect'
+import { type Context, Effect, Layer, Option, pipe, Result } from 'effect'
 import {
   FindMyWay,
   HttpMiddleware,
@@ -41,12 +41,14 @@ const problemCodeOf = (challenge: HttpChallenge): ProblemCode =>
       : 'unauthorized'
 
 const challengeResponse = (serverUrl: string, challenge: HttpChallenge) =>
-  problemResponse(serverUrl, problemCodeOf(challenge), {
-    'WWW-Authenticate': wwwAuthenticate(
-      challenge,
-      protectedResourceMetadataUrl(serverUrl)
-    ),
-  })
+  pipe(
+    wwwAuthenticate(challenge, protectedResourceMetadataUrl(serverUrl)),
+    Result.map((header) =>
+      problemResponse(serverUrl, problemCodeOf(challenge), {
+        'WWW-Authenticate': header,
+      })
+    )
+  )
 
 type GuardedPath = 'endpoint' | 'below'
 
@@ -85,7 +87,7 @@ const makeMcpEndpointMiddleware = (
       const request = yield* HttpServerRequest.HttpServerRequest
       const path = guardedPath(request.url)
 
-      if (Option.isNone(path) || request.method === 'OPTIONS') {
+      if (Option.isNone(path)) {
         return yield* app
       }
       const isEndpoint = path.value === 'endpoint'
@@ -106,10 +108,18 @@ const makeMcpEndpointMiddleware = (
 
       return yield* Admission.$match(admission, {
         Refused: ({ challenge }) =>
-          Effect.as(
-            Effect.logInfo(`mcp refused=${challenge._tag}`),
-            challengeResponse(serverUrl, challenge)
-          ),
+          Result.match(challengeResponse(serverUrl, challenge), {
+            onSuccess: (response) =>
+              Effect.as(
+                Effect.logInfo(`mcp refused=${challenge._tag}`),
+                response
+              ),
+            onFailure: (error) =>
+              Effect.as(
+                Effect.logError('MCP guard built an illegal challenge', error),
+                problemResponse(serverUrl, 'server_error')
+              ),
+          }),
         Admitted: ({ connection }) =>
           request.method === 'GET' && isEndpoint
             ? Effect.succeed(HttpServerResponse.empty({ status: 200 }))
