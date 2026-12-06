@@ -4,7 +4,7 @@ import {
   type Scope,
   type UserProfile,
 } from '@lily/shared/auth'
-import { Array, Context, Data, Option, pipe, Schema } from 'effect'
+import { Array, Context, Data, Option, Order, Schema } from 'effect'
 import {
   HttpApiMiddleware,
   HttpApiSchema,
@@ -32,17 +32,18 @@ export const Grant = Data.taggedEnum<Grant>()
  */
 export type GrantScopes = Option.Option<Array.NonEmptyReadonlyArray<Scope>>
 
-/** Each scope once, in `SCOPES_SUPPORTED` order, so a claim and a stored list never repeat one. */
+const SUPPORTED_ORDER = Order.mapInput(Order.Number, (scope: Scope) =>
+  SCOPES_SUPPORTED.indexOf(scope)
+)
+
+/**
+ * Each scope once, in `SCOPES_SUPPORTED` order, so a claim and a stored list
+ * never repeat one. It never drops a scope, so a connection's grant can
+ * never become the app's.
+ */
 export const normalizeGrantScopes = (scopes: GrantScopes): GrantScopes =>
-  Option.flatMap(scopes, (names) =>
-    pipe(
-      SCOPES_SUPPORTED,
-      Array.filter((scope) => Array.contains(names, scope)),
-      Array.match({
-        onEmpty: (): GrantScopes => Option.none(),
-        onNonEmpty: (kept): GrantScopes => Option.some(kept),
-      })
-    )
+  Option.map(scopes, (names) =>
+    Array.sort(Array.dedupe(names), SUPPORTED_ORDER)
   )
 
 export const grantOf = (scopes: GrantScopes): Grant =>
