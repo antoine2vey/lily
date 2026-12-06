@@ -3,6 +3,7 @@ import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import { JWTService, JWTServiceLive } from '@lily/api/services/jwt/service'
 import { failureOf } from '@lily/shared/testing'
 import { ConfigProvider, Effect, Layer } from 'effect'
+import * as jose from 'jose'
 import { describe, expect, it } from 'vitest'
 
 const testConfigProvider = ConfigProvider.fromUnknown({
@@ -97,6 +98,49 @@ describe('JWTService', () => {
       expect(result.email).toBe('test@example.com')
       expect(result.role).toBe('user')
       expect(result.status).toBe('active')
+    })
+
+    it('writes no scope claim into the app token', async () => {
+      const { claims, payload } = await Effect.runPromise(
+        Effect.gen(function* () {
+          const jwtService = yield* JWTService
+          const token = yield* jwtService.signAccessToken({
+            userId: 'user-1',
+            email: 'test@example.com',
+            role: 'user',
+            status: 'active',
+          })
+          return {
+            claims: jose.decodeJwt(token),
+            payload: yield* jwtService.verifyAccessToken(token),
+          }
+        }).pipe(Effect.provide(JWTServiceTestLive))
+      )
+
+      expect(claims).not.toHaveProperty('scope')
+      expect(payload).not.toHaveProperty('scope')
+    })
+
+    it('writes the scopes as one space-separated claim and reads them back', async () => {
+      const { claims, payload } = await Effect.runPromise(
+        Effect.gen(function* () {
+          const jwtService = yield* JWTService
+          const token = yield* jwtService.signAccessToken({
+            userId: 'user-1',
+            email: 'test@example.com',
+            role: 'user',
+            status: 'active',
+            scopes: ['plants:read', 'plants:write'],
+          })
+          return {
+            claims: jose.decodeJwt(token),
+            payload: yield* jwtService.verifyAccessToken(token),
+          }
+        }).pipe(Effect.provide(JWTServiceTestLive))
+      )
+
+      expect(claims.scope).toBe('plants:read plants:write')
+      expect(payload.scope).toEqual(['plants:read', 'plants:write'])
     })
 
     it('should fail with EXPIRED_TOKEN for expired token (mock)', async () => {

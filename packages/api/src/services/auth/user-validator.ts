@@ -47,12 +47,10 @@ export const validateUserFromToken = <E>(
     }
 
     // Check admin role if required (early exit before DB hit)
-    if (requireAdmin && payload.role !== 'admin') {
-      return yield* Effect.fail(createError('Insufficient permissions'))
-    }
-
-    // No scope names an admin endpoint, so a connection never reaches one
-    if (requireAdmin && grant._tag === 'Connection') {
+    if (
+      requireAdmin &&
+      (payload.role !== 'admin' || grant._tag === 'Connection')
+    ) {
       return yield* Effect.fail(createError('Insufficient permissions'))
     }
 
