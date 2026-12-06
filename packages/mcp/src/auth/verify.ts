@@ -86,7 +86,7 @@ export const verifyHandler = Effect.gen(function* () {
 
   if (!isScopedTo(authResponse.accessToken, scopes)) {
     yield* Effect.logWarning(
-      'The API issued a session wider than the authorization, so sign-in stops'
+      'The API session does not carry the scopes of the authorization, so sign-in stops'
     ).pipe(Effect.annotateLogs({ clientId, scopes }))
     return errorHtml(SERVICE_UNAVAILABLE)
   }
