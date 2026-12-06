@@ -1,7 +1,20 @@
+import {
+  FREE_TIER,
+  profile,
+  settings,
+  subscription,
+} from '@lily/mcp/__tests__/mocks/account'
 import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import { ApiClient, ApiClientLive, CurrentJwt } from '@lily/mcp/api-client'
-import { API_PREFIX, ExternalServiceError, Rating } from '@lily/shared'
+import {
+  API_PREFIX,
+  ExternalServiceError,
+  Rating,
+  SubscriptionInfo,
+} from '@lily/shared'
+import { UserProfile } from '@lily/shared/auth'
 import { Plant } from '@lily/shared/plant'
+import { UserSettings } from '@lily/shared/user'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -164,4 +177,78 @@ describe('MCP API client plant id path segment', () => {
       `${API_PREFIX}/plants/${plantId}/care`
     )
   })
+})
+
+describe('MCP API client v1 reads', () => {
+  const bodyByPath: Record<string, unknown> = {
+    [`${API_PREFIX}/rooms`]: [],
+    [`${API_PREFIX}/care-logs/recent`]: { items: [] },
+    [`${API_PREFIX}/plant-catalog`]: [],
+    [`${API_PREFIX}/vacation`]: {
+      status: 'none',
+      startDate: null,
+      endDate: null,
+    },
+    [`${API_PREFIX}/users/settings`]: Schema.encodeSync(
+      Schema.toCodecJson(UserSettings)
+    )(settings()),
+    [`${API_PREFIX}/auth/me`]: Schema.encodeSync(
+      Schema.toCodecJson(UserProfile)
+    )(profile()),
+    [`${API_PREFIX}/subscriptions/current`]: Schema.encodeSync(
+      Schema.toCodecJson(SubscriptionInfo)
+    )(subscription(FREE_TIER)),
+  }
+
+  beforeEach(() => {
+    responseBody = (request) => bodyByPath[new URL(request.url).pathname]
+  })
+
+  const reads: ReadonlyArray<
+    readonly [
+      string,
+      (
+        api: typeof ApiClient.Service
+      ) => Effect.Effect<unknown, ExternalServiceError, CurrentJwt>,
+      string,
+      Record<string, string>,
+    ]
+  > = [
+    ['getRooms', (api) => api.getRooms, '/rooms', { includeCanopy: 'true' }],
+    [
+      'getRecentActivities',
+      (api) => api.getRecentActivities({ limit: '7' }),
+      '/care-logs/recent',
+      { limit: '7' },
+    ],
+    [
+      'searchPlantCatalog',
+      (api) => api.searchPlantCatalog('snake plant & co'),
+      '/plant-catalog',
+      { q: 'snake plant & co' },
+    ],
+    ['getVacation', (api) => api.getVacation, '/vacation', {}],
+    ['getUserSettings', (api) => api.getUserSettings, '/users/settings', {}],
+    ['getCurrentUser', (api) => api.getCurrentUser, '/auth/me', {}],
+    [
+      'getSubscription',
+      (api) => api.getSubscription,
+      '/subscriptions/current',
+      {},
+    ],
+  ]
+
+  it.each(reads)(
+    '%s sends its GET with the user JWT',
+    async (_name, call, path, query) => {
+      await run(call)
+
+      expect(requests[0]?.method).toBe('GET')
+      expect(new URL(requests[0]?.url ?? '').pathname).toBe(
+        `${API_PREFIX}${path}`
+      )
+      expect(sentQuery()).toEqual(query)
+      expect(requests[0]?.headers.get('authorization')).toBe('Bearer jwt')
+    }
+  )
 })
