@@ -1,9 +1,13 @@
 -- The MCP server's API session for one connection: one row per user and
 -- OAuth client, holding an API token limited to the scopes that connection
--- was granted. Only a new table. "oauth_user_api_credentials" stays, because
--- the release already running reads it during the deploy. The foreign keys
--- take SHARE ROW EXCLUSIVE on "users" and "oauth_clients" for an instant,
--- which the timeout bounds.
+-- was granted. "oauth_user_api_credentials" stays, because the release
+-- already running reads it during the deploy. The foreign keys take SHARE
+-- ROW EXCLUSIVE on "users" and "oauth_clients" for an instant, which the
+-- timeout bounds.
+--
+-- An authorization code keeps the API session its sign-in obtained until
+-- the code is exchanged. The two columns are nullable, so the running
+-- release keeps inserting codes without them.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 CREATE TABLE "oauth_connection_api_credentials" (
@@ -21,3 +25,7 @@ CREATE TABLE "oauth_connection_api_credentials" (
 );
 --> statement-breakpoint
 CREATE INDEX "oauth_connection_api_credentials_client_id_idx" ON "oauth_connection_api_credentials" ("client_id");
+--> statement-breakpoint
+ALTER TABLE "oauth_authorization_codes"
+  ADD COLUMN "api_jwt" text,
+  ADD COLUMN "api_refresh_token" text;
