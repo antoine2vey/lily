@@ -92,7 +92,8 @@ export const issueServiceToken = (input: {
     yield* refreshTokenRepo.create(
       user.id,
       refreshTokenHash,
-      refreshTokenExpiry
+      refreshTokenExpiry,
+      Option.none()
     )
 
     return {

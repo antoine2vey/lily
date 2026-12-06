@@ -3,9 +3,10 @@ import {
   clearRefreshTokenStore,
   createMockRefreshTokenRepository,
 } from '@lily/api/__tests__/mocks/refresh-token.repository'
+import type { RefreshToken } from '@lily/api/repositories/refresh-token.repository'
 import { logout } from '@lily/api/services/auth/endpoints/logout'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 
 describe('logout', () => {
@@ -14,17 +15,7 @@ describe('logout', () => {
   })
 
   const createTestLayer = (
-    options: {
-      userId?: string
-      tokens?: {
-        id: string
-        userId: string
-        tokenHash: string
-        expiresAt: Date
-        revokedAt: Date | null
-        createdAt: Date
-      }[]
-    } = {}
+    options: { userId?: string; tokens?: RefreshToken[] } = {}
   ) => {
     const userId = options.userId ?? mockUserProfile.id
     const tokens = options.tokens ?? [
@@ -34,6 +25,7 @@ describe('logout', () => {
         tokenHash: 'hash-1',
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         revokedAt: null,
+        scopes: Option.none(),
         createdAt: new Date(),
       },
       {
@@ -42,6 +34,7 @@ describe('logout', () => {
         tokenHash: 'hash-2',
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         revokedAt: null,
+        scopes: Option.none(),
         createdAt: new Date(),
       },
     ]
@@ -93,6 +86,7 @@ describe('logout', () => {
         tokenHash: 'hash-1',
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         revokedAt: null,
+        scopes: Option.none(),
         createdAt: new Date(),
       },
       {
@@ -101,6 +95,7 @@ describe('logout', () => {
         tokenHash: 'hash-2',
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         revokedAt: null,
+        scopes: Option.none(),
         createdAt: new Date(),
       },
     ]
@@ -128,6 +123,7 @@ describe('logout', () => {
         tokenHash: 'hash-1',
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         revokedAt: new Date(), // Already revoked
+        scopes: Option.none(),
         createdAt: new Date(),
       },
     ]
