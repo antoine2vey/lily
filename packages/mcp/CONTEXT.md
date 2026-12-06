@@ -7,7 +7,7 @@ The vocabulary of the MCP server. It names what an AI client sees through the pr
 | Term | Meaning | Avoid |
 | --- | --- | --- |
 | **Tool** | A function the AI client can call, declared with `Tool.make` in `src/tools/definitions.ts`. Each one needs one scope. | |
-| **Widget tool** | A tool whose result ChatGPT renders as an HTML widget, linked by `widgetMeta()` to a `ui://widget/...` template. `create_plant` and `ask_plant_question` are text-only tools, which return text alone. | |
+| **Widget tool** | A tool whose result ChatGPT renders as an HTML widget, linked by `widgetMeta()` to a `ui://widget/...` template. The other tools, such as `create_plant` and `ask_plant_question`, are text-only tools, which return text alone. | |
 | **Resource** | Read-only data the client fetches by URI, `plant://{plantId}` or `care-schedule://today`. Both need the `plants:read` scope. | |
 | **Session** | The `Mcp-Session-Id` that `initialize` returns and every later request sends. It lives in the process memory. | |
 
