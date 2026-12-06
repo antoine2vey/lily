@@ -9,7 +9,8 @@ Run every command from the monorepo root.
 | Command | What it does |
 |---|---|
 | `bun run --filter=@lily/mcp dev` | Watch mode on `MCP_PORT`, default 3001 |
-| `bun run --filter=@lily/mcp test` | Vitest over `src/__tests__/` |
+| `bun run --filter=@lily/mcp test` | Vitest over `src/__tests__/`, without `src/__tests__/integration/` |
+| `bun run --filter=@lily/mcp test:integration` | `OAuthRepositoryLive` against the Postgres at `DATABASE_URL_TEST`, migrated by `bun run db:setup-test`. CI runs it in the first integration shard |
 | `bun run --filter=@lily/mcp tsc` | Typecheck |
 | `bun run --filter=@lily/mcp lint` | Biome |
 | `cd packages/mcp && mcp-publisher publish` | Publishes `server.json` to the Official MCP Registry as `io.github.antoine2vey/lily`. Run `mcp-publisher login github` as antoine2vey first, and raise `version` in `server.json`, because the registry refuses a version it already holds. `mcp-publisher validate` checks the file without publishing. Install the CLI with `brew install mcp-publisher` |

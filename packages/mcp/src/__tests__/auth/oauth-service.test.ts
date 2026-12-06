@@ -743,6 +743,55 @@ describe('OAuthService', () => {
       expect(refreshCalls).toEqual([])
     })
 
+    describe('a batch that mixes a call the token covers with one it does not', () => {
+      const MIXED = [LIST_PLANTS, CARE_PLANT]
+      const admitBatch = (token: string, targets: ReadonlyArray<Target>) =>
+        admit(`Bearer ${token}`, Effect.succeed(targets))
+      const tagOf = (
+        admission: Effect.Success<ReturnType<typeof admitBatch>>
+      ) =>
+        admission._tag === 'Refused' ? admission.challenge._tag : 'Admitted'
+
+      it('refuses the uncovered call alone with the 403 and no API call', async () => {
+        expect(tagOf(await run(admitBatch('token-new', [CARE_PLANT])))).toBe(
+          'Challenge403'
+        )
+        expect(refreshCalls).toEqual([])
+      })
+
+      // The batch reads the session before it answers, so a connection with
+      // no session signs in first and then steps up.
+      it('asks a connection without a session to sign in first', async () => {
+        expect(tagOf(await run(admitBatch('token-new', MIXED)))).toBe(
+          'Challenge401'
+        )
+      })
+
+      it('renews an expired session, then refuses with the 403', async () => {
+        repoMock.storeSession({
+          ...READ_ONLY,
+          apiJwt: await signApiJwt({ scopes: READ, expiresIn: -60 }),
+          apiRefreshToken: 'refresh-read',
+        })
+
+        expect(tagOf(await run(admitBatch('token-read', MIXED)))).toBe(
+          'Challenge403'
+        )
+        expect(refreshCalls).toEqual(['refresh-read'])
+      })
+    })
+
+    it('asks to sign in again when the session names a scope the server does not know, rather than keep the scopes it knows', async () => {
+      repoMock.storeSession({
+        ...READ_ONLY,
+        apiJwt: await signApiJwt({ scopes: ['plants:read', 'plants:admin'] }),
+        apiRefreshToken: 'refresh-read',
+      })
+
+      expect(apiJwtOf(await run(admitCall('token-read')))).toBe('Challenge401')
+      expect(refreshCalls).toEqual([])
+    })
+
     describe('a new authorization of the client', () => {
       it('replaces the session only when its code is exchanged', async () => {
         const narrowJwt = await signApiJwt({ scopes: READ })
@@ -930,6 +979,85 @@ describe('OAuthService', () => {
           })
         )
         expect(apiJwtOf(outcome)).toBe(stepUpJwt)
+      })
+
+      it('decides on the scopes of a narrowing exchange that replaced the session while a renewal was in flight', async () => {
+        repoMock.storeSession({
+          ...EVERYTHING,
+          apiJwt: await signApiJwt({ scopes: READ_WRITE, expiresIn: -60 }),
+          apiRefreshToken: 'refresh-all',
+        })
+        renewWith = renewAs(READ_WRITE)
+        const narrowJwt = await signApiJwt({ scopes: READ })
+        const code = await authorize(EVERYTHING, READ, {
+          apiJwt: narrowJwt,
+          apiRefreshToken: 'refresh-narrow',
+        })
+
+        const outcome = await run(
+          Effect.gen(function* () {
+            const started = yield* Deferred.make<void>()
+            const release = yield* Deferred.make<void>()
+            renewWith = (refreshToken) =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(renewAs(READ_WRITE)(refreshToken))
+              )
+
+            const call = yield* Effect.forkChild(
+              admitCall('token-all', CARE_PLANT)
+            )
+            yield* Deferred.await(started)
+            yield* exchange(code, EVERYTHING)
+            yield* Deferred.succeed(release, undefined)
+            return yield* Fiber.join(call)
+          })
+        )
+
+        expect(outcome).toMatchObject({
+          _tag: 'Refused',
+          challenge: {
+            _tag: 'Challenge403',
+            scope: ['plants:read', 'plants:write'],
+            description:
+              'The care_plant tool needs the plants:write scope, which the Lily session of this connection does not carry.',
+          },
+        })
+        expect(Option.map(sessionOf(EVERYTHING), (s) => s.apiJwt)).toEqual(
+          Option.some(narrowJwt)
+        )
+      })
+
+      it('asks to sign in again when the session another write stored during a renewal has expired too', async () => {
+        const otherExpired = await signApiJwt({ scopes: READ, expiresIn: -60 })
+
+        const outcome = await run(
+          Effect.gen(function* () {
+            const started = yield* Deferred.make<void>()
+            const release = yield* Deferred.make<void>()
+            renewWith = (refreshToken) =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(renewAs(READ)(refreshToken))
+              )
+
+            const call = yield* Effect.forkChild(admitCall('token-read'))
+            yield* Deferred.await(started)
+            repoMock.storeSession({
+              ...READ_ONLY,
+              apiJwt: otherExpired,
+              apiRefreshToken: 'refresh-other',
+            })
+            yield* Deferred.succeed(release, undefined)
+            return yield* Fiber.join(call)
+          })
+        )
+
+        expect(apiJwtOf(outcome)).toBe('Challenge401')
+        expect(refreshCalls).toEqual(['refresh-read'])
+        expect(
+          Option.map(sessionOf(READ_ONLY), (s) => s.apiRefreshToken)
+        ).toEqual(Option.some('refresh-other'))
       })
 
       it('stores one of two renewals that run at once, and both calls use it', async () => {
