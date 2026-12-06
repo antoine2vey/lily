@@ -186,7 +186,6 @@ export interface IApiClient {
     readonly owner: 'me' | 'canopy'
   }) => Effect.Effect<Room, WriteFailure, CurrentJwt>
 
-  /** The days are the calendar days the user picked. */
   readonly setVacation: (days: {
     readonly start: CareDay
     readonly end: CareDay
