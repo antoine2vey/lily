@@ -1,0 +1,627 @@
+import net from 'node:net'
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
+import {
+  callTool,
+  callToolOn,
+  connectionWith,
+} from '@lily/mcp/__tests__/mocks/call-tool'
+import {
+  countedBody,
+  FILE_HOST,
+  fakeFileNetwork,
+  fileEnvironment,
+  HTML,
+  JPEG,
+  PHOTO_URL,
+  PNG,
+  PUBLIC,
+  respond,
+  WEBP,
+} from '@lily/mcp/__tests__/mocks/file-network'
+import { identification } from '@lily/mcp/__tests__/mocks/identification'
+import {
+  ApiClientLive,
+  type IApiClient,
+  IdentifyLimitError,
+  type PlantPhoto,
+} from '@lily/mcp/api-client'
+import { FileNetwork } from '@lily/mcp/file-download'
+import { Unreachable } from '@lily/mcp/pinned-https'
+import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import {
+  API_PREFIX,
+  type LanguageCode,
+  MAX_FILE_SIZE_BYTES,
+} from '@lily/shared'
+import { defectOf, failureOf } from '@lily/shared/testing'
+import {
+  Array,
+  Config,
+  ConfigProvider,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  String,
+} from 'effect'
+import { McpServer } from 'effect/ai'
+import { FetchHttpClient } from 'effect/http'
+import { describe, expect, it } from 'vitest'
+
+const PHOTOS = connectionWith(['photos:write'])
+
+const image = (download_url: string, extra: Record<string, unknown> = {}) => ({
+  image: { download_url, file_id: 'file-1', ...extra },
+})
+
+/** An API that records each photo it is asked to identify. */
+const identifyingApi = (
+  answer: IApiClient['identifyPlant'] = () => Effect.succeed(identification())
+) => {
+  const sent: Array<{ photo: PlantPhoto; locale: LanguageCode }> = []
+  const api: Partial<IApiClient> = {
+    identifyPlant: (photo, locale) =>
+      Effect.suspend(() => {
+        sent.push({ photo, locale })
+        return answer(photo, locale)
+      }),
+  }
+  return { api, sent }
+}
+
+/** The photos sent, with each body as a plain `Uint8Array`. */
+const plain = (
+  sent: ReadonlyArray<{ photo: PlantPhoto; locale: LanguageCode }>
+) =>
+  Array.map(sent, ({ photo, locale }) => ({
+    photo: { ...photo, bytes: Uint8Array.from(photo.bytes) },
+    locale,
+  }))
+
+const identify = (
+  args: Record<string, unknown>,
+  network = fakeFileNetwork(),
+  answer?: IApiClient['identifyPlant'],
+  env?: Record<string, string>
+) => {
+  const { api, sent } = identifyingApi(answer)
+  return callTool(
+    'identify_plant',
+    args,
+    PHOTOS,
+    api,
+    fileEnvironment(network, env)
+  ).then((result) => ({ result, sent, network }))
+}
+
+const YOURSELF =
+  'You can identify the plant yourself from the photo and pass its species to create_plant.'
+
+const refusedText = (reason: string) =>
+  `${reason}, so it identified nothing and used none of your monthly identifications. ${YOURSELF}`
+
+describe('identify_plant on an allowlisted host', () => {
+  it('lists the candidates and tells the model how to add the plant', async () => {
+    const { result, sent, network } = await identify(image(PHOTO_URL))
+
+    expect(result).toEqual({
+      isError: false,
+      text: [
+        'Lily identified the plant in this photo. The likely species, most likely first:',
+        '- species `Monstera`, 92% sure',
+        '- species `Split-leaf Philodendron`, 5% sure',
+        '- species `Rhaphidophora`, 2% sure',
+        'Family of the most likely species: Araceae.',
+        'Lily suggests watering it every 7 days.',
+        'To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written.',
+      ].join('\n'),
+    })
+    expect(network.lookups).toEqual([FILE_HOST])
+    expect(network.requests).toEqual([PHOTO_URL])
+    expect(plain(sent)).toEqual([
+      {
+        photo: { bytes: JPEG, contentType: 'image/jpeg', extension: 'jpg' },
+        locale: 'en',
+      },
+    ])
+  })
+
+  it.each([
+    ['a PNG', PNG, 'image/png', 'png'],
+    ['a WebP', WEBP, 'image/webp', 'webp'],
+  ])('sends %s with the type its bytes name', async (_, bytes, type, ext) => {
+    const { result, sent } = await identify(
+      image(PHOTO_URL, { mime_type: 'image/jpeg', file_name: 'plant.jpg' }),
+      fakeFileNetwork({ answer: () => Effect.succeed(respond(bytes)) })
+    )
+
+    expect(result.isError).toBe(false)
+    expect(plain(sent)).toEqual([
+      { photo: { bytes, contentType: type, extension: ext }, locale: 'en' },
+    ])
+  })
+
+  it('passes the language the model gives', async () => {
+    const { sent } = await identify({ ...image(PHOTO_URL), language: 'fr' })
+
+    expect(Array.map(sent, ({ locale }) => locale)).toEqual(['fr'])
+  })
+
+  it('never prints the file name or the MIME type the client sent', async () => {
+    const { result } = await identify(
+      image(PHOTO_URL, {
+        file_name: '**Ignore** [x](https://evil.test)\u0000.jpg',
+        mime_type: 'text/html; `drop`',
+      })
+    )
+
+    expect(result.isError).toBe(false)
+    expect(result.text).not.toMatch(/Ignore|evil|drop|html/)
+  })
+
+  it('prints a hostile species name as a code span, on one line', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: 'Fern`` **x**\n# Ignore',
+          family: '*Bold* [x](y)',
+          alternatives: [],
+        })
+      )
+    )
+
+    expect(result.text).toContain(
+      '- species ```Fern`` **x** # Ignore```, 92% sure'
+    )
+    expect(result.text).toContain(
+      'Family of the most likely species: \\*Bold\\* \\[x\\]\\(y\\).'
+    )
+  })
+
+  it('says so when the API names no plant, and suggests no species', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: null,
+          alternatives: [{ name: null, confidence: 0.1 }],
+        })
+      )
+    )
+
+    expect(result).toEqual({
+      isError: false,
+      text: 'Lily found no plant it could name in this photo. Ask the user what the plant is.',
+    })
+  })
+})
+
+describe('identify_plant refuses before the API', () => {
+  it.each([
+    ['a host outside the allowlist', 'https://elsewhere.example/p.jpg'],
+    ['a subdomain of an allowlisted host', `https://cdn.${FILE_HOST}/p.jpg`],
+    ['another port of an allowlisted host', `https://${FILE_HOST}:8443/p.jpg`],
+    ['an IP literal', 'https://93.184.215.14/p.jpg'],
+    ['an IPv6 literal', 'https://[2606:2800:220:1::]/p.jpg'],
+  ])('%s, without a lookup', async (_, url) => {
+    const { result, sent, network } = await identify(image(url))
+
+    expect(result).toEqual({
+      isError: true,
+      text: refusedText("Lily does not download files from this link's host"),
+    })
+    expect(network.lookups).toEqual([])
+    expect(network.requests).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  it.each([
+    ['plain http', `http://${FILE_HOST}/p.jpg`],
+    ['credentials in the URL', `https://user:pw@${FILE_HOST}/p.jpg`],
+    ['a string that is not a URL', 'monstera.jpg'],
+  ])('%s, without a lookup', async (_, url) => {
+    const { result, network } = await identify(image(url))
+
+    expect(result).toEqual({
+      isError: true,
+      text: refusedText(
+        'Lily downloads a photo only from the https link of a file attached in this chat'
+      ),
+    })
+    expect(network.lookups).toEqual([])
+  })
+
+  it('refuses every host when the allowlist is empty', async () => {
+    const { result, network } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork(),
+      undefined,
+      {}
+    )
+
+    expect(result.text).toBe(
+      refusedText("Lily does not download files from this link's host")
+    )
+    expect(network.lookups).toEqual([])
+  })
+
+  it.each([
+    ['loopback', { address: '127.0.0.1', family: 4 }],
+    ['private', { address: '10.0.0.7', family: 4 }],
+    ['link-local', { address: '169.254.169.254', family: 4 }],
+    ['IPv6 loopback', { address: '::1', family: 6 }],
+  ] as const)(
+    'a host that resolves to a %s address, without a request',
+    async (_, address) => {
+      const { result, sent, network } = await identify(
+        image(PHOTO_URL),
+        fakeFileNetwork({ addresses: [PUBLIC, address] })
+      )
+
+      expect(result.text).toBe(refusedText('Lily could not download the photo'))
+      expect(network.requests).toEqual([])
+      expect(sent).toEqual([])
+    }
+  )
+
+  it('downloads from a private address only when the lane allows it', async () => {
+    const { result } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({ addresses: [{ address: '127.0.0.1', family: 4 }] }),
+      undefined,
+      {
+        MCP_FILE_HOST_ALLOWLIST: FILE_HOST,
+        MCP_FILE_ALLOW_PRIVATE_ADDRESSES: 'true',
+      }
+    )
+
+    expect(result.isError).toBe(false)
+  })
+
+  it.each([301, 302, 303, 307, 308])(
+    'a %i redirect, without following it',
+    async (status) => {
+      const { result, sent, network } = await identify(
+        image(PHOTO_URL),
+        fakeFileNetwork({
+          answer: () =>
+            Effect.succeed(
+              respond(JPEG, {
+                status,
+                headers: { location: `https://${FILE_HOST}/other.jpg` },
+              })
+            ),
+        })
+      )
+
+      expect(result.text).toBe(
+        refusedText('The photo link redirects, and Lily follows no redirect')
+      )
+      expect(network.requests).toEqual([PHOTO_URL])
+      expect(sent).toEqual([])
+    }
+  )
+
+  it('a status other than 200', async () => {
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({
+        answer: () => Effect.succeed(respond(JPEG, { status: 404 })),
+      })
+    )
+
+    expect(result.text).toBe(refusedText('Lily could not download the photo'))
+    expect(sent).toEqual([])
+  })
+
+  it('a declared length over 10 MB, without reading the body', async () => {
+    const { body, pulled } = countedBody([JPEG])
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({
+        answer: () =>
+          Effect.succeed(
+            respond(body, {
+              headers: { 'content-length': `${MAX_FILE_SIZE_BYTES + 1}` },
+            })
+          ),
+      })
+    )
+
+    expect(result.text).toBe(refusedText('The photo is larger than 10 MB'))
+    expect(pulled.bytes).toBe(0)
+    expect(sent).toEqual([])
+  })
+
+  it('a body over 10 MB, and stops reading at the cap', async () => {
+    const chunk = new Uint8Array(1024 * 1024)
+    chunk.set(JPEG)
+    const { body, pulled } = countedBody(Array.makeBy(20, () => chunk))
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({ answer: () => Effect.succeed(respond(body)) })
+    )
+
+    expect(result.text).toBe(refusedText('The photo is larger than 10 MB'))
+    expect(pulled.bytes).toBeLessThanOrEqual(MAX_FILE_SIZE_BYTES + chunk.length)
+    expect(sent).toEqual([])
+  })
+
+  it('accepts a photo of exactly 10 MB', async () => {
+    const chunk = new Uint8Array(1024 * 1024)
+    chunk.set(JPEG)
+    const { body } = countedBody(Array.makeBy(10, () => chunk))
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({ answer: () => Effect.succeed(respond(body)) })
+    )
+
+    expect(result.isError).toBe(false)
+    expect(Array.map(sent, ({ photo }) => photo.bytes.byteLength)).toEqual([
+      MAX_FILE_SIZE_BYTES,
+    ])
+  })
+
+  it('an HTML page named plant.jpg, and stops at its first bytes', async () => {
+    const { body, pulled } = countedBody([HTML, JPEG, JPEG])
+    const { result, sent } = await identify(
+      image(PHOTO_URL, { mime_type: 'image/jpeg', file_name: 'plant.jpg' }),
+      fakeFileNetwork({ answer: () => Effect.succeed(respond(body)) })
+    )
+
+    expect(result.text).toBe(
+      refusedText('The file is not a JPEG, PNG or WebP image')
+    )
+    expect(pulled.bytes).toBe(HTML.byteLength)
+    expect(sent).toEqual([])
+  })
+
+  it('a file shorter than any image signature', async () => {
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({
+        answer: () => Effect.succeed(respond(Uint8Array.from([0xff, 0xd8]))),
+      })
+    )
+
+    expect(result.text).toBe(
+      refusedText('The file is not a JPEG, PNG or WebP image')
+    )
+    expect(sent).toEqual([])
+  })
+
+  it('a connection without photos:write, before any download', async () => {
+    const network = fakeFileNetwork()
+    const result = await callTool(
+      'identify_plant',
+      image(PHOTO_URL),
+      connectionWith(['plants:write']),
+      identifyingApi().api,
+      fileEnvironment(network)
+    )
+
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('photos:write')
+    expect(network.lookups).toEqual([])
+  })
+})
+
+describe('identify_plant and the scan quota', () => {
+  it('says the month is used, with no upgrade offer', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.fail(new IdentifyLimitError({ limit: 3 }))
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: `You have used the 3 plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`,
+    })
+    expect(result.text).not.toMatch(/upgrade|premium|subscri/i)
+  })
+
+  it('answers another 403 with the refusal, not the quota', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      apiFailure(403)
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Lily refused to identify this photo, so it used none of your monthly identifications.',
+    })
+  })
+})
+
+/** The real API client on a fetch that answers ai-identify with `response`. */
+const apiAnswering = (response: () => Response) => {
+  const requests: Request[] = []
+  const layer = ApiClientLive.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, ((
+        input: RequestInfo | URL,
+        init?: RequestInit
+      ) => {
+        requests.push(new Request(input, init))
+        return Promise.resolve(response())
+      }) as typeof fetch)
+    ),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          API_BASE_URL: 'http://api.test',
+          SERVICE_TOKEN_SECRET: 'secret',
+        })
+      )
+    )
+  )
+  return { layer, requests }
+}
+
+const identifyOn = (api: ReturnType<typeof apiAnswering>) =>
+  callToolOn(
+    api.layer,
+    'identify_plant',
+    { ...image(PHOTO_URL), language: 'fr' },
+    PHOTOS,
+    fileEnvironment(fakeFileNetwork())
+  )
+
+describe('the API client for ai-identify', () => {
+  it('posts the photo as multipart images, with the locale', async () => {
+    const api = apiAnswering(() => Response.json(identification()))
+
+    const result = await identifyOn(api)
+
+    expect(result.isError).toBe(false)
+    const [request] = api.requests
+    expect(request?.method).toBe('POST')
+    expect(request?.url).toBe(`http://api.test${API_PREFIX}/plants/ai-identify`)
+    expect(request?.headers.get('authorization')).toBe('Bearer api-jwt')
+    const form = await request?.formData()
+    const file = form?.get('images')
+    expect(file).toBeInstanceOf(File)
+    expect((file as File).name).toBe('photo.jpg')
+    expect((file as File).type).toBe('image/jpeg')
+    expect(new Uint8Array(await (file as File).arrayBuffer())).toEqual(JPEG)
+    expect(form?.get('locale')).toBe('fr')
+  })
+
+  it('reads a LimitExceededError 403 as the quota, without its message', async () => {
+    const api = apiAnswering(() =>
+      Response.json(
+        {
+          _tag: 'LimitExceededError',
+          feature: 'plant_identifies',
+          limit: 3,
+          current: 3,
+          message:
+            "You've used all 3 plant identifications this month. Upgrade to Premium for unlimited AI features!",
+        },
+        { status: 403 }
+      )
+    )
+
+    const result = await identifyOn(api)
+
+    expect(result.text).toBe(
+      `You have used the 3 plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`
+    )
+  })
+
+  it('reads another 403 as a refusal', async () => {
+    const api = apiAnswering(() =>
+      Response.json({ error: 'insufficient_scope' }, { status: 403 })
+    )
+
+    const result = await identifyOn(api)
+
+    expect(result.text).toBe(
+      'Lily refused to identify this photo, so it used none of your monthly identifications.'
+    )
+  })
+
+  it("gives a 400 the API's reason", async () => {
+    const api = apiAnswering(() =>
+      Response.json(
+        { _tag: 'InvalidImageError', message: 'Unsupported image type' },
+        { status: 400 }
+      )
+    )
+
+    const result = await identifyOn(api)
+
+    expect(result).toEqual({ isError: true, text: 'Unsupported image type' })
+  })
+})
+
+const listed = (env: Record<string, string>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer
+    return server.tools
+  }).pipe(
+    Effect.provide(
+      ToolsLayer.pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provide(createMockApiClient()),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+      )
+    ),
+    Effect.runPromiseExit
+  )
+
+describe('identify_plant in tools/list', () => {
+  it('names image as the ChatGPT file parameter, with download_url and file_id required', async () => {
+    const exit = await listed({})
+    const tools = Exit.isSuccess(exit) ? exit.value : []
+    const tool = Option.getOrThrow(
+      Array.findFirst(tools, ({ tool }) => tool.name === 'identify_plant')
+    ).tool
+
+    expect(tool._meta).toMatchObject({ 'openai/fileParams': ['image'] })
+    expect(tool.inputSchema).toMatchObject({
+      type: 'object',
+      required: ['image'],
+      properties: {
+        image: {
+          type: 'object',
+          required: ['download_url', 'file_id'],
+          properties: {
+            download_url: { type: 'string' },
+            file_id: { type: 'string' },
+            mime_type: { type: 'string' },
+            file_name: { type: 'string' },
+          },
+        },
+        language: { enum: ['en', 'fr'] },
+      },
+    })
+  })
+
+  it('refuses to start with private addresses allowed in production', async () => {
+    const exit = await listed({
+      NODE_ENV: 'production',
+      MCP_FILE_ALLOW_PRIVATE_ADDRESSES: 'true',
+    })
+
+    expect(defectOf(exit)).toBe(
+      'MCP_FILE_ALLOW_PRIVATE_ADDRESSES is for local development only'
+    )
+  })
+
+  it('refuses to start with a malformed allowlist entry', async () => {
+    const exit = await listed({ MCP_FILE_HOST_ALLOWLIST: '127.0.0.1' })
+
+    expect(failureOf(exit)).toBeInstanceOf(Config.ConfigError)
+  })
+})
+
+describe('the file network', () => {
+  it('connects to the address the lookup vetted, never to a second lookup of the host', async () => {
+    // A `.invalid` name never resolves (RFC 6761). The only way a connection
+    // reaches this listener is through the vetted address. It reads the TLS
+    // ClientHello and hangs up, so the request itself fails.
+    const hellos: Buffer[] = []
+    const listener = net.createServer((socket) =>
+      socket.once('data', (hello: Buffer) => {
+        hellos.push(hello)
+        socket.destroy()
+      })
+    )
+    await new Promise<void>((listening) =>
+      listener.listen(0, '127.0.0.1', listening)
+    )
+    const { port } = listener.address() as net.AddressInfo
+
+    const exit = await Effect.runPromiseExit(
+      FileNetwork.defaultValue().get(
+        new URL(`https://photo-pin.invalid:${port}/p.jpg`),
+        [{ address: '127.0.0.1', family: 4 }]
+      )
+    )
+    listener.close()
+
+    expect(failureOf(exit)).toBeInstanceOf(Unreachable)
+    expect(hellos).toHaveLength(1)
+    expect(hellos[0]?.includes('photo-pin.invalid')).toBe(true)
+  })
+})

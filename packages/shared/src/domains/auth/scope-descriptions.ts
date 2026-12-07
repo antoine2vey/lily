@@ -12,7 +12,7 @@ export const SCOPE_DESCRIPTIONS = {
   'plants:delete':
     'Delete a plant, mark a plant as dead, and delete a care log',
   'photos:write':
-    'Scan and identify plants from photos and upload plant photos, which uses your scan quota',
+    'Identify a plant from a photo, which uses one of your monthly plant identifications',
   'knowledge:read': "Search Lily's plant care knowledge base",
   'account:read':
     'Read your profile, your settings, your vacation and your subscription plan',
@@ -36,7 +36,7 @@ export const LOCALIZED_SCOPE_DESCRIPTIONS: {
     'plants:delete':
       'Supprimer une plante, la déclarer morte, et supprimer un soin noté',
     'photos:write':
-      'Scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
+      'Identifier une plante à partir d’une photo, ce qui utilise une de vos identifications de plantes du mois',
     'knowledge:read': 'Chercher dans la base de connaissances de Lily',
     'account:read':
       'Lire votre profil, vos réglages, vos vacances et votre abonnement',

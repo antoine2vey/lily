@@ -26,14 +26,20 @@ export const callTool = (
   name: string,
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>,
-  api: Partial<IApiClient> = {}
-) => callToolOn(createMockApiClient(api), name, args, connection)
+  api: Partial<IApiClient> = {},
+  environment: Layer.Layer<never> = Layer.empty
+) => callToolOn(createMockApiClient(api), name, args, connection, environment)
 
+/**
+ * `environment` replaces what the tools read besides the API, such as the
+ * configuration or the file network.
+ */
 export const callToolOn = <E>(
   apiClient: Layer.Layer<ApiClient, E>,
   name: string,
   args: Record<string, unknown>,
-  connection: Option.Option<Connection['Service']>
+  connection: Option.Option<Connection['Service']>,
+  environment: Layer.Layer<never> = Layer.empty
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
@@ -69,7 +75,8 @@ export const callToolOn = <E>(
           })
         ),
         Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(apiClient)
+        Layer.provide(apiClient),
+        Layer.provide(environment)
       )
     ),
     Effect.runPromise

@@ -1,5 +1,6 @@
 import type { CareDay, CareType, LanguageCode } from '@lily/shared'
 import {
+  AIIdentifyResponse,
   API_PREFIX,
   CareTasksResponse,
   CatalogPlantListResponse,
@@ -119,6 +120,22 @@ export class ApiRateLimitedError extends Schema.TaggedError<
 >()('ApiRateLimitedError', {
   retryAfter: Schema.Option(RetryAfterSeconds),
 }) {}
+
+/**
+ * The API refused an identification because the plan's monthly
+ * identifications are used. `limit` is how many the plan includes.
+ */
+export class IdentifyLimitError extends Schema.TaggedError<
+  IdentifyLimitError,
+  { readonly brand: unique symbol }
+>()('IdentifyLimitError', { limit: Schema.Finite }) {}
+
+/** A photo to identify, with the type its first bytes name. */
+export interface PlantPhoto {
+  readonly bytes: Uint8Array<ArrayBuffer>
+  readonly contentType: string
+  readonly extension: string
+}
 
 export interface IApiClient {
   readonly sendMagicLink: (params: {
@@ -267,6 +284,16 @@ export interface IApiClient {
   readonly refreshToken: (
     refreshToken: string
   ) => Effect.Effect<RefreshTokenResponse, ExternalServiceError>
+
+  /** Identifies the plant in a photo, which spends one of the month's identifications. */
+  readonly identifyPlant: (
+    photo: PlantPhoto,
+    locale: LanguageCode
+  ) => Effect.Effect<
+    AIIdentifyResponse,
+    WriteFailure | IdentifyLimitError,
+    CurrentJwt
+  >
 }
 
 // API request spans ran p99 0.17 s and at most 5.2 s over the 14 days to
@@ -277,6 +304,12 @@ const API_TIMEOUT = Duration.seconds(15)
 // over 60 days) under the API's own 30 s embedding deadline. 45 s lets that
 // deadline report its own error first.
 const KNOWLEDGE_QUERY_TIMEOUT = Duration.seconds(45)
+
+// /api/v1/plants/ai-identify makes up to three vision calls of at most 30 s
+// each (`withQualityRetry`, `OPENAI_TIMEOUTS.vision`), after the upload. 100 s
+// lets the API finish or fail on its own, and stays under the server's 120 s
+// idle timeout.
+const IDENTIFY_TIMEOUT = Duration.seconds(100)
 
 export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
 
@@ -307,6 +340,10 @@ const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]
 const RefusalBody = Schema.Struct({ message: Schema.String })
 
 const RateLimitBody = Schema.Struct({ retryAfter: RetryAfterSeconds })
+
+const LimitBody = Schema.TaggedStruct('LimitExceededError', {
+  limit: Schema.Finite,
+})
 
 const includeEveryPlant = {
   includeCaretaking: 'true',
@@ -418,6 +455,37 @@ export const ApiClientLive = Layer.unwrap(
             })
           )
 
+        /**
+         * A 403 that names `LimitExceededError` becomes `IdentifyLimitError`,
+         * without the API's own message, which offers an upgrade. Any other
+         * failure is read as a write's.
+         */
+        const identifyRefused = (
+          err: HttpClientError.HttpClientError
+        ): Effect.Effect<
+          never,
+          ExternalServiceError | ApiRefusedError | IdentifyLimitError
+        > =>
+          pipe(
+            Option.fromNullishOr(err.response),
+            Option.filter((response) => response.status === 403),
+            Option.match({
+              onNone: () => refusedWithReason(err),
+              onSome: (response) =>
+                pipe(
+                  response,
+                  HttpClientResponse.schemaBodyJson(LimitBody),
+                  Effect.flatMap(({ limit }) =>
+                    Effect.fail(new IdentifyLimitError({ limit }))
+                  ),
+                  Effect.catchTags({
+                    HttpClientError: () => failWith(err),
+                    SchemaError: () => failWith(err),
+                  })
+                ),
+            })
+          )
+
         const send =
           <R, E = never>(
             client: HttpClient.HttpClient.With<
@@ -473,6 +541,8 @@ export const ApiClientLive = Layer.unwrap(
         const authed = send(authedClient)
         // A write the API refuses with a reason reaches the model as that reason
         const authedWrite = send(authedClient, refusedWithReason)
+        // A spent quota reaches the model as IdentifyLimitError
+        const authedIdentify = send(authedClient, identifyRefused)
         // No auth headers, for public endpoints like token refresh
         const unauthenticated = send(baseClient)
 
@@ -686,6 +756,24 @@ export const ApiClientLive = Layer.unwrap(
               unauthenticated(RefreshTokenResponse),
               Effect.withSpan('ApiClient.refreshToken')
             ),
+
+          identifyPlant: (photo, locale) => {
+            const form = new FormData()
+            form.append(
+              'images',
+              new Blob([photo.bytes], { type: photo.contentType }),
+              `photo.${photo.extension}`
+            )
+            form.append('locale', locale)
+            return HttpClientRequest.post(
+              `${baseUrl}${API_PREFIX}/plants/ai-identify`
+            ).pipe(
+              HttpClientRequest.bodyFormData(form),
+              (request) =>
+                authedIdentify(AIIdentifyResponse)(request, IDENTIFY_TIMEOUT),
+              Effect.withSpan('ApiClient.identifyPlant')
+            )
+          },
         }
       })
     )

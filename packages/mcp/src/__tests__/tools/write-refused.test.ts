@@ -1,5 +1,10 @@
 import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
+import {
+  fakeFileNetwork,
+  fileEnvironment,
+  PHOTO_URL,
+} from '@lily/mcp/__tests__/mocks/file-network'
 import type { IApiClient } from '@lily/mcp/api-client'
 import { WRITE_REFUSED } from '@lily/mcp/tools/handlers'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
@@ -52,6 +57,11 @@ const CALLS: ReadonlyArray<
     { plantId: PLANT_ID },
     { deletePlant: () => apiFailure(403, 'DELETE') },
   ],
+  [
+    'identify_plant',
+    { image: { download_url: PHOTO_URL, file_id: 'file-1' } },
+    { identifyPlant: () => apiFailure(403) },
+  ],
 ]
 
 describe('a write the API refuses with a 403', () => {
@@ -68,7 +78,8 @@ describe('a write the API refuses with a 403', () => {
         tool,
         args,
         connectionWith([TOOL_SCOPES[tool]]),
-        api
+        api,
+        fileEnvironment(fakeFileNetwork())
       )
 
       expect(result).toEqual({ isError: true, text: WRITE_REFUSED[tool] })

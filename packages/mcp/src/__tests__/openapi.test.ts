@@ -152,6 +152,7 @@ describe('GET /openapi.json', () => {
       mark_plant_dead: 'plants:delete',
       undo_care_log: 'plants:delete',
       delete_plant: 'plants:delete',
+      identify_plant: 'photos:write',
     })
     expect(Record.keys(post['x-mcp-tool-scopes']).sort()).toEqual(
       (await registeredToolNames).sort()
