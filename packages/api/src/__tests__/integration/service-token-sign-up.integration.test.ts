@@ -1,6 +1,10 @@
 import { MagicLinkRepositoryLive } from '@lily/api/repositories/magic-link.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
-import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
+import {
+  type CreateUserData,
+  UserRepository,
+  UserRepositoryLive,
+} from '@lily/api/repositories/user.repository'
 import { issueServiceToken } from '@lily/api/services/internal/endpoints/issue-service-token'
 import { JWTServiceLive } from '@lily/api/services/jwt/service'
 import { DrizzleLive } from '@lily/db'
@@ -55,6 +59,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         issueServiceToken({ magicLinkCode, ...request }).pipe(
           Effect.provide(ServicesLive)
         )
+      )
+
+    const createOrGet = (data: CreateUserData) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const users = yield* UserRepository
+          return yield* users.createOrGetByEmail(data)
+        }).pipe(Effect.provide(ServicesLive))
       )
 
     const accountsOf = (email: string) =>
@@ -139,6 +151,76 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await accountsOf(email)).toMatchObject([
         { timezone: 'America/New_York', language: 'en' },
       ])
+    })
+
+    it('keeps the row of an account that exists when another sign-in creates it again', async () => {
+      const email = emailFor('conflict')
+      const [existing] = await db
+        .insert(schema.users)
+        .values({
+          email,
+          emailVerified: false,
+          timezone: ZoneName.make('America/New_York'),
+          language: 'en',
+        })
+        .returning()
+
+      const returned = await createOrGet({
+        email,
+        emailVerified: true,
+        timezone: ZoneName.make('Asia/Tokyo'),
+        language: 'fr',
+      })
+
+      const [stored] = await db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.email, email))
+      expect(stored).toEqual(existing)
+      expect(returned).toMatchObject({
+        id: existing?.id,
+        timezone: 'America/New_York',
+        language: 'en',
+        emailVerified: false,
+      })
+    })
+
+    it('gives two sign-ins that create one account in different zones and languages the same row', async () => {
+      const emails = Array.map(Array.range(1, 5), (n) =>
+        emailFor(`race-differ-${n}`)
+      )
+
+      const outcomes = await Promise.all(
+        Array.map(emails, (email) =>
+          Promise.all([
+            createOrGet({
+              email,
+              timezone: ZoneName.make('Europe/Paris'),
+              language: 'fr',
+            }),
+            createOrGet({
+              email,
+              timezone: ZoneName.make('America/New_York'),
+              language: 'en',
+            }),
+          ])
+        )
+      )
+
+      for (const [index, [a, b]] of outcomes.entries()) {
+        const [stored] = await accountsOf(emails[index] ?? '')
+        const fields = (user: typeof a) => ({
+          id: user?.id,
+          timezone: user?.timezone,
+          language: user?.language,
+        })
+        expect(fields(a)).toEqual(fields(b))
+        expect(fields(a)).toEqual({
+          id: stored?.id,
+          timezone: stored?.timezone,
+          language: stored?.language,
+        })
+      }
     })
 
     it('verifies an account whose email was not verified', async () => {

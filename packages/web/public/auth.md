@@ -329,7 +329,7 @@ The server counts at most 10,000 addresses for `discovery` in one window. A new 
 
 Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`.
 
-The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 with `Retry-After`, and the page tells the user how many minutes to wait.
+The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 with `Retry-After`, and the page tells the user how many minutes to wait. When the wait is unknown, it answers 429 without `Retry-After`, and the page tells the user to try again later.
 
 ## Versions and deprecation
 

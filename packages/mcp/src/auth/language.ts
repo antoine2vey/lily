@@ -1,5 +1,6 @@
 import { LanguageCode } from '@lily/shared'
 import { Array, Match, Number, Option, pipe, Schema, String } from 'effect'
+import { HttpServerResponse } from 'effect/http'
 
 const decodeLanguage = Schema.decodeUnknownOption(LanguageCode)
 
@@ -83,3 +84,11 @@ export const browserLanguage = (
 export const formLanguage = (
   value: string | null
 ): Option.Option<LanguageCode> => decodeLanguage(value)
+
+/**
+ * Marks a response written in the language `browserLanguage` picked, so a
+ * cache keeps one copy per `Accept-Language`.
+ */
+export const variesWithLanguage = (
+  response: HttpServerResponse.HttpServerResponse
+) => HttpServerResponse.setHeader(response, 'Vary', 'Accept-Language')

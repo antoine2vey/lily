@@ -24,12 +24,16 @@ export const MESSAGES = {
     emailRequired: 'Email is required',
     tooManyLinks: (wait: number) =>
       `Too many sign-in links were requested. Wait ${wait} ${minutes(wait)}, then try again.`,
+    tooManyLinksLater:
+      'Too many sign-in links were requested. Please wait and try again later.',
     failed: 'Request failed. Please try again.',
   },
   fr: {
     emailRequired: 'L’adresse e-mail est obligatoire',
     tooManyLinks: (wait: number) =>
       `Trop de liens de connexion ont été demandés. Patientez ${wait} ${minutes(wait)}, puis réessayez.`,
+    tooManyLinksLater:
+      'Trop de liens de connexion ont été demandés. Patientez, puis réessayez plus tard.',
     failed: 'La demande a échoué. Veuillez réessayer.',
   },
 } satisfies Record<LanguageCode, unknown>
@@ -90,13 +94,19 @@ export const confirmHandler = Effect.gen(function* () {
           { error: refusals.tooManyFetches },
           { status: 429, headers }
         ),
-      ApiRateLimitedError: ({ retryAfter }) => {
-        const seconds = Math.max(1, Math.ceil(retryAfter))
-        return HttpServerResponse.json(
-          { error: messages.tooManyLinks(Math.ceil(seconds / 60)) },
-          { status: 429, headers: { 'Retry-After': `${seconds}` } }
-        )
-      },
+      ApiRateLimitedError: ({ retryAfter }) =>
+        Option.match(retryAfter, {
+          onNone: () =>
+            HttpServerResponse.json(
+              { error: messages.tooManyLinksLater },
+              { status: 429 }
+            ),
+          onSome: (seconds) =>
+            HttpServerResponse.json(
+              { error: messages.tooManyLinks(Math.ceil(seconds / 60)) },
+              { status: 429, headers: { 'Retry-After': `${seconds}` } }
+            ),
+        }),
       SqlError: () =>
         HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       ExternalServiceError: (err) =>

@@ -21,6 +21,7 @@ import {
   Record as Rec,
 } from 'effect'
 import { Cookies, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { SqlError, UnknownError } from 'effect/sql/SqlError'
 import { describe, expect, it, vi } from 'vitest'
 
 const SERVER_URL = 'http://localhost:3001'
@@ -70,6 +71,7 @@ const makeHarness = ({
   email = 'alice@example.com',
   sendFails = Option.none<ExternalServiceError | ApiRateLimitedError>(),
   issueFails = Option.none<ExternalServiceError>(),
+  saveFails = Option.none<SqlError>(),
   confirmWith = confirmHandler,
   warnings = [] as Array<unknown>,
 } = {}) => {
@@ -88,8 +90,12 @@ const makeHarness = ({
               id === client.client_id ? Option.some(client) : Option.none()
             ),
           saveAuthorizationCode: (code) =>
-            Effect.sync(() => {
-              authCodes.push(code)
+            Option.match(saveFails, {
+              onNone: () =>
+                Effect.sync(() => {
+                  authCodes.push(code)
+                }),
+              onSome: Effect.fail,
             }),
         })
       )
@@ -444,31 +450,34 @@ describe('magic link binding', () => {
         'en',
         3552,
         'Too many sign-in links were requested. Wait 60 minutes, then try again.',
-        '3552',
       ],
       [
         'fr',
         3552,
         'Trop de liens de connexion ont été demandés. Patientez 60 minutes, puis réessayez.',
-        '3552',
       ],
       [
         'en',
         61,
         'Too many sign-in links were requested. Wait 2 minutes, then try again.',
-        '61',
       ],
       [
         'fr',
-        12.5,
+        1,
         'Trop de liens de connexion ont été demandés. Patientez 1 minute, puis réessayez.',
-        '13',
+      ],
+      [
+        'en',
+        3600,
+        'Too many sign-in links were requested. Wait 60 minutes, then try again.',
       ],
     ])(
       'answers 429 in %s with the wait the API gives (%s s)',
-      async (language, retryAfter, sentence, header) => {
+      async (language, seconds, sentence) => {
         const harness = makeHarness({
-          sendFails: Option.some(new ApiRateLimitedError({ retryAfter })),
+          sendFails: Option.some(
+            new ApiRateLimitedError({ retryAfter: Option.some(seconds) })
+          ),
         })
 
         const response = await harness.confirm(
@@ -482,7 +491,41 @@ describe('magic link binding', () => {
           error: sentence,
         })
         const web = HttpServerResponse.toWeb(response)
-        expect(web.headers.get('retry-after')).toBe(header)
+        expect(web.headers.get('retry-after')).toBe(`${seconds}`)
+        expect(web.headers.get('set-cookie')).toBeNull()
+      }
+    )
+
+    it.each([
+      [
+        'en',
+        'Too many sign-in links were requested. Please wait and try again later.',
+      ],
+      [
+        'fr',
+        'Trop de liens de connexion ont été demandés. Patientez, puis réessayez plus tard.',
+      ],
+    ])(
+      'answers 429 in %s without a wait when the API gives none it can read',
+      async (language, sentence) => {
+        const harness = makeHarness({
+          sendFails: Option.some(
+            new ApiRateLimitedError({ retryAfter: Option.none() })
+          ),
+        })
+
+        const response = await harness.confirm(
+          authorizationParams,
+          'alice@example.com',
+          { form: { language } }
+        )
+
+        expect(response.status).toBe(429)
+        expect(JSON.parse(await bodyText(response))).toEqual({
+          error: sentence,
+        })
+        const web = HttpServerResponse.toWeb(response)
+        expect(web.headers.get('retry-after')).toBeNull()
         expect(web.headers.get('set-cookie')).toBeNull()
       }
     )
@@ -590,8 +633,17 @@ describe('magic link binding', () => {
       },
       tooManyLinks: {
         email: 'alice@example.com',
-        sendFails: Option.some(new ApiRateLimitedError({ retryAfter: 300 })),
+        sendFails: Option.some(
+          new ApiRateLimitedError({ retryAfter: Option.some(300) })
+        ),
         expected: (messages) => messages.tooManyLinks(5),
+      },
+      tooManyLinksLater: {
+        email: 'alice@example.com',
+        sendFails: Option.some(
+          new ApiRateLimitedError({ retryAfter: Option.none() })
+        ),
+        expected: (messages) => messages.tooManyLinksLater,
       },
       failed: {
         email: 'alice@example.com',
@@ -643,6 +695,10 @@ describe('magic link binding', () => {
           fr: 'Trop de liens de connexion ont été demandés. Patientez 5 minutes, puis réessayez.',
         },
         {
+          en: 'Too many sign-in links were requested. Please wait and try again later.',
+          fr: 'Trop de liens de connexion ont été demandés. Patientez, puis réessayez plus tard.',
+        },
+        {
           en: 'Request failed. Please try again.',
           fr: 'La demande a échoué. Veuillez réessayer.',
         },
@@ -679,8 +735,16 @@ describe('magic link binding', () => {
     }
 
     it.each([
-      ['en', 'en-US,en;q=0.9', FAILURES.en.sameBrowser],
-      ['fr', 'fr-FR,fr;q=0.9', FAILURES.fr.sameBrowser],
+      [
+        'en',
+        'en-US,en;q=0.9',
+        'This link must be opened in the same browser where you started connecting. Go back to that browser and request a new link.',
+      ],
+      [
+        'fr',
+        'fr-FR,fr;q=0.9',
+        'Ce lien doit être ouvert dans le navigateur où vous avez commencé la connexion. Retournez dans ce navigateur et demandez un nouveau lien.',
+      ],
     ])(
       'says in %s that the link belongs to another browser',
       async (lang, acceptLanguage, message) => {
@@ -694,6 +758,75 @@ describe('magic link binding', () => {
         )
 
         expect(await pageText(response)).toEqual({ status: 400, lang, message })
+      }
+    )
+
+    it('tells caches that a page whose language the browser picked varies with Accept-Language', async () => {
+      const harness = makeHarness()
+      await harness.confirm(authorizationParams)
+
+      const [noCookie, noCode] = await Promise.all([
+        harness.verify(emailedLink(harness, 'magic-1'), undefined, {
+          'accept-language': 'fr',
+        }),
+        harness.verify(`${SERVER_URL}/verify`, undefined, {
+          'accept-language': 'fr',
+        }),
+      ])
+
+      expect(
+        Arr.map([noCookie, noCode], (response) =>
+          HttpServerResponse.toWeb(response).headers.get('vary')
+        )
+      ).toEqual(['Accept-Language', 'Accept-Language'])
+    })
+
+    it('leaves Vary off a page whose language the consent page sent', async () => {
+      const harness = makeHarness({
+        issueFails: Option.some(apiFailure(401)),
+      })
+
+      const response = await harness.signIn(authorizationParams, 'magic-1', {
+        language: 'fr',
+      })
+
+      expect(await pageText(response)).toMatchObject({ lang: 'fr' })
+      expect(HttpServerResponse.toWeb(response).headers.get('vary')).toBeNull()
+    })
+
+    it.each([
+      [
+        'its database fails',
+        {
+          saveFails: Option.some(
+            new SqlError({
+              reason: new UnknownError({
+                cause: new Error('down'),
+                message: 'down',
+              }),
+            })
+          ),
+        },
+      ],
+      [
+        'the API session lacks the scopes of the authorization',
+        { signs: () => ['account:read'] },
+      ],
+    ])(
+      'says in the language the consent page sent that the service is unavailable when %s',
+      async (_, options) => {
+        const harness = makeHarness(options)
+
+        const response = await harness.signIn(authorizationParams, 'magic-1', {
+          language: 'fr',
+        })
+
+        expect(await pageText(response)).toEqual({
+          status: 400,
+          lang: 'fr',
+          message: 'Service indisponible. Veuillez réessayer.',
+        })
+        expect(harness.authCodes).toEqual([])
       }
     )
 

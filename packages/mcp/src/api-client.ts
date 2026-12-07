@@ -102,14 +102,22 @@ export class ApiRefusedError extends Schema.TaggedError<
 type WriteFailure = ExternalServiceError | ApiRefusedError
 
 /**
- * The API refused a request because a rate limit is spent. `retryAfter` is
- * how many seconds remain until it allows the next one.
+ * A wait the API gives for a spent limit, in whole seconds, at most the hour
+ * of its longest magic-link window. Any other value is no wait at all.
+ */
+const RetryAfterSeconds = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 3600 })
+)
+
+/**
+ * The API answered 429: a rate limit is spent. `retryAfter` is how many
+ * seconds remain until it allows the next request, when its body says so.
  */
 export class ApiRateLimitedError extends Schema.TaggedError<
   ApiRateLimitedError,
   { readonly brand: unique symbol }
 >()('ApiRateLimitedError', {
-  retryAfter: Schema.Finite,
+  retryAfter: Schema.Option(RetryAfterSeconds),
 }) {}
 
 export interface IApiClient {
@@ -298,7 +306,7 @@ const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]
 
 const RefusalBody = Schema.Struct({ message: Schema.String })
 
-const RateLimitBody = Schema.Struct({ retryAfter: Schema.Finite })
+const RateLimitBody = Schema.Struct({ retryAfter: RetryAfterSeconds })
 
 const includeEveryPlant = {
   includeCaretaking: 'true',
@@ -387,8 +395,8 @@ export const ApiClientLive = Layer.unwrap(
             })
           )
 
-        /** A 429 whose body says how long to wait becomes `ApiRateLimitedError`. */
-        const rateLimitedWithWait = (err: HttpClientError.HttpClientError) =>
+        /** A 429 becomes `ApiRateLimitedError`, with the wait its body gives. */
+        const rateLimited = (err: HttpClientError.HttpClientError) =>
           pipe(
             Option.fromNullishOr(err.response),
             Option.filter((response) => response.status === 429),
@@ -398,13 +406,14 @@ export const ApiClientLive = Layer.unwrap(
                 pipe(
                   response,
                   HttpClientResponse.schemaBodyJson(RateLimitBody),
-                  Effect.flatMap(({ retryAfter }) =>
-                    Effect.fail(new ApiRateLimitedError({ retryAfter }))
-                  ),
+                  Effect.map(({ retryAfter }) => Option.some(retryAfter)),
                   Effect.catchTags({
-                    HttpClientError: () => failWith(err),
-                    SchemaError: () => failWith(err),
-                  })
+                    HttpClientError: () => Effect.succeedNone,
+                    SchemaError: () => Effect.succeedNone,
+                  }),
+                  Effect.flatMap((retryAfter) =>
+                    Effect.fail(new ApiRateLimitedError({ retryAfter }))
+                  )
                 ),
             })
           )
@@ -458,8 +467,8 @@ export const ApiClientLive = Layer.unwrap(
 
         // X-Service-Secret auth
         const internal = send(internalClient)
-        // A spent limit reaches the caller with how long to wait
-        const internalLimited = send(internalClient, rateLimitedWithWait)
+        // A 429 reaches the caller as a spent limit
+        const internalLimited = send(internalClient, rateLimited)
         // JWT from the CurrentJwt context
         const authed = send(authedClient)
         // A write the API refuses with a reason reaches the model as that reason

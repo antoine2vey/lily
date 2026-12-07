@@ -35,7 +35,9 @@ describe('errorPage', () => {
       errorPage({ language: 'fr', heading: 'Échec', message: 'Plus tard' })
     ).text()
 
-    expect(html).toContain('<html lang="fr">')
+    expect(html).toContain(
+      '<html lang="fr"><head><meta charset="UTF-8"></head>'
+    )
     expect(html).toContain('<p>Fermez cette fenêtre, puis réessayez.</p>')
     expect(html).not.toContain('<code>')
   })

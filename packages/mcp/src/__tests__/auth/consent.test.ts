@@ -5,7 +5,11 @@ import {
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
-import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import {
+  OAuthService,
+  OAuthServiceLive,
+  TooManyDocumentFetches,
+} from '@lily/mcp/auth/oauth-service'
 import type { LanguageCode } from '@lily/shared'
 import {
   LOCALIZED_SCOPE_DESCRIPTIONS,
@@ -489,8 +493,22 @@ describe('GET /consent', () => {
       })
 
       expect(status).toBe(400)
+      expect(html).toContain(
+        '<p>The app asked for a permission Lily does not grant.</p>'
+      )
       expect(html).not.toContain('<script>alert')
       expect(html).not.toContain('<form')
+    })
+
+    it('says in French that it does not grant a scope it does not know', async () => {
+      const { html } = await pageFor(
+        { scope: 'plants:read garden:write' },
+        { 'accept-language': 'fr' }
+      )
+
+      expect(html).toContain(
+        `<p>${escapeHtml('L’app a demandé une autorisation que Lily n’accorde pas.')}</p>`
+      )
     })
   })
 
@@ -561,6 +579,11 @@ describe('GET /consent', () => {
       ['a weight with four decimals, ignored', 'fr;q=0.9999, en;q=0.5', 'en'],
       ['a tag that is not a language range, ignored', 'en_US, fr;q=0.5', 'fr'],
       ['garbage around a valid entry', ';;;q=,,*;q=abc,fr;q=0.7', 'fr'],
+      [
+        'an entry with a parameter after its weight, ignored',
+        'fr;q=0.9;x=1, en;q=0.5',
+        'en',
+      ],
     ])('picks %s', async (_, acceptLanguage, language) => {
       const { html } = await pageIn(acceptLanguage)
 
@@ -738,6 +761,68 @@ describe('GET /consent', () => {
         'Accept-Language',
       ])
     })
+
+    it.each([
+      [
+        'en',
+        'Cannot connect to Lily',
+        'Too many connections were started from this network. Try again later.',
+      ],
+      [
+        'fr',
+        'Connexion à Lily impossible',
+        'Trop de connexions ont été lancées depuis ce réseau. Réessayez plus tard.',
+      ],
+    ])(
+      'answers 429 in %s with the wait of the document fetch limit',
+      async (language, heading, message) => {
+        const headers = {
+          'RateLimit-Policy': '"client-metadata-fetch";q=30;w=3600',
+          RateLimit: '"client-metadata-fetch";a=0;w=3540',
+          'Retry-After': '3540',
+        }
+        const response = await Effect.runPromise(
+          consentHandler.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(
+                new Request(
+                  `${SERVER_URL}/consent?${new URLSearchParams(paramsFor(CHATGPT))}`,
+                  { headers: { 'accept-language': language } }
+                )
+              )
+            ),
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.mock(OAuthService)({
+                  getClient: () =>
+                    Effect.fail(new TooManyDocumentFetches({ headers })),
+                }),
+                ConfigProvider.layer(
+                  ConfigProvider.fromUnknown({ MCP_SERVER_URL: SERVER_URL })
+                )
+              )
+            )
+          )
+        )
+        const web = HttpServerResponse.toWeb(response)
+        const html = await web.text()
+
+        expect(web.status).toBe(429)
+        expect({
+          retryAfter: web.headers.get('retry-after'),
+          rateLimit: web.headers.get('ratelimit'),
+          vary: web.headers.get('vary'),
+        }).toEqual({
+          retryAfter: '3540',
+          rateLimit: '"client-metadata-fetch";a=0;w=3540',
+          vary: 'Accept-Language',
+        })
+        expect(html).toContain(`<html lang="${language}">`)
+        expect(html).toContain(`<h2>${heading}</h2>`)
+        expect(html).toContain(`<p>${escapeHtml(message)}</p>`)
+      }
+    )
 
     it.each([
       [

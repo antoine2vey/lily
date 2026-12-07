@@ -1,7 +1,7 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { isScopedTo } from '@lily/mcp/auth/api-jwt'
 import { errorPage } from '@lily/mcp/auth/html'
-import { browserLanguage } from '@lily/mcp/auth/language'
+import { browserLanguage, variesWithLanguage } from '@lily/mcp/auth/language'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
@@ -12,7 +12,7 @@ import {
 } from '@lily/mcp/auth/pending-authorization'
 import { McpServerUrl } from '@lily/mcp/config'
 import type { LanguageCode } from '@lily/shared'
-import { DateTime, Effect, Match, Option } from 'effect'
+import { DateTime, Effect, identity, Match, Option } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /** What the emailed link's page says when the sign-in stops, in its language. */
@@ -70,13 +70,22 @@ export const verifyHandler = Effect.gen(function* () {
     Option.flatMap((sealed) => open(secret, sealed, nowMs)),
     Option.filter((pending) => pending.id === pendingId)
   )
-  const language = Option.getOrElse(
+  const { language, mark } = Option.match(
     Option.flatMap(pending, ({ language }) => Option.fromUndefinedOr(language)),
-    () => browserLanguage(request.headers['accept-language'])
+    {
+      onNone: () => ({
+        language: browserLanguage(request.headers['accept-language']),
+        mark: variesWithLanguage,
+      }),
+      onSome: (language) => ({
+        language,
+        mark: identity<HttpServerResponse.HttpServerResponse>,
+      }),
+    }
   )
   const failures = FAILURES[language]
   const failure = (message: string) =>
-    errorPage({ language, heading: failures.heading, message })
+    mark(errorPage({ language, heading: failures.heading, message }))
 
   if (!code || !pendingId) {
     return failure(failures.missingCode)

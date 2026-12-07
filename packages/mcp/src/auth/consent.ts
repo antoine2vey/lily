@@ -1,6 +1,6 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import { errorPage, escapeHtml } from '@lily/mcp/auth/html'
-import { browserLanguage } from '@lily/mcp/auth/language'
+import { browserLanguage, variesWithLanguage } from '@lily/mcp/auth/language'
 import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
 import type { LanguageCode } from '@lily/shared'
@@ -227,7 +227,7 @@ export const consentHandler = Effect.gen(function* () {
       SqlError: () => Effect.succeed(refusal(refusals.failed, 500)),
     })
   )
-  return HttpServerResponse.setHeader(response, 'Vary', 'Accept-Language')
+  return variesWithLanguage(response)
 }).pipe(Effect.withSpan('MCP.consent'))
 
 const consentPage = (
