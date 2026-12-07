@@ -18,9 +18,11 @@ import {
   Effect,
   Layer,
   Logger,
+  LogLevel,
   Option,
   Record as Rec,
   References,
+  Tracer,
 } from 'effect'
 import { Cookies, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { SqlError, UnknownError } from 'effect/sql/SqlError'
@@ -86,6 +88,7 @@ const makeHarness = ({
   const authCodes: AuthorizationCode[] = []
   const issued: string[] = []
   const logs: string[] = []
+  const spans: Array<Tracer.NativeSpan> = []
   const record = (...args: ReadonlyArray<unknown>) => {
     logs.push(JSON.stringify(args))
   }
@@ -145,6 +148,17 @@ const makeHarness = ({
         )
       }),
     ]),
+    Layer.succeed(References.MinimumLogLevel, 'All'),
+    Layer.succeed(
+      Tracer.Tracer,
+      Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+    ),
     Layer.succeed(
       Console.Console,
       Object.assign(Object.create(console), {
@@ -227,12 +241,26 @@ const makeHarness = ({
     )
   }
 
+  const traced = () =>
+    JSON.stringify(
+      Arr.map(spans, (span) => ({
+        name: span.name,
+        attributes: [...span.attributes],
+        events: Arr.map(span.events, ([name, , attributes]) => ({
+          name,
+          attributes,
+        })),
+      }))
+    )
+
   return {
+    layer,
     magicLinks,
     serviceTokenCalls,
     authCodes,
     issued,
     logs,
+    traced,
     confirm,
     verify,
     signIn,
@@ -450,15 +478,52 @@ describe('magic link binding', () => {
       expect(harness.authCodes).toEqual([])
     })
 
-    it('writes neither the code nor the authorization code to a log', async () => {
+    it('writes neither the code nor the authorization code to a log or a span', async () => {
       const harness = makeHarness({ reviewers: [REVIEWER] })
 
       const response = await harness.confirm(authorizationParams, REVIEWER)
 
       expect(response.status).toBe(200)
-      const logged = harness.logs.join('\n')
-      expect(logged).not.toContain(INSTANT_CODE)
-      expect(logged).not.toContain(harness.authCodes[0]?.authorizationCode)
+      const authorizationCode = harness.authCodes[0]?.authorizationCode ?? ''
+      expect(authorizationCode).not.toBe('')
+      for (const sink of [harness.logs.join('\n'), harness.traced()]) {
+        expect(sink).not.toContain(INSTANT_CODE)
+        expect(sink).not.toContain(authorizationCode)
+      }
+    })
+
+    it('records a log line at every level and a span attribute, so the leak check sees them', async () => {
+      const harness = makeHarness()
+      const severities = Arr.filter(
+        LogLevel.values,
+        (level): level is LogLevel.Severity =>
+          level !== 'All' && level !== 'None'
+      )
+
+      await Effect.runPromise(
+        Effect.forEach(severities, (level) =>
+          Effect.logWithLevel(level)(`probe-${level}`)
+        ).pipe(
+          Effect.andThen(
+            Effect.annotateCurrentSpan('probe', 'probe-attribute')
+          ),
+          Effect.withSpan('probe'),
+          Effect.provide(harness.layer)
+        )
+      )
+
+      expect(severities).toEqual([
+        'Fatal',
+        'Error',
+        'Warn',
+        'Info',
+        'Debug',
+        'Trace',
+      ])
+      for (const level of severities) {
+        expect(harness.logs.join('\n')).toContain(`probe-${level}`)
+      }
+      expect(harness.traced()).toContain('probe-attribute')
     })
 
     it('answers 500 without the code when the authorization code cannot be saved', async () => {
