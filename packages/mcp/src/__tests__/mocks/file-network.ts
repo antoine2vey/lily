@@ -23,10 +23,13 @@ export const HTML = Uint8Array.from(
   ascii('<!doctype html><html><body>not a photo</body></html>')
 )
 
-/** A body served in `chunks`, which counts the bytes the reader pulled. */
+/**
+ * A body served in `chunks`, which counts the bytes the reader pulled and
+ * notes whether the reader cancelled it.
+ */
 export const countedBody = (chunks: ReadonlyArray<Uint8Array>) => {
   let index = 0
-  const pulled = { bytes: 0 }
+  const pulled = { bytes: 0, cancelled: false }
   // No high-water mark, so the stream pulls a chunk only when it is read.
   const body = new ReadableStream<Uint8Array>(
     {
@@ -39,6 +42,9 @@ export const countedBody = (chunks: ReadonlyArray<Uint8Array>) => {
         }
         pulled.bytes += chunk.byteLength
         controller.enqueue(chunk)
+      },
+      cancel: () => {
+        pulled.cancelled = true
       },
     },
     { highWaterMark: 0 }

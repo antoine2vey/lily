@@ -22,6 +22,7 @@ import {
 import { identification } from '@lily/mcp/__tests__/mocks/identification'
 import {
   ApiClientLive,
+  ApiRefusedError,
   type IApiClient,
   IdentifyLimitError,
   type PlantPhoto,
@@ -30,7 +31,9 @@ import { FileNetwork } from '@lily/mcp/file-download'
 import { Unreachable } from '@lily/mcp/pinned-https'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import {
+  type AIIdentifyResponse,
   API_PREFIX,
+  ExternalServiceError,
   type LanguageCode,
   MAX_FILE_SIZE_BYTES,
 } from '@lily/shared'
@@ -58,9 +61,18 @@ const image = (download_url: string, extra: Record<string, unknown> = {}) => ({
   image: { download_url, file_id: 'file-1', ...extra },
 })
 
+/** What the API answers for a photo. */
+type Answer = (
+  photo: PlantPhoto,
+  locale: LanguageCode
+) => Effect.Effect<
+  AIIdentifyResponse,
+  ExternalServiceError | ApiRefusedError | IdentifyLimitError
+>
+
 /** An API that records each photo it is asked to identify. */
 const identifyingApi = (
-  answer: IApiClient['identifyPlant'] = () => Effect.succeed(identification())
+  answer: Answer = () => Effect.succeed(identification())
 ) => {
   const sent: Array<{ photo: PlantPhoto; locale: LanguageCode }> = []
   const api: Partial<IApiClient> = {
@@ -85,7 +97,7 @@ const plain = (
 const identify = (
   args: Record<string, unknown>,
   network = fakeFileNetwork(),
-  answer?: IApiClient['identifyPlant'],
+  answer?: Answer,
   env?: Record<string, string>
 ) => {
   const { api, sent } = identifyingApi(answer)
@@ -199,6 +211,119 @@ describe('identify_plant on an allowlisted host', () => {
     )
   })
 
+  /** The species lines of an identification, in order. */
+  const speciesLines = (text: string) =>
+    Array.filter(String.split(text, '\n'), String.startsWith('- species'))
+
+  it('lists five candidates at most, the most likely first', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: 'Plant 1',
+          confidence: 0.4,
+          alternatives: Array.makeBy(6, (i) => ({
+            name: `Plant ${i + 2}`,
+            confidence: 0.1,
+          })),
+        })
+      )
+    )
+
+    expect(speciesLines(result.text)).toEqual([
+      '- species `Plant 1`, 40% sure',
+      '- species `Plant 2`, 10% sure',
+      '- species `Plant 3`, 10% sure',
+      '- species `Plant 4`, 10% sure',
+      '- species `Plant 5`, 10% sure',
+    ])
+  })
+
+  it('skips a blank name and lists the next candidate first', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: '   ',
+          alternatives: [
+            { name: '', confidence: 0.2 },
+            { name: 'Pothos', confidence: 0.1 },
+          ],
+        })
+      )
+    )
+
+    expect(speciesLines(result.text)).toEqual(['- species `Pothos`, 10% sure'])
+  })
+
+  it('lists a name once, whatever its case or zero-width characters', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: 'Monstera',
+          alternatives: [
+            { name: 'monstera', confidence: 0.05 },
+            { name: 'Mon\u200bstera\u2060', confidence: 0.04 },
+            { name: '\ufeffMONSTERA', confidence: 0.03 },
+            { name: 'Pothos', confidence: 0.02 },
+          ],
+        })
+      )
+    )
+
+    expect(speciesLines(result.text)).toEqual([
+      '- species `Monstera`, 92% sure',
+      '- species `Pothos`, 2% sure',
+    ])
+  })
+
+  it('never prints U+0000 or a bidi override', async () => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(
+        identification({
+          name: 'Mon\u0000stera',
+          family: 'Ara\u0000ceae\u202e',
+          alternatives: [{ name: '\u202eFern', confidence: 0.05 }],
+        })
+      )
+    )
+
+    expect(result.text).not.toContain('\u0000')
+    expect(result.text).not.toContain('\u202e')
+    expect(speciesLines(result.text)).toEqual([
+      '- species `Monstera`, 92% sure',
+      '- species `Fern`, 5% sure',
+    ])
+    expect(result.text).toContain('Family of the most likely species: Araceae.')
+  })
+
+  it.each([
+    [95, '100%'],
+    [1.2, '100%'],
+    [-0.4, '0%'],
+    [0.005, '1%'],
+  ])('prints a confidence of %d as %s', async (confidence, printed) => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(identification({ confidence, alternatives: [] }))
+    )
+
+    expect(speciesLines(result.text)).toEqual([
+      `- species \`Monstera\`, ${printed} sure`,
+    ])
+  })
+
+  it.each([
+    ['none', null],
+    ['zero days', 0],
+    ['a fraction of a day', 2.5],
+    ['more days than a care interval allows', 100_000],
+  ])('suggests no watering for %s', async (_, wateringFrequencyDays) => {
+    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
+      Effect.succeed(identification({ wateringFrequencyDays }))
+    )
+
+    expect(result.isError).toBe(false)
+    expect(result.text).not.toContain('watering')
+  })
+
   it('says so when the API names no plant, and suggests no species', async () => {
     const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
       Effect.succeed(
@@ -238,6 +363,8 @@ describe('identify_plant refuses before the API', () => {
   it.each([
     ['plain http', `http://${FILE_HOST}/p.jpg`],
     ['credentials in the URL', `https://user:pw@${FILE_HOST}/p.jpg`],
+    ['a user name alone in the URL', `https://user@${FILE_HOST}/p.jpg`],
+    ['a password alone in the URL', `https://:pw@${FILE_HOST}/p.jpg`],
     ['a string that is not a URL', 'monstera.jpg'],
   ])('%s, without a lookup', async (_, url) => {
     const { result, network } = await identify(image(url))
@@ -322,15 +449,29 @@ describe('identify_plant refuses before the API', () => {
     }
   )
 
-  it('a status other than 200', async () => {
+  it('a status other than 200, and drops its body', async () => {
+    const { body, pulled } = countedBody([JPEG])
     const { result, sent } = await identify(
       image(PHOTO_URL),
       fakeFileNetwork({
-        answer: () => Effect.succeed(respond(JPEG, { status: 404 })),
+        answer: () => Effect.succeed(respond(body, { status: 404 })),
       })
     )
 
     expect(result.text).toBe(refusedText('Lily could not download the photo'))
+    expect(pulled).toEqual({ bytes: 0, cancelled: true })
+    expect(sent).toEqual([])
+  })
+
+  it('a host whose lookup finds no address, without a request', async () => {
+    const { result, sent, network } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({ addresses: [] })
+    )
+
+    expect(result.text).toBe(refusedText('Lily could not download the photo'))
+    expect(network.lookups).toEqual([FILE_HOST])
+    expect(network.requests).toEqual([])
     expect(sent).toEqual([])
   })
 
@@ -349,7 +490,7 @@ describe('identify_plant refuses before the API', () => {
     )
 
     expect(result.text).toBe(refusedText('The photo is larger than 10 MB'))
-    expect(pulled.bytes).toBe(0)
+    expect(pulled).toEqual({ bytes: 0, cancelled: true })
     expect(sent).toEqual([])
   })
 
@@ -451,15 +592,56 @@ describe('identify_plant and the scan quota', () => {
     })
     expect(result.text).not.toMatch(/upgrade|premium|subscri/i)
   })
+})
 
-  it('answers another 403 with the refusal, not the quota', async () => {
+const NOT_IDENTIFIED = `Lily could not identify this photo, so it used none of your monthly identifications. ${YOURSELF}`
+
+describe('identify_plant when the API fails after a good download', () => {
+  it.each([
+    [
+      'no answer within its time',
+      Effect.fail(
+        new ExternalServiceError({
+          service: 'lily-api',
+          method: 'POST',
+          url: `http://api.test${API_PREFIX}/plants/ai-identify`,
+          message: 'No response within 1m 40s',
+        })
+      ),
+    ],
+    ['a 500', apiFailure(500)],
+    ['a 502', apiFailure(502)],
+    ['a 503', apiFailure(503)],
+    ['a 429', apiFailure(429)],
+    [
+      'a 400 with a reason',
+      Effect.fail(
+        new ApiRefusedError({
+          statusCode: 400,
+          message: 'Only JPEG, PNG and WebP images are accepted',
+        })
+      ),
+    ],
+  ])('says none was used and offers the fallback on %s', async (_, failure) => {
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork(),
+      () => failure
+    )
+
+    expect(sent).toHaveLength(1)
+    expect(result).toEqual({ isError: true, text: NOT_IDENTIFIED })
+    expect(result.text).not.toMatch(/try again|retry|later|minute/i)
+  })
+
+  it('says Lily refused on a 403 that is not the quota', async () => {
     const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
       apiFailure(403)
     )
 
     expect(result).toEqual({
       isError: true,
-      text: 'Lily refused to identify this photo, so it used none of your monthly identifications.',
+      text: `Lily refused to identify this photo, so it used none of your monthly identifications. ${YOURSELF}`,
     })
   })
 })
@@ -541,30 +723,26 @@ describe('the API client for ai-identify', () => {
     )
   })
 
-  it('reads another 403 as a refusal', async () => {
-    const api = apiAnswering(() =>
-      Response.json({ error: 'insufficient_scope' }, { status: 403 })
-    )
+  it.each([
+    [400, { _tag: 'InvalidImageError', message: 'Unsupported image type' }],
+    [403, { error: 'insufficient_scope' }],
+    [429, { retryAfter: 30 }],
+    [500, { error: 'boom' }],
+    [502, { error: 'bad gateway' }],
+    [503, { error: 'unavailable' }],
+  ])(
+    'reads a %i as no identification, with the fallback',
+    async (status, body) => {
+      const api = apiAnswering(() => Response.json(body, { status }))
 
-    const result = await identifyOn(api)
+      const result = await identifyOn(api)
 
-    expect(result.text).toBe(
-      'Lily refused to identify this photo, so it used none of your monthly identifications.'
-    )
-  })
-
-  it("gives a 400 the API's reason", async () => {
-    const api = apiAnswering(() =>
-      Response.json(
-        { _tag: 'InvalidImageError', message: 'Unsupported image type' },
-        { status: 400 }
-      )
-    )
-
-    const result = await identifyOn(api)
-
-    expect(result).toEqual({ isError: true, text: 'Unsupported image type' })
-  })
+      expect(result).toEqual({
+        isError: true,
+        text: `${status === 403 ? 'Lily refused to identify this photo' : 'Lily could not identify this photo'}, so it used none of your monthly identifications. ${YOURSELF}`,
+      })
+    }
+  )
 })
 
 const listed = (env: Record<string, string>) =>

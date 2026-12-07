@@ -225,11 +225,12 @@ type WriteTool = {
  * API answers 403 for a record the caller can see but may not change, such
  * as a Canopy plant another member added, so a write tool never answers it
  * with its not-found text. Who may do what follows `allowedRoles` in the
- * API's `plant-access.ts`. `create_plant` reads its 403 itself: the API
- * answers it for a full plant limit, which the tool names.
+ * API's `plant-access.ts`. `create_plant` and `identify_plant` read their
+ * 403 themselves: the API answers it for a full plant limit or a used
+ * monthly quota, which the tool names.
  */
 export const WRITE_REFUSED: Record<
-  Exclude<WriteTool, 'create_plant'>,
+  Exclude<WriteTool, 'create_plant' | 'identify_plant'>,
   string
 > = {
   care_plant: 'Lily refused to log this care, so nothing was recorded.',
@@ -244,8 +245,6 @@ export const WRITE_REFUSED: Record<
     "Lily refused to undo this care log, so it stays. On a plant you share or look after, you can undo only the care you logged yourself. The plant's owner, the member who added it to the Canopy and the Canopy owner can undo any care.",
   delete_plant:
     'Lily refused to delete this plant, so it stays. A plant shared in a Canopy can be deleted only by the member who added it or by the Canopy owner, and a plant you look after for someone else only by its owner.',
-  identify_plant:
-    'Lily refused to identify this photo, so it used none of your monthly identifications.',
 }
 
 const refusedText = (name: ToolName): Option.Option<string> => {

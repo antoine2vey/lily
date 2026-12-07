@@ -1,9 +1,14 @@
 import { clientFor } from '@lily/mcp/api-access'
+import type { ApiRefusedError } from '@lily/mcp/api-client'
 import type { FileDownloadError, ImageDownload } from '@lily/mcp/file-download'
 import { FrequencyDays } from '@lily/mcp/tools/definitions'
 import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
-import type { AIIdentifyResponse, LanguageCode } from '@lily/shared'
-import { Array, Effect, Option, pipe, Schema, String } from 'effect'
+import type {
+  AIIdentifyResponse,
+  ExternalServiceError,
+  LanguageCode,
+} from '@lily/shared'
+import { Array, Effect, Number, Option, pipe, Schema, String } from 'effect'
 
 export class IdentifyPlantRefusedError extends Schema.TaggedError<
   IdentifyPlantRefusedError,
@@ -34,9 +39,24 @@ const downloadRefused = ({ reason }: FileDownloadError) =>
     message: `${DOWNLOAD_REFUSED[reason]}, so it identified nothing and used none of your monthly identifications. ${YOURSELF}`,
   })
 
+// The API refunds the identification on any failure, a timeout included. A
+// retry would download the photo again for the same failure, so the text
+// offers the model's own identification instead.
+const identifyFailed = (error: ExternalServiceError | ApiRefusedError) =>
+  new IdentifyPlantRefusedError({
+    message: `${error.statusCode === 403 ? 'Lily refused to identify this photo' : 'Lily could not identify this photo'}, so it used none of your monthly identifications. ${YOURSELF}`,
+  })
+
 const MAX_CANDIDATES = 5
 
-const percent = (confidence: number) => `${Math.round(confidence * 100)}%`
+const percent = (confidence: number) =>
+  `${Math.round(Number.clamp(confidence, { minimum: 0, maximum: 1 }) * 100)}%`
+
+// Format characters, such as zero-width spaces and bidi overrides, and U+0000
+// never reach the text: they hide in a code span, and create_plant refuses
+// U+0000.
+const visible = (text: string) =>
+  pipe(text, String.replaceAll(/\p{Cf}/gu, ''), String.replaceAll('\u0000', ''))
 
 interface Candidate {
   readonly name: string
@@ -49,7 +69,7 @@ const named = (
 ): ReadonlyArray<Candidate> =>
   pipe(
     Option.fromNullishOr(name),
-    Option.map(String.trim),
+    Option.map((text) => String.trim(visible(text))),
     Option.filter(String.isNonEmpty),
     Option.map((trimmed) => ({ name: trimmed, confidence })),
     Option.toArray
@@ -63,7 +83,9 @@ const candidatesOf = (result: AIIdentifyResponse) =>
         named(name, confidence)
       ),
     ],
-    Array.dedupeWith((a, b) => a.name === b.name),
+    Array.dedupeWith(
+      (a, b) => String.toLowerCase(a.name) === String.toLowerCase(b.name)
+    ),
     Array.take(MAX_CANDIDATES)
   )
 
@@ -87,7 +109,7 @@ const resultLines = (result: AIIdentifyResponse): ReadonlyArray<string> => {
       Option.map(
         Option.fromNullishOr(result.family),
         (family) =>
-          `Family of the most likely species: ${escapeInlineMarkdown(family)}.`
+          `Family of the most likely species: ${escapeInlineMarkdown(visible(family))}.`
       )
     ),
     ...Option.toArray(
@@ -134,13 +156,16 @@ export const identifyPlantEffect = (download: ImageDownload) =>
         )
       )
       .pipe(
-        Effect.catchTag('IdentifyLimitError', ({ limit }) =>
-          Effect.fail(
-            new IdentifyPlantRefusedError({
-              message: `You have used the ${limit} plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`,
-            })
-          )
-        )
+        Effect.catchTags({
+          IdentifyLimitError: ({ limit }) =>
+            Effect.fail(
+              new IdentifyPlantRefusedError({
+                message: `You have used the ${limit} plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`,
+              })
+            ),
+          ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),
+          ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),
+        })
       )
     return { text: Array.join(resultLines(result), '\n') }
   })
