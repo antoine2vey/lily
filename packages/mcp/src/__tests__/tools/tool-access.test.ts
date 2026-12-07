@@ -124,7 +124,10 @@ const CASES: {
   get_care_tasks: [{}],
   get_overdue_plants: [{}],
   care_plant: [{ plantId: PLANT_ID, type: 'watering' }],
-  create_plant: [{ name: 'Fern', wateringFrequencyDays: 7 }],
+  create_plant: [
+    { name: 'Fern', wateringFrequencyDays: 7 },
+    { name: 'Fern', wateringFrequencyDays: 7, species: 'Nephrolepis' },
+  ],
   ask_plant_question: [{ question: 'How often do I water a fern?' }],
   list_rooms: [{}],
   get_care_history: [{ plantId: PLANT_ID }, {}],

@@ -36,7 +36,7 @@ const search = async (
   args: Record<string, unknown>,
   matches: ReadonlyArray<CatalogPlant> = []
 ) => {
-  const queries: string[] = []
+  const queries: Array<string | undefined> = []
   const result = await callTool(
     'search_plant_catalog',
     args,

@@ -10,37 +10,18 @@
  */
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: each snippet is source text with its own ${}, not a template.
 import { Array, Match, Option, pipe, String } from 'effect'
+import { CREATE_PLANT_MUTANTS } from './create-plant-mutants'
+import {
+  api,
+  ENDPOINT_SCOPES_TEST,
+  MCP,
+  MCP_TSC,
+  type Mutant,
+  type Suite,
+  shared,
+  TOOLS,
+} from './mutant'
 
-type Suite =
-  | { readonly package: 'mcp' }
-  | { readonly package: 'mcp-tsc' }
-  | {
-      readonly package: 'api' | 'shared'
-      readonly files: ReadonlyArray<string>
-    }
-
-interface Mutant {
-  readonly name: string
-  readonly file: string
-  readonly from: string
-  readonly to: string
-  readonly suite: Suite
-}
-
-const MCP: Suite = { package: 'mcp' }
-const MCP_TSC: Suite = { package: 'mcp-tsc' }
-const api = (...files: ReadonlyArray<string>): Suite => ({
-  package: 'api',
-  files,
-})
-const shared = (...files: ReadonlyArray<string>): Suite => ({
-  package: 'shared',
-  files,
-})
-
-const TOOLS = 'packages/mcp/src/tools'
-const ENDPOINT_SCOPES_TEST =
-  'src/__tests__/services/auth/endpoint-scopes.test.ts'
 const CONNECTION_WRITES_TEST = 'src/__tests__/http/connection-writes.test.ts'
 const VACATION_RULES_TEST =
   'src/__tests__/contexts/absence/vacation-rules.test.ts'
@@ -152,7 +133,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'catalog query advertises no maximum length',
     file: `${TOOLS}/definitions.ts`,
-    from: 'Schema.isMinLength(1),\n      Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)\n',
+    from: 'Schema.isMinLength(1),\n        Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)\n',
     to: 'Schema.isMinLength(1)\n',
     suite: MCP,
   },
@@ -856,6 +837,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     to: 'false',
     suite: api('src/__tests__/services/plants/image-within-grant.test.ts'),
   },
+  ...CREATE_PLANT_MUTANTS,
 ]
 
 const testCommand = (suite: Suite): ReadonlyArray<string> =>
@@ -872,6 +854,13 @@ const testCommand = (suite: Suite): ReadonlyArray<string> =>
       'run',
       'tsc',
       '--filter=@lily/mcp',
+    ]),
+    Match.when({ package: 'api-tsc' }, () => [
+      'bunx',
+      'turbo',
+      'run',
+      'tsc',
+      '--filter=@lily/api',
     ]),
     Match.when({ package: 'api' }, ({ files }) => [
       'bun',

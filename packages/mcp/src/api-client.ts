@@ -213,8 +213,9 @@ export interface IApiClient {
     CurrentJwt
   >
 
+  /** The catalog entries whose names contain `query`, or every entry without it. */
   readonly searchPlantCatalog: (
-    query: string
+    query?: string
   ) => Effect.Effect<CatalogPlantListResponse, ExternalServiceError, CurrentJwt>
 
   readonly getVacation: Effect.Effect<
@@ -590,9 +591,13 @@ export const ApiClientLive = Layer.unwrap(
           ),
 
           searchPlantCatalog: (query) =>
-            HttpClientRequest.get(
-              `${baseUrl}${API_PREFIX}/plant-catalog?${new URLSearchParams({ q: query })}`
-            ).pipe(
+            HttpClientRequest.get(`${baseUrl}${API_PREFIX}/plant-catalog`).pipe(
+              HttpClientRequest.setUrlParams(
+                Option.match(Option.fromUndefinedOr(query), {
+                  onNone: () => ({}),
+                  onSome: (q) => ({ q }),
+                })
+              ),
               authed(CatalogPlantListResponse),
               Effect.withSpan('ApiClient.searchPlantCatalog')
             ),

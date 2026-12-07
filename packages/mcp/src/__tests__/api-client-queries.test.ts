@@ -222,6 +222,12 @@ describe('MCP API client v1 reads', () => {
       '/plant-catalog',
       { q: 'snake plant & co' },
     ],
+    [
+      'searchPlantCatalog',
+      (api) => api.searchPlantCatalog(),
+      '/plant-catalog',
+      {},
+    ],
     ['getVacation', (api) => api.getVacation, '/vacation', {}],
     ['getUserSettings', (api) => api.getUserSettings, '/users/settings', {}],
     [

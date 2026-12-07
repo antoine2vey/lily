@@ -1,51 +1,192 @@
+import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { IApiClient } from '@lily/mcp/api-client'
+import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
-import { Effect } from 'effect'
+import {
+  Array,
+  Effect,
+  Layer,
+  Order,
+  Predicate,
+  Record,
+  Schema,
+  String,
+} from 'effect'
+import { McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 
 const NUL = 'Ki\u0000tchen'
 
-const CASES = [
-  ['create_room', 'name', 'createRoom', { name: NUL }],
+const CASES: ReadonlyArray<
+  readonly [
+    tool: keyof typeof TOOL_ACCESS,
+    field: string,
+    methods: ReadonlyArray<keyof IApiClient>,
+    args: Record<string, unknown>,
+  ]
+> = [
+  ['create_room', 'name', ['createRoom'], { name: NUL }],
   [
     'create_plant',
     'name',
-    'createPlant',
+    ['createPlant'],
     { name: NUL, wateringFrequencyDays: 7 },
   ],
-  ['update_plant', 'name', 'updatePlant', { plantId: PLANT_ID, name: NUL }],
+  [
+    'create_plant',
+    'species',
+    ['createPlant', 'searchPlantCatalog'],
+    { name: 'Fern', wateringFrequencyDays: 7, species: NUL },
+  ],
+  ['update_plant', 'name', ['updatePlant'], { plantId: PLANT_ID, name: NUL }],
   [
     'care_plant',
     'notes',
-    'carePlant',
+    ['carePlant'],
     { plantId: PLANT_ID, type: 'watering', notes: NUL },
   ],
   [
     'mark_plant_dead',
     'note',
-    'markPlantDead',
+    ['markPlantDead'],
     { plantId: PLANT_ID, note: NUL },
   ],
-] as const
+  ['search_plant_catalog', 'query', ['searchPlantCatalog'], { query: NUL }],
+  ['ask_plant_question', 'question', ['queryKnowledge'], { question: NUL }],
+  [
+    'ask_plant_question',
+    'plantName',
+    ['queryKnowledge'],
+    { question: 'Why are the leaves yellow?', plantName: NUL },
+  ],
+]
 
-describe('free text in a write tool', () => {
+/** Inputs whose own format (a day, a time of day) already refuses U+0000. */
+const FORMATTED: typeof CASES = [
+  [
+    'set_vacation',
+    'startDate',
+    ['setVacation'],
+    { startDate: '2027-01-0\u00001', endDate: '2027-01-05' },
+  ],
+  [
+    'set_vacation',
+    'endDate',
+    ['setVacation'],
+    { startDate: '2027-01-01', endDate: '2027-01-0\u00005' },
+  ],
+  [
+    'update_reminders',
+    'reminderTime',
+    ['updateReminders'],
+    { reminderTime: '08:3\u00000' },
+  ],
+  [
+    'update_reminders',
+    'doNotDisturbStart',
+    ['updateReminders'],
+    { doNotDisturbStart: '22:0\u00000' },
+  ],
+  [
+    'update_reminders',
+    'doNotDisturbEnd',
+    ['updateReminders'],
+    { doNotDisturbEnd: '07:0\u00000' },
+  ],
+]
+
+const listedTools = Effect.gen(function* () {
+  const server = yield* McpServer.McpServer
+  return Array.map(server.tools, ({ tool }) => tool)
+}).pipe(
+  Effect.provide(
+    ToolsLayer.pipe(
+      Layer.provideMerge(McpServer.McpServer.layer),
+      Layer.provide(createMockApiClient())
+    )
+  )
+)
+
+type JsonSchema = { readonly [key: string]: unknown }
+
+const isSchema = (value: unknown): value is JsonSchema =>
+  Predicate.isObject(value) && !Array.isArray(value)
+
+const schemasIn = (value: unknown): ReadonlyArray<JsonSchema> =>
+  Array.isArray(value) ? Array.filter(value, isSchema) : []
+
+/**
+ * The path of every string an input schema takes as free text (no `enum`, no
+ * `pattern`), through nullable unions, arrays, nested objects and `$defs`.
+ */
+const freeTextPaths = (
+  root: JsonSchema,
+  name: string
+): ReadonlyArray<string> => {
+  const defs = isSchema(root.$defs) ? root.$defs : {}
+  const walk = (schema: JsonSchema, path: string): ReadonlyArray<string> => {
+    const ref = schema.$ref
+    if (Predicate.isString(ref)) {
+      const target = defs[String.replace('#/$defs/', '')(ref)]
+      return isSchema(target) ? walk(target, path) : []
+    }
+    if (
+      schema.type === 'string' &&
+      !('enum' in schema) &&
+      !('pattern' in schema)
+    ) {
+      return [path]
+    }
+    const properties = isSchema(schema.properties) ? schema.properties : {}
+    return [
+      ...Array.flatMap(Record.toEntries(properties), ([field, value]) =>
+        isSchema(value) ? walk(value, `${path}.${field}`) : []
+      ),
+      ...(isSchema(schema.items) ? walk(schema.items, `${path}[]`) : []),
+      ...Array.flatMap(
+        [
+          ...schemasIn(schema.prefixItems),
+          ...schemasIn(schema.anyOf),
+          ...schemasIn(schema.oneOf),
+          ...schemasIn(schema.allOf),
+        ],
+        (member) => walk(member, path)
+      ),
+      ...(isSchema(schema.additionalProperties)
+        ? walk(schema.additionalProperties, `${path}.*`)
+        : []),
+    ]
+  }
+  return Array.dedupe(walk(root, name))
+}
+
+const callRecording = async (
+  tool: keyof typeof TOOL_ACCESS,
+  args: Record<string, unknown>,
+  methods: ReadonlyArray<keyof IApiClient>
+) => {
+  const sent: unknown[] = []
+  const record = (...request: unknown[]) => {
+    sent.push(request)
+    return Effect.die(new Error('the API was called'))
+  }
+  const result = await callTool(
+    tool,
+    args,
+    connectionWith([TOOL_ACCESS[tool].scope]),
+    Record.fromIterableWith(methods, (method) => [method, record])
+  )
+  return { sent, result }
+}
+
+describe('free text a tool sends to the API', () => {
   it.each(CASES)(
     '%s refuses U+0000 in its %s before any API call',
-    async (tool, field, method, args) => {
-      const sent: unknown[] = []
-      const record = (...request: unknown[]) => {
-        sent.push(request)
-        return Effect.die(new Error('the API was called'))
-      }
-      const result = await callTool(
-        tool,
-        args,
-        connectionWith([TOOL_ACCESS[tool].scope]),
-        { [method]: record } as Partial<IApiClient>
-      )
+    async (tool, field, methods, args) => {
+      const { sent, result } = await callRecording(tool, args, methods)
 
       expect(sent).toEqual([])
       expect(result).toEqual({
@@ -54,4 +195,73 @@ describe('free text in a write tool', () => {
       })
     }
   )
+
+  it.each(FORMATTED)(
+    '%s refuses U+0000 in the format of its %s before any API call',
+    async (tool, field, methods, args) => {
+      const { sent, result } = await callRecording(tool, args, methods)
+
+      expect(sent).toEqual([])
+      expect(result.isError).toBe(true)
+      expect(result.text).toContain(`at ["${field}"]`)
+    }
+  )
+
+  it('covers every free text input of every listed tool', async () => {
+    const tools = await Effect.runPromise(listedTools)
+    const freeText = Array.flatMap(tools, ({ name, inputSchema }) =>
+      freeTextPaths(inputSchema, name)
+    )
+
+    expect(Array.sort(freeText, Order.String)).toEqual(
+      Array.sort(
+        Array.map(
+          [...CASES, ...FORMATTED],
+          ([tool, field]) => `${tool}.${field}`
+        ),
+        Order.String
+      )
+    )
+  })
+
+  it('finds free text inside a nullable, an array, a tuple, a record, a nested object and a definition', () => {
+    const Shop = Schema.Struct({ shop: Schema.String }).annotate({
+      identifier: 'Shop',
+    })
+    const document = Schema.toJsonSchemaDocument(
+      Schema.Struct({
+        plain: Schema.String,
+        nullable: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        list: Schema.optionalKey(Schema.Array(Schema.String)),
+        nested: Schema.optionalKey(Schema.Struct({ shop: Schema.String })),
+        defined: Schema.optionalKey(Shop),
+        either: Schema.Union([Schema.String, Schema.Finite]),
+        pair: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.Finite])),
+        labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+        kind: Schema.Literals(['a', 'b']),
+        count: Schema.Finite,
+        flag: Schema.Boolean,
+      }),
+      { onExcessProperty: 'error' }
+    )
+
+    expect(
+      Array.sort(
+        freeTextPaths(
+          { ...document.schema, $defs: document.definitions },
+          'probe'
+        ),
+        Order.String
+      )
+    ).toEqual([
+      'probe.defined.shop',
+      'probe.either',
+      'probe.labels.*',
+      'probe.list[]',
+      'probe.nested.shop',
+      'probe.nullable',
+      'probe.pair',
+      'probe.plain',
+    ])
+  })
 })

@@ -20,8 +20,8 @@ const CareLogId = Schema.String.check(Schema.isGUID())
  * string before the check, because the JSON schema drops the annotations
  * of a check it cannot express.
  */
-const storedText = (description: string) =>
-  Schema.String.annotate({ description }).pipe(Schema.decodeTo(StoredText))
+const storedText = (description: string, encoded = Schema.String) =>
+  encoded.annotate({ description }).pipe(Schema.decodeTo(StoredText))
 
 /**
  * Every tool states all four hints, because the library defaults are
@@ -142,13 +142,13 @@ const trimmedName = (maxLength: number, example: string) =>
     )
   )
 
-const FrequencyDays = Schema.Int.check(
+export const FrequencyDays = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: CARE_INTERVAL_MAX_DAYS })
 )
 
 export const CreatePlant = Tool.make('create_plant', {
   description:
-    'Add a plant to Lily with a watering schedule. Its first watering is due today.',
+    "Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. This tool takes no image. A species has one of three outcomes. If it is exactly the scientific name or a common name in any language of a Lily catalog entry, ignoring case, accents and punctuation, Lily adds the plant with that entry's care. A scientific name followed by a quoted cultivar, as in \"Epipremnum aureum 'Marble Queen'\", counts as that scientific name. If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them, each with the species to send for it: ask the user which one it is, then call create_plant again with that species, or without species to add the plant by its name with your values. If no entry is close, or Lily cannot read its catalog, Lily adds the plant with your values and says why: change its care with update_plant, and do not call create_plant for it again. Without species, Lily adds the plant with your values and does not read the catalog.",
   parameters: Schema.Struct({
     name: storedText(
       `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`
@@ -163,9 +163,21 @@ export const CreatePlant = Tool.make('create_plant', {
     wateringFrequencyDays: FrequencyDays.annotate({
       description: 'Days between waterings',
     }),
+    species: Schema.optionalKey(
+      storedText(
+        `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Only an exact catalog name applies catalog care, and the result names the name that matched. A near miss adds nothing and lists close entries with the species to send for each. Leave it out to add the plant by its name without the catalog.`
+      ).pipe(
+        Schema.decodeTo(
+          Schema.Trim.check(
+            Schema.isNonEmpty(),
+            Schema.isMaxLength(PLANT_NAME_MAX_LENGTH)
+          )
+        )
+      )
+    ),
     petSafe: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'True when the plant is safe for cats and dogs. Defaults to false.',
+        "True when the plant is safe for cats and dogs. A plant matched in the catalog takes the catalog's pet safety, unless the catalog rates it pet safe and you pass false, which stores it as not pet safe. Any other plant keeps the value you give, unchecked, and is not marked safe without it.",
     }),
     canopy: Schema.optionalKey(Schema.Boolean).annotate({
       description:
@@ -178,12 +190,10 @@ export const AskPlantQuestion = Tool.make('ask_plant_question', {
   description:
     'Search the plant care knowledge base. Returns relevant care advice from community and expert sources.',
   parameters: Schema.Struct({
-    question: Schema.String.annotate({
-      description: 'The plant care question to search for',
-    }),
-    plantName: Schema.optionalKey(Schema.String).annotate({
-      description: 'Optional plant name to focus the search (e.g. "Monstera")',
-    }),
+    question: storedText('The plant care question to search for'),
+    plantName: Schema.optionalKey(
+      storedText('Optional plant name to focus the search (e.g. "Monstera")')
+    ),
   }),
 }).annotateMerge(hints({ title: 'Ask a plant care question', ...READS }))
 
@@ -218,21 +228,20 @@ export const SearchPlantCatalog = Tool.make('search_plant_catalog', {
   description:
     "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs.",
   parameters: Schema.Struct({
-    query: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
-    )
-      .annotate({
-        description: `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
-      })
-      .pipe(
-        Schema.decodeTo(
-          Schema.Trim.check(
-            Schema.isNonEmpty(),
-            Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
-          )
+    query: storedText(
+      `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+      )
+    ).pipe(
+      Schema.decodeTo(
+        Schema.Trim.check(
+          Schema.isNonEmpty(),
+          Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
         )
-      ),
+      )
+    ),
   }),
 }).annotateMerge(hints({ title: 'Search the plant catalog', ...READS }))
 

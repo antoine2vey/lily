@@ -4,7 +4,8 @@ import {
   type EndpointScope,
   Grant,
 } from '@lily/api/services/auth/middleware.types'
-import { Option, pipe, Record } from 'effect'
+import type { Scope } from '@lily/shared/auth'
+import { Array, Option, Predicate, pipe, Record } from 'effect'
 import type { HttpApi, HttpApiGroup } from 'effect/http-api'
 
 type ApiGroup =
@@ -21,15 +22,31 @@ type Guarded<Endpoint> = Endpoint extends {
 type GuardedEndpoint<Group> = Guarded<HttpApiGroup.Endpoints<Group>>
 
 /**
+ * The rows that hold a list of scopes, any one of which opens the endpoint.
+ * Every other row holds one scope or `'app-only'`.
+ */
+type ListRow = 'plantCatalog.getPlantCatalog'
+
+/**
+ * The scope that opens an endpoint, or a list of scopes any one of which
+ * opens it. A connection's challenge names the first.
+ */
+export type EndpointRow = EndpointScope | Array.NonEmptyReadonlyArray<Scope>
+
+type RowOf<Name extends string> = Name extends ListRow
+  ? Array.NonEmptyReadonlyArray<Scope>
+  : EndpointScope
+
+/**
  * One row per endpoint behind `Authentication`, by group identifier and then
- * endpoint identifier. `tsc` fails on a guarded endpoint without a row and on
- * a row that names no guarded endpoint.
+ * endpoint identifier. `tsc` fails on a guarded endpoint without a row, on
+ * a row that names no guarded endpoint, and on a list outside `ListRow`.
  */
 type EndpointScopes = {
   readonly [Group in ApiGroup as [GuardedEndpoint<Group>] extends [never]
     ? never
     : Group['identifier']]: {
-    readonly [Endpoint in GuardedEndpoint<Group> as Endpoint['identifier']]: EndpointScope
+    readonly [Endpoint in GuardedEndpoint<Group> as Endpoint['identifier']]: RowOf<`${Group['identifier']}.${Endpoint['identifier']}`>
   }
 }
 
@@ -39,7 +56,7 @@ type EndpointScopes = {
  * taxonomy does not name. The app's own token passes every row.
  */
 export const ENDPOINT_SCOPES: Readonly<
-  Record<string, Readonly<Record<string, EndpointScope>>>
+  Record<string, Readonly<Record<string, EndpointRow>>>
 > = {
   auth: {
     getCurrentUser: 'account:read',
@@ -80,7 +97,9 @@ export const ENDPOINT_SCOPES: Readonly<
     unmutePlant: 'app-only',
   },
   plantCatalog: {
-    getPlantCatalog: 'plants:read',
+    // `create_plant` reads the catalog for a species' care. The catalog is
+    // Lily's list of species and holds nothing of the user's.
+    getPlantCatalog: ['plants:read', 'plants:write'],
   },
   rooms: {
     getRooms: 'plants:read',
@@ -203,6 +222,10 @@ export const ENDPOINT_SCOPES: Readonly<
   },
 } satisfies EndpointScopes
 
+/** The scopes that open an endpoint with this row, none for `'app-only'`. */
+export const scopesOpening = (row: EndpointRow): ReadonlyArray<Scope> =>
+  Predicate.isString(row) ? (row === 'app-only' ? [] : [row]) : row
+
 /**
  * The scope the grant lacks for this endpoint, or none when the grant covers
  * it. An endpoint without a row is refused as `'app-only'`.
@@ -215,13 +238,19 @@ export const missingScope = (
   Grant.$match(grant, {
     App: () => Option.none(),
     Connection: ({ scopes }) => {
-      const required = pipe(
+      const opening = pipe(
         Record.get(ENDPOINT_SCOPES, groupIdentifier),
         Option.flatMap(Record.get(endpointIdentifier)),
-        Option.getOrElse((): EndpointScope => 'app-only')
+        Option.map(scopesOpening),
+        Option.getOrElse((): ReadonlyArray<Scope> => [])
       )
-      return required !== 'app-only' && scopes.has(required)
+      return Array.some(opening, (scope) => scopes.has(scope))
         ? Option.none()
-        : Option.some(required)
+        : Option.some(
+            Option.getOrElse(
+              Array.head(opening),
+              (): EndpointScope => 'app-only'
+            )
+          )
     },
   })

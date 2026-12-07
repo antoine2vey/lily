@@ -1,5 +1,8 @@
 import { Api } from '@lily/api/api'
-import { ENDPOINT_SCOPES } from '@lily/api/services/auth/endpoint-scopes'
+import {
+  ENDPOINT_SCOPES,
+  scopesOpening,
+} from '@lily/api/services/auth/endpoint-scopes'
 import { Array, Console, Effect, Option, pipe, Record } from 'effect'
 import { HttpApi } from 'effect/http-api'
 
@@ -22,11 +25,15 @@ const table = (): string => {
   return pipe(
     Record.toEntries(ENDPOINT_SCOPES),
     Array.flatMap(([group, rows]) =>
-      Array.map(Record.toEntries(rows), ([endpoint, scope]) => {
+      Array.map(Record.toEntries(rows), ([endpoint, row]) => {
         const route = Option.getOrElse(
           Option.fromNullishOr(routeOf.get(`${group}.${endpoint}`)),
           () => 'no such endpoint'
         )
+        const scope = Array.match(scopesOpening(row), {
+          onEmpty: () => 'app-only',
+          onNonEmpty: Array.join(' or '),
+        })
         return `| ${group} | ${endpoint} | \`${route}\` | ${scope} |`
       })
     ),
