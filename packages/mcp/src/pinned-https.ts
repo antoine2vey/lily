@@ -3,7 +3,7 @@ import type { IncomingHttpHeaders } from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import { Readable } from 'node:stream'
-import { Array, Effect, pipe, Schema, String } from 'effect'
+import { Array, Effect, Match, Option, pipe, Schema, String } from 'effect'
 
 export interface ResolvedAddress {
   readonly address: string
@@ -123,13 +123,22 @@ const LOOPBACK = subnets([
   ['::1', 128, 'ipv6'],
 ])
 
-const typeOf = ({ family }: ResolvedAddress) =>
-  family === 6 ? ('ipv6' as const) : ('ipv4' as const)
+// The version comes from the address text, not from the resolver's family
+// label, so `::1` labelled IPv4 is still IPv6 loopback.
+const versionOf = (address: string) =>
+  Match.value(net.isIP(address)).pipe(
+    Match.when(4, () => Option.some('ipv4' as const)),
+    Match.when(6, () => Option.some('ipv6' as const)),
+    Match.orElse(() => Option.none())
+  )
 
-export const isPublicAddress = (resolved: ResolvedAddress) =>
-  (resolved.family === 4 ||
-    GLOBAL_UNICAST_IPV6.check(resolved.address, 'ipv6')) &&
-  !SPECIAL_PURPOSE.check(resolved.address, typeOf(resolved))
+export const isPublicAddress = ({ address }: ResolvedAddress) =>
+  Option.exists(
+    versionOf(address),
+    (type) =>
+      (type === 'ipv4' || GLOBAL_UNICAST_IPV6.check(address, 'ipv6')) &&
+      !SPECIAL_PURPOSE.check(address, type)
+  )
 
-export const isLoopback = (resolved: ResolvedAddress) =>
-  LOOPBACK.check(resolved.address, typeOf(resolved))
+export const isLoopback = ({ address }: ResolvedAddress) =>
+  Option.exists(versionOf(address), (type) => LOOPBACK.check(address, type))
