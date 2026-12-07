@@ -14,11 +14,13 @@ import { ExternalServiceError, type LanguageCode } from '@lily/shared'
 import {
   Array as Arr,
   ConfigProvider,
+  Console,
   Effect,
   Layer,
   Logger,
   Option,
   Record as Rec,
+  References,
 } from 'effect'
 import { Cookies, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { SqlError, UnknownError } from 'effect/sql/SqlError'
@@ -83,6 +85,10 @@ const makeHarness = ({
   const serviceTokenCalls: Array<IssueServiceTokenParams> = []
   const authCodes: AuthorizationCode[] = []
   const issued: string[] = []
+  const logs: string[] = []
+  const record = (...args: ReadonlyArray<unknown>) => {
+    logs.push(JSON.stringify(args))
+  }
 
   const layer = Layer.mergeAll(
     OAuthServiceLive.pipe(
@@ -130,10 +136,25 @@ const makeHarness = ({
             }),
     }),
     Logger.layer([
-      Logger.make(({ logLevel, message }) => {
+      Logger.make(({ logLevel, message, fiber }) => {
         if (logLevel === 'Warn') warnings.push(message)
+        record(
+          logLevel,
+          message,
+          fiber.getRef(References.CurrentLogAnnotations)
+        )
       }),
     ]),
+    Layer.succeed(
+      Console.Console,
+      Object.assign(Object.create(console), {
+        log: record,
+        info: record,
+        warn: record,
+        error: record,
+        debug: record,
+      })
+    ),
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
         MCP_SERVER_URL: SERVER_URL,
@@ -211,6 +232,7 @@ const makeHarness = ({
     serviceTokenCalls,
     authCodes,
     issued,
+    logs,
     confirm,
     verify,
     signIn,
@@ -367,6 +389,7 @@ describe('magic link binding', () => {
         codeChallenge: 'challenge-1',
         scopes: ['plants:read'],
         state: 'state-1',
+        resource: `${SERVER_URL}/mcp`,
       })
     })
 
@@ -425,6 +448,36 @@ describe('magic link binding', () => {
         error: MESSAGES.en.failed,
       })
       expect(harness.authCodes).toEqual([])
+    })
+
+    it('writes neither the code nor the authorization code to a log', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(200)
+      const logged = harness.logs.join('\n')
+      expect(logged).not.toContain(INSTANT_CODE)
+      expect(logged).not.toContain(harness.authCodes[0]?.authorizationCode)
+    })
+
+    it('answers 500 without the code when the authorization code cannot be saved', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        saveFails: Option.some(
+          new SqlError({
+            reason: new UnknownError({ cause: new Error('down') }),
+          })
+        ),
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        error: MESSAGES.en.failed,
+      })
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
     })
 
     it('answers 500 when the API refuses the code', async () => {

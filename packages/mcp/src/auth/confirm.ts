@@ -1,5 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { completeSignIn } from '@lily/mcp/auth/complete-sign-in'
 import { browserLanguage, formLanguage } from '@lily/mcp/auth/language'
 import {
   cookieOptions,
@@ -10,7 +11,6 @@ import {
   seal,
 } from '@lily/mcp/auth/pending-authorization'
 import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
-import { completeSignIn } from '@lily/mcp/auth/verify'
 import { McpServerUrl } from '@lily/mcp/config'
 import { type LanguageCode, ZoneName } from '@lily/shared'
 import { clientAddress } from '@lily/shared/services/http/client-ip'
