@@ -51,6 +51,9 @@ import { describe, expect, it } from 'vitest'
 
 const PHOTOS = connectionWith(['photos:write'])
 
+const ascii = (text: string) =>
+  Array.map(Array.fromIterable(text), (c) => c.charCodeAt(0))
+
 const image = (download_url: string, extra: Record<string, unknown> = {}) => ({
   image: { download_url, file_id: 'file-1', ...extra },
 })
@@ -373,6 +376,19 @@ describe('identify_plant refuses before the API', () => {
       refusedText('The file is not a JPEG, PNG or WebP image')
     )
     expect(pulled.bytes).toBe(HTML.byteLength)
+    expect(sent).toEqual([])
+  })
+
+  it('a RIFF file that is not a WebP image', async () => {
+    const wave = Uint8Array.from([...WEBP.slice(0, 8), ...ascii('WAVE')])
+    const { result, sent } = await identify(
+      image(PHOTO_URL),
+      fakeFileNetwork({ answer: () => Effect.succeed(respond(wave)) })
+    )
+
+    expect(result.text).toBe(
+      refusedText('The file is not a JPEG, PNG or WebP image')
+    )
     expect(sent).toEqual([])
   })
 

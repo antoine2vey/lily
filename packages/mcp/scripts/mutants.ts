@@ -11,6 +11,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: each snippet is source text with its own ${}, not a template.
 import { Array, Match, Option, pipe, String } from 'effect'
 import { CREATE_PLANT_MUTANTS } from './create-plant-mutants'
+import { IDENTIFY_PLANT_MUTANTS } from './identify-plant-mutants'
 import {
   api,
   ENDPOINT_SCOPES_TEST,
@@ -838,6 +839,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: api('src/__tests__/services/plants/image-within-grant.test.ts'),
   },
   ...CREATE_PLANT_MUTANTS,
+  ...IDENTIFY_PLANT_MUTANTS,
 ]
 
 const testCommand = (suite: Suite): ReadonlyArray<string> =>
