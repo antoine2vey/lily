@@ -1,6 +1,7 @@
 import { Option, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { clientAddress, clientIp, IpAddress } from '../services/http/client-ip'
+import { clientAddress, clientIp } from '../services/http/client-ip'
+import { IpAddress } from '../services/http/ip-address'
 
 describe('clientIp', () => {
   it('takes the visitor from cf-connecting-ip when Cloudflare connected', () => {
