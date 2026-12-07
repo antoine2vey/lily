@@ -1,5 +1,5 @@
-import { BlockList, isIP, isIPv6 } from 'node:net'
-import { Array, Option, pipe, Schema, String } from 'effect'
+import { BlockList, isIPv6 } from 'node:net'
+import { Array, Option, pipe, String } from 'effect'
 
 // https://www.cloudflare.com/ips-v4/ and /ips-v6/, fetched 2026-10-24
 const CLOUDFLARE_RANGES = [
@@ -39,14 +39,6 @@ Array.forEach(CLOUDFLARE_RANGES, (range) => {
 
 const isCloudflare = (ip: string) =>
   cloudflare.check(ip, isIPv6(ip) ? 'ipv6' : 'ipv4')
-
-/** An IPv4 or IPv6 address as text: what a rate limit may key on. */
-export const IpAddress = Schema.String.check(
-  Schema.isMaxLength(45),
-  Schema.makeFilter((text) => isIP(text) !== 0, {
-    message: 'Expected an IPv4 or IPv6 address',
-  })
-)
 
 /**
  * The caller's IP for rate limiting, when the request says it. Railway's

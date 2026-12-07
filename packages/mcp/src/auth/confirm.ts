@@ -12,7 +12,8 @@ import {
 import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
 import { type LanguageCode, ZoneName } from '@lily/shared'
-import { clientAddress, IpAddress } from '@lily/shared/services/http/client-ip'
+import { clientAddress } from '@lily/shared/services/http/client-ip'
+import { IpAddress } from '@lily/shared/services/http/ip-address'
 import { Console, DateTime, Effect, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 

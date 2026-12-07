@@ -2,7 +2,7 @@ import { ServiceAuthentication } from '@lily/api/services/internal/middleware'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import { AuthError, LanguageCode } from '@lily/shared'
 import { AuthResponse, Scope } from '@lily/shared/auth'
-import { IpAddress } from '@lily/shared/services/http/client-ip'
+import { IpAddress } from '@lily/shared/services/http/ip-address'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
