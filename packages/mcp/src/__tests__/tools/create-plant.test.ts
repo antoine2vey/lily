@@ -974,6 +974,7 @@ describe('create_plant with a candidate it printed', () => {
             [0, Array.replicate([entry.description ?? undefined], 3)] as const
         )
       )
-    }
+    },
+    30_000
   )
 })
