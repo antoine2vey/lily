@@ -3,7 +3,16 @@ import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { IApiClient } from '@lily/mcp/api-client'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
-import { Array, Effect, Layer, Order, pipe, Record } from 'effect'
+import {
+  Array,
+  Effect,
+  Layer,
+  Order,
+  Predicate,
+  Record,
+  Schema,
+  String,
+} from 'effect'
 import { McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
@@ -46,16 +55,47 @@ const CASES: ReadonlyArray<
     { plantId: PLANT_ID, note: NUL },
   ],
   ['search_plant_catalog', 'query', ['searchPlantCatalog'], { query: NUL }],
+  ['ask_plant_question', 'question', ['queryKnowledge'], { question: NUL }],
+  [
+    'ask_plant_question',
+    'plantName',
+    ['queryKnowledge'],
+    { question: 'Why are the leaves yellow?', plantName: NUL },
+  ],
 ]
 
-const NEITHER_STORED_NOR_SEARCHED = [
-  'ask_plant_question.question',
-  'ask_plant_question.plantName',
-  'set_vacation.startDate',
-  'set_vacation.endDate',
-  'update_reminders.reminderTime',
-  'update_reminders.doNotDisturbStart',
-  'update_reminders.doNotDisturbEnd',
+/** Inputs whose own format (a day, a time of day) already refuses U+0000. */
+const FORMATTED: typeof CASES = [
+  [
+    'set_vacation',
+    'startDate',
+    ['setVacation'],
+    { startDate: '2027-01-0\u00001', endDate: '2027-01-05' },
+  ],
+  [
+    'set_vacation',
+    'endDate',
+    ['setVacation'],
+    { startDate: '2027-01-01', endDate: '2027-01-0\u00005' },
+  ],
+  [
+    'update_reminders',
+    'reminderTime',
+    ['updateReminders'],
+    { reminderTime: '08:3\u00000' },
+  ],
+  [
+    'update_reminders',
+    'doNotDisturbStart',
+    ['updateReminders'],
+    { doNotDisturbStart: '22:0\u00000' },
+  ],
+  [
+    'update_reminders',
+    'doNotDisturbEnd',
+    ['updateReminders'],
+    { doNotDisturbEnd: '07:0\u00000' },
+  ],
 ]
 
 const listedTools = Effect.gen(function* () {
@@ -70,29 +110,83 @@ const listedTools = Effect.gen(function* () {
   )
 )
 
-const isFreeText = (schema: unknown): boolean =>
-  typeof schema === 'object' &&
-  schema !== null &&
-  'type' in schema &&
-  schema.type === 'string' &&
-  !('enum' in schema) &&
-  !('pattern' in schema)
+type JsonSchema = { readonly [key: string]: unknown }
+
+const isSchema = (value: unknown): value is JsonSchema =>
+  Predicate.isObject(value) && !Array.isArray(value)
+
+const schemasIn = (value: unknown): ReadonlyArray<JsonSchema> =>
+  Array.isArray(value) ? Array.filter(value, isSchema) : []
+
+/**
+ * The path of every string an input schema takes as free text (no `enum`, no
+ * `pattern`), through nullable unions, arrays, nested objects and `$defs`.
+ */
+const freeTextPaths = (
+  root: JsonSchema,
+  name: string
+): ReadonlyArray<string> => {
+  const defs = isSchema(root.$defs) ? root.$defs : {}
+  const walk = (schema: JsonSchema, path: string): ReadonlyArray<string> => {
+    const ref = schema.$ref
+    if (Predicate.isString(ref)) {
+      const target = defs[String.replace('#/$defs/', '')(ref)]
+      return isSchema(target) ? walk(target, path) : []
+    }
+    if (
+      schema.type === 'string' &&
+      !('enum' in schema) &&
+      !('pattern' in schema)
+    ) {
+      return [path]
+    }
+    const properties = isSchema(schema.properties) ? schema.properties : {}
+    return [
+      ...Array.flatMap(Record.toEntries(properties), ([field, value]) =>
+        isSchema(value) ? walk(value, `${path}.${field}`) : []
+      ),
+      ...(isSchema(schema.items) ? walk(schema.items, `${path}[]`) : []),
+      ...Array.flatMap(
+        [
+          ...schemasIn(schema.prefixItems),
+          ...schemasIn(schema.anyOf),
+          ...schemasIn(schema.oneOf),
+          ...schemasIn(schema.allOf),
+        ],
+        (member) => walk(member, path)
+      ),
+      ...(isSchema(schema.additionalProperties)
+        ? walk(schema.additionalProperties, `${path}.*`)
+        : []),
+    ]
+  }
+  return Array.dedupe(walk(root, name))
+}
+
+const callRecording = async (
+  tool: keyof typeof TOOL_ACCESS,
+  args: Record<string, unknown>,
+  methods: ReadonlyArray<keyof IApiClient>
+) => {
+  const sent: unknown[] = []
+  const record = (...request: unknown[]) => {
+    sent.push(request)
+    return Effect.die(new Error('the API was called'))
+  }
+  const result = await callTool(
+    tool,
+    args,
+    connectionWith([TOOL_ACCESS[tool].scope]),
+    Record.fromIterableWith(methods, (method) => [method, record])
+  )
+  return { sent, result }
+}
 
 describe('free text a tool sends to the API', () => {
   it.each(CASES)(
     '%s refuses U+0000 in its %s before any API call',
     async (tool, field, methods, args) => {
-      const sent: unknown[] = []
-      const record = (...request: unknown[]) => {
-        sent.push(request)
-        return Effect.die(new Error('the API was called'))
-      }
-      const result = await callTool(
-        tool,
-        args,
-        connectionWith([TOOL_ACCESS[tool].scope]),
-        Record.fromIterableWith(methods, (method) => [method, record])
-      )
+      const { sent, result } = await callRecording(tool, args, methods)
 
       expect(sent).toEqual([])
       expect(result).toEqual({
@@ -102,24 +196,72 @@ describe('free text a tool sends to the API', () => {
     }
   )
 
-  it('covers every plain string input of every listed tool', async () => {
+  it.each(FORMATTED)(
+    '%s refuses U+0000 in the format of its %s before any API call',
+    async (tool, field, methods, args) => {
+      const { sent, result } = await callRecording(tool, args, methods)
+
+      expect(sent).toEqual([])
+      expect(result.isError).toBe(true)
+      expect(result.text).toContain(`at ["${field}"]`)
+    }
+  )
+
+  it('covers every free text input of every listed tool', async () => {
     const tools = await Effect.runPromise(listedTools)
     const freeText = Array.flatMap(tools, ({ name, inputSchema }) =>
-      pipe(
-        Record.toEntries(inputSchema.properties ?? {}),
-        Array.filter(([, schema]) => isFreeText(schema)),
-        Array.map(([field]) => `${name}.${field}`)
-      )
+      freeTextPaths(inputSchema, name)
     )
 
     expect(Array.sort(freeText, Order.String)).toEqual(
       Array.sort(
-        [
-          ...Array.map(CASES, ([tool, field]) => `${tool}.${field}`),
-          ...NEITHER_STORED_NOR_SEARCHED,
-        ],
+        Array.map(
+          [...CASES, ...FORMATTED],
+          ([tool, field]) => `${tool}.${field}`
+        ),
         Order.String
       )
     )
+  })
+
+  it('finds free text inside a nullable, an array, a tuple, a record, a nested object and a definition', () => {
+    const Shop = Schema.Struct({ shop: Schema.String }).annotate({
+      identifier: 'Shop',
+    })
+    const document = Schema.toJsonSchemaDocument(
+      Schema.Struct({
+        plain: Schema.String,
+        nullable: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        list: Schema.optionalKey(Schema.Array(Schema.String)),
+        nested: Schema.optionalKey(Schema.Struct({ shop: Schema.String })),
+        defined: Schema.optionalKey(Shop),
+        either: Schema.Union([Schema.String, Schema.Finite]),
+        pair: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.Finite])),
+        labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+        kind: Schema.Literals(['a', 'b']),
+        count: Schema.Finite,
+        flag: Schema.Boolean,
+      }),
+      { onExcessProperty: 'error' }
+    )
+
+    expect(
+      Array.sort(
+        freeTextPaths(
+          { ...document.schema, $defs: document.definitions },
+          'probe'
+        ),
+        Order.String
+      )
+    ).toEqual([
+      'probe.defined.shop',
+      'probe.either',
+      'probe.labels.*',
+      'probe.list[]',
+      'probe.nested.shop',
+      'probe.nullable',
+      'probe.pair',
+      'probe.plain',
+    ])
   })
 })

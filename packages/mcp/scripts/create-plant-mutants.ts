@@ -12,6 +12,7 @@ import {
 
 const CREATE = `${TOOLS}/create-plant.ts`
 const MATCH = `${TOOLS}/species-match.ts`
+const STORED_TEXT_TEST = 'packages/mcp/src/__tests__/tools/stored-text.test.ts'
 const GENERIC_WORDS =
   "const GENERIC_WORDS: ReadonlyArray<string> = [\n  'plant',\n  'plante',\n  'of',\n  'de',\n  'var',\n]"
 
@@ -342,6 +343,69 @@ export const CREATE_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     file: MATCH,
     from: '`([^`]+)`[^\\p{L}\\p{N}]*$/iu',
     to: '`([^`]+)`[^\\p{L}\\p{N}]*$/u',
+    suite: MCP,
+  },
+  {
+    name: 'ask_plant_question passes a NUL question on to the knowledge search',
+    file: `${TOOLS}/definitions.ts`,
+    from: "    question: storedText('The plant care question to search for'),",
+    to: "    question: Schema.String.annotate({\n      description: 'The plant care question to search for',\n    }),",
+    suite: MCP,
+  },
+  {
+    name: 'ask_plant_question passes a NUL plant name on to the knowledge search',
+    file: `${TOOLS}/definitions.ts`,
+    from: '      storedText(\'Optional plant name to focus the search (e.g. "Monstera")\')',
+    to: '      Schema.String.annotate({\n        description: \'Optional plant name to focus the search (e.g. "Monstera")\',\n      })',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips nullable unions',
+    file: STORED_TEXT_TEST,
+    from: '          ...schemasIn(schema.anyOf),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips array items',
+    file: STORED_TEXT_TEST,
+    from: '      ...(isSchema(schema.items) ? walk(schema.items, `${path}[]`) : []),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips tuple elements',
+    file: STORED_TEXT_TEST,
+    from: '          ...schemasIn(schema.prefixItems),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips record values',
+    file: STORED_TEXT_TEST,
+    from: '      ...(isSchema(schema.additionalProperties)\n',
+    to: '      ...(false && isSchema(schema.additionalProperties)\n',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk stops at the top level',
+    file: STORED_TEXT_TEST,
+    from: 'const properties = isSchema(schema.properties) ? schema.properties : {}',
+    to: 'const properties =\n      isSchema(schema.properties) && path === name ? schema.properties : {}',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk ignores definitions',
+    file: STORED_TEXT_TEST,
+    from: 'const defs = isSchema(root.$defs) ? root.$defs : {}',
+    to: 'const defs: JsonSchema = {}',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk counts an enum as free text',
+    file: STORED_TEXT_TEST,
+    from: "      !('enum' in schema) &&\n",
+    to: '',
     suite: MCP,
   },
   {

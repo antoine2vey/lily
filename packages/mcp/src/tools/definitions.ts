@@ -190,12 +190,10 @@ export const AskPlantQuestion = Tool.make('ask_plant_question', {
   description:
     'Search the plant care knowledge base. Returns relevant care advice from community and expert sources.',
   parameters: Schema.Struct({
-    question: Schema.String.annotate({
-      description: 'The plant care question to search for',
-    }),
-    plantName: Schema.optionalKey(Schema.String).annotate({
-      description: 'Optional plant name to focus the search (e.g. "Monstera")',
-    }),
+    question: storedText('The plant care question to search for'),
+    plantName: Schema.optionalKey(
+      storedText('Optional plant name to focus the search (e.g. "Monstera")')
+    ),
   }),
 }).annotateMerge(hints({ title: 'Ask a plant care question', ...READS }))
 
