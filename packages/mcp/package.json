@@ -22,6 +22,7 @@
     "start": "bun run src/index.ts",
     "tsc": "tsc --noEmit --tsBuildInfoFile tsconfig.check.tsbuildinfo",
     "test": "bun --bun vitest run",
+    "test:integration": "bun --bun vitest run --config vitest.integration.config.ts",
     "lint": "bunx --bun biome check .",
     "lint:fix": "bunx --bun biome check --write .",
     "clean": "rm -rf dist"
@@ -37,6 +38,7 @@
     "@seriousme/openapi-schema-validator": "^2.12.0",
     "@types/bun": "^1.4.3",
     "ajv": "^8.20.0",
+    "jose": "^6.2.13",
     "typescript": "7.0.2",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^5.0.5"

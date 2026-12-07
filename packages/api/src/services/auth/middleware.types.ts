@@ -4,7 +4,7 @@ import {
   type Scope,
   type UserProfile,
 } from '@lily/shared/auth'
-import { Context, Data, Schema } from 'effect'
+import { Array, Context, Data, Option, Order, Schema } from 'effect'
 import {
   HttpApiMiddleware,
   HttpApiSchema,
@@ -25,6 +25,32 @@ export type Grant = Data.TaggedEnum<{
   Connection: { readonly scopes: ReadonlySet<Scope> }
 }>
 export const Grant = Data.taggedEnum<Grant>()
+
+/**
+ * The scopes a token is signed and stored with. `None` is the app's own
+ * session. It is the `Grant` an issuer writes, and `grantOf` reads it back.
+ */
+export type GrantScopes = Option.Option<Array.NonEmptyReadonlyArray<Scope>>
+
+const SUPPORTED_ORDER = Order.mapInput(Order.Number, (scope: Scope) =>
+  SCOPES_SUPPORTED.indexOf(scope)
+)
+
+/**
+ * Each scope once, in `SCOPES_SUPPORTED` order, so a claim and a stored list
+ * never repeat one. It never drops a scope, so a connection's grant can
+ * never become the app's.
+ */
+export const normalizeGrantScopes = (scopes: GrantScopes): GrantScopes =>
+  Option.map(scopes, (names) =>
+    Array.sort(Array.dedupe(names), SUPPORTED_ORDER)
+  )
+
+export const grantOf = (scopes: GrantScopes): Grant =>
+  Option.match(scopes, {
+    onNone: () => Grant.App(),
+    onSome: (names) => Grant.Connection({ scopes: new Set(names) }),
+  })
 
 export class CurrentGrant extends Context.Service<CurrentGrant, Grant>()(
   'CurrentGrant'

@@ -16,7 +16,7 @@ import type {
   RefreshTokenRequest,
   RefreshTokenResponse,
 } from '@lily/shared/auth'
-import { DateTime, Effect, Option } from 'effect'
+import { DateTime, Effect } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
@@ -84,10 +84,7 @@ export const refreshToken = ({
       email: user.email,
       role: user.role,
       status: user.status,
-      ...Option.match(storedToken.scopes, {
-        onNone: () => ({}),
-        onSome: (scopes) => ({ scopes }),
-      }),
+      scopes: storedToken.scopes,
     })
 
     const newRefreshToken = yield* jwtService.generateRefreshToken

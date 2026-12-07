@@ -2,7 +2,7 @@ import { mockAdminJWTPayload } from '@lily/api/__tests__/fixtures/jwt'
 import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import { JWTService, JWTServiceLive } from '@lily/api/services/jwt/service'
 import { failureOf } from '@lily/shared/testing'
-import { ConfigProvider, Effect, Layer } from 'effect'
+import { ConfigProvider, Effect, Layer, Option } from 'effect'
 import * as jose from 'jose'
 import { describe, expect, it } from 'vitest'
 
@@ -27,6 +27,7 @@ describe('JWTService', () => {
             email: 'test@example.com',
             role: 'user',
             status: 'active',
+            scopes: Option.none(),
           })
         }).pipe(Effect.provide(JWTServiceTestLive))
       )
@@ -45,6 +46,7 @@ describe('JWTService', () => {
             email: 'test@example.com',
             role: 'user',
             status: 'active',
+            scopes: Option.none(),
           })
         }).pipe(Effect.provide(createMockJWTService({ shouldFailSign: true })))
       )
@@ -88,6 +90,7 @@ describe('JWTService', () => {
             email: 'test@example.com',
             role: 'user',
             status: 'active',
+            scopes: Option.none(),
           })
 
           return yield* jwtService.verifyAccessToken(token)
@@ -109,6 +112,7 @@ describe('JWTService', () => {
             email: 'test@example.com',
             role: 'user',
             status: 'active',
+            scopes: Option.none(),
           })
           return {
             claims: jose.decodeJwt(token),
@@ -130,7 +134,7 @@ describe('JWTService', () => {
             email: 'test@example.com',
             role: 'user',
             status: 'active',
-            scopes: ['plants:read', 'plants:write'],
+            scopes: Option.some(['plants:read', 'plants:write']),
           })
           return {
             claims: jose.decodeJwt(token),

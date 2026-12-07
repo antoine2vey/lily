@@ -4,7 +4,11 @@ import {
   CareTasksResponse,
   ExternalServiceError,
 } from '@lily/shared'
-import { AuthResponse, RefreshTokenResponse } from '@lily/shared/auth'
+import {
+  AuthResponse,
+  RefreshTokenResponse,
+  type Scope,
+} from '@lily/shared/auth'
 import { CareLogsListResponse } from '@lily/shared/care-log'
 import {
   type EnhancedPlantCreateRequest,
@@ -13,6 +17,7 @@ import {
   PlantsListResponse,
 } from '@lily/shared/plant'
 import {
+  type Array,
   Config,
   Context,
   Duration,
@@ -61,8 +66,10 @@ export interface IApiClient {
     readonly language?: LanguageCode | undefined
   }) => Effect.Effect<typeof MagicLinkSent.Type, ExternalServiceError>
 
+  /** Signs the user in to the API with a session limited to `scopes`. */
   readonly issueServiceToken: (params: {
-    magicLinkCode: string
+    readonly magicLinkCode: string
+    readonly scopes: Array.NonEmptyReadonlyArray<Scope>
   }) => Effect.Effect<AuthResponse, ExternalServiceError>
 
   // ── Authenticated endpoints (JWT injected via HttpClient interceptor)

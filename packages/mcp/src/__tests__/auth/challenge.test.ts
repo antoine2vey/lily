@@ -16,6 +16,7 @@ import {
   fixedResource,
   RESOURCE_TEMPLATES,
 } from '@lily/mcp/resources/registry'
+import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { Effect, Option, Result } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -38,10 +39,21 @@ const TOKENS = {
   expired: TokenState.Expired(),
   noApiSession: TokenState.NoApiSession(),
   apiSessionEnded: TokenState.ApiSessionEnded(),
-  noScopes: TokenState.Valid({ scopes: [] }),
-  knowledge: TokenState.Valid({ scopes: ['knowledge:read'] }),
-  read: TokenState.Valid({ scopes: ['plants:read'] }),
-  readWrite: TokenState.Valid({ scopes: ['plants:read', 'plants:write'] }),
+  noScopes: TokenState.Valid({ scopes: [], usable: [] }),
+  knowledge: TokenState.Valid({
+    scopes: ['knowledge:read'],
+    usable: ['knowledge:read'],
+  }),
+  read: TokenState.Valid({ scopes: ['plants:read'], usable: ['plants:read'] }),
+  readWrite: TokenState.Valid({
+    scopes: ['plants:read', 'plants:write'],
+    usable: ['plants:read', 'plants:write'],
+  }),
+  // An older token of a client whose later authorization narrowed the API session.
+  narrowedSession: TokenState.Valid({
+    scopes: ['plants:read', 'plants:write', 'knowledge:read'],
+    usable: ['plants:read'],
+  }),
 }
 
 type Outcome = Decision['_tag']
@@ -64,6 +76,7 @@ const OUTCOMES: ReadonlyArray<
   ['open', 'knowledge', 'Allow', 'Allow'],
   ['open', 'read', 'Allow', 'Allow'],
   ['open', 'readWrite', 'Allow', 'Allow'],
+  ['open', 'narrowedSession', 'Allow', 'Allow'],
   ['care_plant', 'missing', 'Challenge401', 'Challenge401'],
   ['care_plant', 'unknown', 'Challenge401', 'Challenge401'],
   ['care_plant', 'expired', 'Challenge401', 'Challenge401'],
@@ -73,6 +86,7 @@ const OUTCOMES: ReadonlyArray<
   ['care_plant', 'knowledge', 'Challenge403', 'MetaChallenge'],
   ['care_plant', 'read', 'Challenge403', 'MetaChallenge'],
   ['care_plant', 'readWrite', 'Allow', 'Allow'],
+  ['care_plant', 'narrowedSession', 'Challenge403', 'MetaChallenge'],
   ['plant', 'missing', 'Challenge401', 'Challenge401'],
   ['plant', 'unknown', 'Challenge401', 'Challenge401'],
   ['plant', 'expired', 'Challenge401', 'Challenge401'],
@@ -82,6 +96,7 @@ const OUTCOMES: ReadonlyArray<
   ['plant', 'knowledge', 'Challenge403', 'Challenge403'],
   ['plant', 'read', 'Allow', 'Allow'],
   ['plant', 'readWrite', 'Allow', 'Allow'],
+  ['plant', 'narrowedSession', 'Allow', 'Allow'],
 ]
 
 describe('decide', () => {
@@ -116,6 +131,18 @@ describe('decide', () => {
       Decision.Challenge403({
         scope: ['plants:read', 'knowledge:read'],
         description: NEEDS_READ,
+      })
+    )
+  })
+
+  it('asks again for every scope of the token when its API session lacks one', () => {
+    expect(
+      decide(TARGETS.care_plant, TOKENS.narrowedSession, 'standard')
+    ).toEqual(
+      Decision.Challenge403({
+        scope: ['plants:read', 'plants:write', 'knowledge:read'],
+        description:
+          'The care_plant tool needs the plants:write scope, which the Lily session of this connection does not carry.',
       })
     )
   })
@@ -544,6 +571,22 @@ describe('the MCP endpoint', () => {
         expect(app.apiCalls).toEqual([])
       }
     )
+
+    it('to a tool call the token covers and its API session does not, asking for every scope of the token', async () => {
+      const response = await app.post(
+        'token-narrowed',
+        callTool('care_plant', { plantId: PLANT_ID, type: 'watering' }),
+        session
+      )
+
+      await expectChallenge(
+        response,
+        403,
+        'insufficient_scope',
+        `Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which the Lily session of this connection does not carry.", scope="${SCOPES_SUPPORTED.join(' ')}", resource_metadata="${SERVER_METADATA}"`
+      )
+      expect(app.apiCalls).toEqual([])
+    })
 
     it('to a whole batch when one of its calls is refused, and runs none', async () => {
       const batchSession = await app.openSession('token-all', '2025-03-26')

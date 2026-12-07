@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { signApiJwt } from '@lily/mcp/__tests__/mocks/api-jwt'
 import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import { AppLayer } from '@lily/mcp/app'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
@@ -22,41 +23,56 @@ const CHATGPT = ['https://chatgpt.com/connector_platform_oauth_redirect']
 const CONNECTIONS = {
   'token-all': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-read': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['plants:read'],
     clientRedirectUris: CLAUDE,
   },
   'token-read-chatgpt': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['plants:read'],
     clientRedirectUris: CHATGPT,
   },
   'token-knowledge': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['knowledge:read'],
     clientRedirectUris: CLAUDE,
   },
   'token-knowledge-chatgpt': {
     userId: 'user-ok',
+    clientId: 'client-1',
     scopes: ['knowledge:read'],
     clientRedirectUris: CHATGPT,
   },
   'token-no-session': {
     userId: 'user-no-session',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-session-ended': {
     userId: 'user-session-ended',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
   'token-api-down': {
     userId: 'user-api-down',
+    clientId: 'client-1',
+    scopes: SCOPES_SUPPORTED,
+    clientRedirectUris: CLAUDE,
+  },
+  // A token of an earlier authorization than the one that left the session.
+  'token-narrowed': {
+    userId: 'user-narrowed',
+    clientId: 'client-1',
     scopes: SCOPES_SUPPORTED,
     clientRedirectUris: CLAUDE,
   },
@@ -64,20 +80,18 @@ const CONNECTIONS = {
 
 export type TestToken = keyof typeof CONNECTIONS | 'token-expired'
 
-const jwtExpiringIn = (seconds: number) =>
-  `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + seconds }))}.s`
-
-const liveCredentials = (userId: string) => ({
-  userId,
-  apiJwt: jwtExpiringIn(3600),
-  apiRefreshToken: 'live',
+const LIVE_JWT = await signApiJwt({ scopes: SCOPES_SUPPORTED })
+const EXPIRED_JWT = await signApiJwt({
+  scopes: SCOPES_SUPPORTED,
+  expiresIn: -60,
 })
+const READ_ONLY_JWT = await signApiJwt({ scopes: ['plants:read'] })
 
-const expiredCredentials = (userId: string, apiRefreshToken: string) => ({
-  userId,
-  apiJwt: jwtExpiringIn(-60),
-  apiRefreshToken,
-})
+const credentials = (
+  userId: string,
+  apiJwt: string,
+  apiRefreshToken: string
+) => ({ userId, clientId: 'client-1', apiJwt, apiRefreshToken })
 
 const apiRefusal = (statusCode: number) =>
   new ExternalServiceError({
@@ -124,18 +138,21 @@ export const startApp = (allowedOrigins = '') => {
             ),
     }),
     Layer.mock(OAuthRepository)({
-      getUserApiCredentials: (userId) =>
+      getConnectionApiCredentials: ({ userId }) =>
         Effect.sync(() => {
           if (userId === 'user-no-session') return Option.none()
           if (userId === 'user-session-ended') {
-            return Option.some(expiredCredentials(userId, 'ended'))
+            return Option.some(credentials(userId, EXPIRED_JWT, 'ended'))
           }
           if (userId === 'user-api-down') {
-            return Option.some(expiredCredentials(userId, 'down'))
+            return Option.some(credentials(userId, EXPIRED_JWT, 'down'))
           }
-          return Option.some(liveCredentials(userId))
+          if (userId === 'user-narrowed') {
+            return Option.some(credentials(userId, READ_ONLY_JWT, 'live'))
+          }
+          return Option.some(credentials(userId, LIVE_JWT, 'live'))
         }),
-      upsertUserApiCredentials: () => Effect.void,
+      renewConnectionApiCredentials: () => Effect.succeed(true),
     }),
     createMockApiClient({
       listPlants: () =>

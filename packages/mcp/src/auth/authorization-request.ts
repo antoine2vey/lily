@@ -1,5 +1,6 @@
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
-import { grantScopes, type Scope } from '@lily/mcp/auth/scopes'
+import { grantScopes } from '@lily/mcp/auth/scopes'
+import type { Scope } from '@lily/shared/auth'
 import { Array, Effect, Option, pipe } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
@@ -7,7 +8,7 @@ export interface AuthorizationRequest {
   readonly clientId: string
   readonly redirectUri: string
   readonly codeChallenge: string
-  readonly scopes: readonly Scope[]
+  readonly scopes: Array.NonEmptyReadonlyArray<Scope>
   readonly state?: string
   readonly resource?: string
 }
