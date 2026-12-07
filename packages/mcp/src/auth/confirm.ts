@@ -73,7 +73,8 @@ const browserAddress = (request: HttpServerRequest.HttpServerRequest) =>
  * email sending to the API server via ApiClient.sendMagicLink(), in the
  * language of the consent page. The validated request travels in a signed
  * cookie bound to this browser, not in the emailed link, with the browser's
- * zone and language for an account the link creates.
+ * zone and language for an account the link creates. A reviewer's address
+ * signs in at once, and the answer names the redirect to the client.
  */
 export const confirmHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
