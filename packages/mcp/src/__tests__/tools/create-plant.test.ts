@@ -150,16 +150,22 @@ describe('create_plant tool', () => {
     })
   })
 
-  it('reports the plant limit instead of not found', async () => {
-    const result = await callCreatePlant(
-      { name: 'Monstera', wateringFrequencyDays: 7 },
-      () => Effect.fail(apiRefusal(403))
-    )
+  it.each([
+    ['your own plants', { canopy: false }, 'You have reached your plant limit'],
+    ['a Canopy', { canopy: true }, 'Your Canopy has reached its plant limit'],
+  ])(
+    'names the plant limit of %s without promoting an upgrade',
+    async (_, options, limit) => {
+      const result = await callCreatePlant(
+        { name: 'Monstera', wateringFrequencyDays: 7, ...options },
+        () => Effect.fail(apiRefusal(403))
+      )
 
-    expect(result.isError).toBe(true)
-    expect(result.text).toContain('plant limit')
-    expect(result.text).not.toContain('Not found')
-  })
+      expect(result.isError).toBe(true)
+      expect(result.text).toContain(limit)
+      expect(result.text).not.toMatch(/premium|upgrade|not found/i)
+    }
+  )
 
   it('documents the canopy option in tools/list', async () => {
     const tool = await withServer(
