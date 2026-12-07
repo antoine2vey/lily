@@ -1,4 +1,5 @@
 import type { Messages } from './en'
+import { scopeLines } from './scope-lines'
 
 export const fr = {
   metadata: {
@@ -1223,18 +1224,10 @@ export const fr = {
       heading: 'Connexion et autorisations',
       blocks: [
         'Le serveur utilise OAuth 2.1. Votre client IA s’enregistre par enregistrement dynamique de client et vous connecte avec PKCE (S256), et vous ne collez jamais de clé ni de mot de passe dans l’assistant.',
-        'Pour autoriser la connexion, saisissez l’adresse e-mail de votre compte Lily. Lily envoie un lien de connexion à cette adresse. Ouvrez-le dans le même navigateur pour terminer.',
+        'Pour autoriser la connexion, vérifiez les autorisations que la page liste, puis saisissez votre adresse e-mail. Lily envoie un lien de connexion à cette adresse. Ouvrez-le dans le même navigateur pour terminer. Si l’adresse n’a pas encore de compte Lily, le lien en crée un.',
         {
           title: 'Portées',
-          list: [
-            'plants:read : lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes',
-            'plants:write : noter un soin, ajouter et modifier une plante, chercher son espèce dans le catalogue de plantes, et créer une pièce',
-            'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté',
-            'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
-            'knowledge:read : chercher dans la base de connaissances de Lily',
-            'account:read : lire votre profil, vos réglages, vos vacances et votre abonnement',
-            'account:write : modifier vos réglages de rappels et vos vacances',
-          ],
+          list: scopeLines('fr'),
         },
         'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore photos:write.',
       ],

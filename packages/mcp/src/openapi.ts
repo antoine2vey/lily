@@ -388,7 +388,7 @@ ${toolScopeTable}`,
           tags: ['oauth'],
           summary: 'Start the authorization code flow',
           description:
-            "Opened in the user's browser. A valid request redirects to the sign-in page, where the user enters the email address of their Lily account and confirms with a magic link. The server then redirects to `redirect_uri` with `code` and `state`.",
+            "Opened in the user's browser. A valid request redirects to the sign-in page, which lists the scopes the authorization grants. The user enters an email address and confirms with a magic link, which creates a Lily account for an address that has none. The server then redirects to `redirect_uri` with `code` and `state`.",
           parameters: [
             {
               name: 'client_id',

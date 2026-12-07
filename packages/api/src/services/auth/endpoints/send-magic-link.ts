@@ -2,6 +2,7 @@ import type { MagicLinkRepository } from '@lily/api/repositories/magic-link.repo
 import { Alerter, logAndAlertWarning } from '@lily/api/services/alerting'
 import { APP_VERIFY_DEEP_LINK_PREFIX } from '@lily/api/services/auth/constants'
 import {
+  checkMagicLinkAddressLimit,
   checkMagicLinkEmailLimits,
   createMagicLinkToken,
   normalizeEmail,
@@ -10,10 +11,7 @@ import {
 import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
-import {
-  RATE_LIMITS,
-  RateLimiterService,
-} from '@lily/api/services/rate-limiter/service'
+import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import { AuthError, type LanguageCode } from '@lily/shared'
 import type { MagicLinkRequest, MagicLinkSentResponse } from '@lily/shared/auth'
 import { clientIp } from '@lily/shared/services/http/client-ip'
@@ -96,7 +94,6 @@ export const sendMagicLink = (
   | Alerter
 > =>
   Effect.gen(function* () {
-    const rateLimiter = yield* RateLimiterService
     const { disableVerification, reviewerEmails } = yield* MagicLinkConfig
 
     const normalized = normalizeEmail(email)
@@ -105,10 +102,7 @@ export const sendMagicLink = (
 
     // The client IP is checked first, so a source over its limit is turned
     // away before it can spend the address's own quota.
-    yield* rateLimiter.checkRateLimit(
-      `magic-link-ip:${clientIp(headers)}`,
-      RATE_LIMITS.MAGIC_LINK_PER_IP
-    )
+    yield* checkMagicLinkAddressLimit(clientIp(headers))
     yield* checkMagicLinkEmailLimits(normalized)
 
     const { token } = yield* createMagicLinkToken(normalized)

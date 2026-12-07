@@ -26,7 +26,22 @@ export const validateEmail = (email: string): Effect.Effect<void, AuthError> =>
     ? Effect.void
     : Effect.fail(new AuthError({ message: 'Invalid email format' }))
 
-/** The per-address limits every magic-link sender shares. */
+/**
+ * The limit of links one network address may ask for, shared by every
+ * magic-link sender: a link from the MCP sign-in and one from the app count
+ * against the same quota.
+ */
+export const checkMagicLinkAddressLimit = (
+  ip: string
+): Effect.Effect<void, RateLimitExceededError, RateLimiterService> =>
+  Effect.flatMap(RateLimiterService, (rateLimiter) =>
+    rateLimiter.checkRateLimit(
+      `magic-link-ip:${ip}`,
+      RATE_LIMITS.MAGIC_LINK_PER_IP
+    )
+  )
+
+/** The per-email limits every magic-link sender shares. */
 export const checkMagicLinkEmailLimits = (
   normalizedEmail: string
 ): Effect.Effect<void, RateLimitExceededError, RateLimiterService> =>

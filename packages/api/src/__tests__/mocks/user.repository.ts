@@ -98,6 +98,15 @@ export const createMockUserRepository = (
       return Effect.succeed(newUser)
     },
 
+    createOrGetByEmail: (data) =>
+      Option.match(
+        Array.findFirst(rows(), (u) => u.email === data.email),
+        {
+          onNone: () => repo.create(data),
+          onSome: Effect.succeed,
+        }
+      ),
+
     update: (id, data) => {
       const idx = Array.findFirstIndex(users, (u) => u.id === id)
       return Option.match(idx, {

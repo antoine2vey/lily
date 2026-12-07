@@ -101,17 +101,45 @@ export class ApiRefusedError extends Schema.TaggedError<
 
 type WriteFailure = ExternalServiceError | ApiRefusedError
 
+/**
+ * A wait the API gives for a spent limit, in whole seconds, at most the hour
+ * of its longest magic-link window. Any other value is no wait at all.
+ */
+const RetryAfterSeconds = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 3600 })
+)
+
+/**
+ * The API answered 429: a rate limit is spent. `retryAfter` is how many
+ * seconds remain until it allows the next request, when its body says so.
+ */
+export class ApiRateLimitedError extends Schema.TaggedError<
+  ApiRateLimitedError,
+  { readonly brand: unique symbol }
+>()('ApiRateLimitedError', {
+  retryAfter: Schema.Option(RetryAfterSeconds),
+}) {}
+
 export interface IApiClient {
   readonly sendMagicLink: (params: {
     readonly email: string
     readonly callbackUrl: string
     readonly language?: LanguageCode | undefined
-  }) => Effect.Effect<typeof MagicLinkSent.Type, ExternalServiceError>
+    readonly clientIp?: string | undefined
+  }) => Effect.Effect<
+    typeof MagicLinkSent.Type,
+    ExternalServiceError | ApiRateLimitedError
+  >
 
-  /** Signs the user in to the API with a session limited to `scopes`. */
+  /**
+   * Signs the user in to the API with a session limited to `scopes`. An
+   * email without an account gets one, in `timezone` and `language`.
+   */
   readonly issueServiceToken: (params: {
     readonly magicLinkCode: string
     readonly scopes: Array.NonEmptyReadonlyArray<Scope>
+    readonly timezone?: string | undefined
+    readonly language?: LanguageCode | undefined
   }) => Effect.Effect<AuthResponse, ExternalServiceError>
 
   // ── Authenticated endpoints (JWT injected via HttpClient interceptor)
@@ -278,6 +306,8 @@ const REFUSAL_STATUSES: ReadonlyArray<number> = [400, 409]
 
 const RefusalBody = Schema.Struct({ message: Schema.String })
 
+const RateLimitBody = Schema.Struct({ retryAfter: RetryAfterSeconds })
+
 const includeEveryPlant = {
   includeCaretaking: 'true',
   includeCanopy: 'true',
@@ -365,6 +395,29 @@ export const ApiClientLive = Layer.unwrap(
             })
           )
 
+        /** A 429 becomes `ApiRateLimitedError`, with the wait its body gives. */
+        const rateLimited = (err: HttpClientError.HttpClientError) =>
+          pipe(
+            Option.fromNullishOr(err.response),
+            Option.filter((response) => response.status === 429),
+            Option.match({
+              onNone: () => failWith(err),
+              onSome: (response) =>
+                pipe(
+                  response,
+                  HttpClientResponse.schemaBodyJson(RateLimitBody),
+                  Effect.map(({ retryAfter }) => Option.some(retryAfter)),
+                  Effect.catchTags({
+                    HttpClientError: () => Effect.succeedNone,
+                    SchemaError: () => Effect.succeedNone,
+                  }),
+                  Effect.flatMap((retryAfter) =>
+                    Effect.fail(new ApiRateLimitedError({ retryAfter }))
+                  )
+                ),
+            })
+          )
+
         const send =
           <R, E = never>(
             client: HttpClient.HttpClient.With<
@@ -414,6 +467,8 @@ export const ApiClientLive = Layer.unwrap(
 
         // X-Service-Secret auth
         const internal = send(internalClient)
+        // A 429 reaches the caller as a spent limit
+        const internalLimited = send(internalClient, rateLimited)
         // JWT from the CurrentJwt context
         const authed = send(authedClient)
         // A write the API refuses with a reason reaches the model as that reason
@@ -425,7 +480,7 @@ export const ApiClientLive = Layer.unwrap(
           sendMagicLink: (params) =>
             HttpClientRequest.post(`${baseUrl}/internal/magic-link`).pipe(
               HttpClientRequest.bodyJsonUnsafe(params),
-              internal(MagicLinkSent),
+              internalLimited(MagicLinkSent),
               Effect.withSpan('ApiClient.sendMagicLink')
             ),
 

@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { AuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { LanguageCode, ZoneName } from '@lily/shared'
 import { Scope } from '@lily/shared/auth'
 import { Config, Duration, Option, Redacted, Schema } from 'effect'
 
@@ -8,7 +9,18 @@ export const PENDING_COOKIE = 'lily_mcp_pending'
 /** Matches the API's magic link expiry, so the cookie never outlives the link. */
 export const PENDING_TTL = Duration.minutes(10)
 
-export interface PendingAuthorization extends AuthorizationRequest {
+/**
+ * The browser's zone and language, sent from the consent page. The API gives
+ * them to the account that the magic link creates.
+ */
+export interface SignUpProfile {
+  readonly timezone?: ZoneName
+  readonly language?: LanguageCode
+}
+
+export interface PendingAuthorization
+  extends AuthorizationRequest,
+    SignUpProfile {
   readonly id: string
   readonly expiresAt: number
 }
@@ -23,6 +35,8 @@ const PendingAuthorizationSchema = Schema.fromJsonString(
     scopes: Schema.NonEmptyArray(Scope),
     state: Schema.optionalKey(Schema.String),
     resource: Schema.optionalKey(Schema.String),
+    timezone: Schema.optionalKey(ZoneName),
+    language: Schema.optionalKey(LanguageCode),
   })
 )
 

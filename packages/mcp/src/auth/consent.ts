@@ -1,8 +1,11 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
 import { errorPage, escapeHtml } from '@lily/mcp/auth/html'
-import { TOO_MANY_DOCUMENT_FETCHES } from '@lily/mcp/auth/oauth-service'
+import { browserLanguage, variesWithLanguage } from '@lily/mcp/auth/language'
+import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
-import { Data, Effect, pipe, String } from 'effect'
+import type { LanguageCode } from '@lily/shared'
+import { LOCALIZED_SCOPE_DESCRIPTIONS, type Scope } from '@lily/shared/auth'
+import { Array, Data, Effect, Option, pipe, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /**
@@ -63,27 +66,128 @@ const toDestination = (redirectUri: string): Destination => {
   })
 }
 
-const WANTS_ACCESS = 'wants to access your plants'
+const LEGAL_BASE_URL = 'https://withlily.app'
 
-const describeDestination = Destination.$match({
-  Website: ({ lead, end }) => ({
-    headline: `<span class="host-lead">${escapeHtml(lead)}</span><strong>${escapeHtml(end)}</strong> ${WANTS_ACCESS}`,
-    detail: '',
-    handoff: 'Lily will send you on to that website',
-  }),
-  Loopback: ({ address }) => ({
-    headline: `An app on this device ${WANTS_ACCESS}`,
-    detail: `<p class="detail">It is waiting at <strong>${escapeHtml(address)}</strong>.</p>`,
-    handoff: 'Lily will hand the connection to that app',
-  }),
-  Link: ({ uri }) => ({
-    headline: `An app ${WANTS_ACCESS}`,
-    detail: `<p class="detail">Lily will open this link, which the app chose:</p>
+/**
+ * The text of the consent page in each language. The terms notice is the
+ * app's own (`termsNotice` on its sign-in screen), linked to the same pages.
+ */
+export const COPY = {
+  en: {
+    title: 'Connect to Lily',
+    wantsAccess: 'wants to access your plants',
+    appOnDevice: 'An app on this device',
+    anApp: 'An app',
+    waitingAt: 'It is waiting at',
+    linkLead: 'Lily will open this link, which the app chose:',
+    linkWarning:
+      'Your device picks the app that opens this link, and that app may load a website. Lily cannot check which app it is.',
+    toWebsite: 'Lily will send you on to that website',
+    toApp: 'Lily will hand the connection to that app',
+    toLink: 'Lily will open that link',
+    scopesLead: 'This connection will be able to:',
+    emailLabel: 'Email address',
+    emailPlaceholder: 'you@example.com',
+    submit: 'Send magic link',
+    sending: 'Sending...',
+    sent: 'Check your email for a magic link.',
+    sentNext: 'Click it to complete the connection.',
+    info: (handoff: string) =>
+      `A magic link will be sent to your email. Click it to connect, and ${handoff}.`,
+    newAccount: 'No Lily account yet? The same link creates one.',
+    terms: {
+      before: 'By continuing, you agree to our ',
+      terms: 'Terms of Service',
+      between: ' and ',
+      privacy: 'Privacy Policy',
+    },
+    failed: 'Something went wrong. Please try again.',
+    offline: 'Network error. Please try again.',
+  },
+  fr: {
+    title: 'Connexion à Lily',
+    wantsAccess: 'veut accéder à vos plantes',
+    appOnDevice: 'Une app sur cet appareil',
+    anApp: 'Une app',
+    waitingAt: 'Elle attend à l’adresse',
+    linkLead: 'Lily ouvrira ce lien, choisi par l’app :',
+    linkWarning:
+      'Votre appareil choisit l’app qui ouvre ce lien, et cette app peut charger un site web. Lily ne peut pas vérifier de quelle app il s’agit.',
+    toWebsite: 'Lily vous renverra vers ce site',
+    toApp: 'Lily confiera la connexion à cette app',
+    toLink: 'Lily ouvrira ce lien',
+    scopesLead: 'Cette connexion pourra :',
+    emailLabel: 'Adresse e-mail',
+    emailPlaceholder: 'vous@exemple.com',
+    submit: 'Envoyer le lien magique',
+    sending: 'Envoi...',
+    sent: 'Un lien magique vous attend dans votre boîte mail.',
+    sentNext: 'Cliquez dessus pour terminer la connexion.',
+    info: (handoff: string) =>
+      `Un lien magique sera envoyé à votre adresse e-mail. Cliquez dessus pour vous connecter, et ${handoff}.`,
+    newAccount: 'Pas encore de compte Lily ? Le même lien en crée un.',
+    terms: {
+      before: 'En continuant, vous acceptez nos ',
+      terms: "Conditions d'utilisation",
+      between: ' et notre ',
+      privacy: 'Politique de confidentialité',
+    },
+    failed: 'Une erreur est survenue. Veuillez réessayer.',
+    offline: 'Erreur réseau. Veuillez réessayer.',
+  },
+} satisfies Record<LanguageCode, unknown>
+
+type Copy = (typeof COPY)[LanguageCode]
+
+const describeDestination = (copy: Copy) =>
+  Destination.$match({
+    Website: ({ lead, end }) => ({
+      headline: `<span class="host-lead">${escapeHtml(lead)}</span><strong>${escapeHtml(end)}</strong> ${escapeHtml(copy.wantsAccess)}`,
+      detail: '',
+      handoff: copy.toWebsite,
+    }),
+    Loopback: ({ address }) => ({
+      headline: escapeHtml(`${copy.appOnDevice} ${copy.wantsAccess}`),
+      detail: `<p class="detail">${escapeHtml(copy.waitingAt)} <strong>${escapeHtml(address)}</strong>.</p>`,
+      handoff: copy.toApp,
+    }),
+    Link: ({ uri }) => ({
+      headline: escapeHtml(`${copy.anApp} ${copy.wantsAccess}`),
+      detail: `<p class="detail">${escapeHtml(copy.linkLead)}</p>
     <pre class="link">${escapeHtml(uri)}</pre>
-    <p class="detail">Your device picks the app that opens this link, and that app may load a website. Lily cannot check which app it is.</p>`,
-    handoff: 'Lily will open that link',
-  }),
-})
+    <p class="detail">${escapeHtml(copy.linkWarning)}</p>`,
+      handoff: copy.toLink,
+    }),
+  })
+
+const scopeList = (
+  copy: Copy,
+  language: LanguageCode,
+  scopes: ReadonlyArray<Scope>
+) => {
+  const items = pipe(
+    scopes,
+    Array.map(
+      (scope) =>
+        `      <li>${escapeHtml(LOCALIZED_SCOPE_DESCRIPTIONS[language][scope])} <code>${escapeHtml(scope)}</code></li>`
+    ),
+    Array.join('\n')
+  )
+  return `<p class="scopes-lead">${escapeHtml(copy.scopesLead)}</p>
+    <ul class="scopes">
+${items}
+    </ul>`
+}
+
+const termsNotice = (copy: Copy, language: LanguageCode) => {
+  const link = (page: string, text: string) =>
+    `<a href="${LEGAL_BASE_URL}/${language}/${page}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`
+  return `<p class="terms">${escapeHtml(copy.terms.before)}${link('terms', copy.terms.terms)}${escapeHtml(copy.terms.between)}${link('privacy', copy.terms.privacy)}</p>`
+}
+
+/** A string as a JavaScript literal that cannot close the script element. */
+const scriptString = (text: string) =>
+  JSON.stringify(text).replace(/</g, '\\u003c')
 
 /**
  * Renders the consent/login page for MCP OAuth flow.
@@ -97,21 +201,56 @@ const describeDestination = Destination.$match({
  */
 export const consentHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
-  const serverUrl = yield* McpServerUrl
-  const url = new URL(request.url, serverUrl)
-  const qs = url.searchParams
+  const language = browserLanguage(request.headers['accept-language'])
+  const refusals = REFUSALS[language]
+  const refusal = (message: string, status: number) =>
+    errorPage({ language, heading: refusals.heading, message, status })
 
-  const authorization = yield* parseAuthorizationRequest(qs)
-  const { headline, detail, handoff } = describeDestination(
-    toDestination(authorization.redirectUri)
+  const response = yield* consentPage(request, language).pipe(
+    Effect.catchTags({
+      OAuthError: (err) =>
+        Effect.succeed(
+          errorPage({
+            language,
+            heading: refusals.heading,
+            message: refusalOf(language, err),
+            detail: Option.some(err.error_description),
+          })
+        ),
+      TooManyDocumentFetches: ({ headers }) =>
+        Effect.succeed(
+          HttpServerResponse.setHeaders(
+            refusal(refusals.tooManyFetches, 429),
+            headers
+          )
+        ),
+      SqlError: () => Effect.succeed(refusal(refusals.failed, 500)),
+    })
   )
+  return variesWithLanguage(response)
+}).pipe(Effect.withSpan('MCP.consent'))
 
-  return HttpServerResponse.html(`<!DOCTYPE html>
-<html lang="en">
+const consentPage = (
+  request: HttpServerRequest.HttpServerRequest,
+  language: LanguageCode
+) =>
+  Effect.gen(function* () {
+    const serverUrl = yield* McpServerUrl
+    const url = new URL(request.url, serverUrl)
+    const qs = url.searchParams
+
+    const authorization = yield* parseAuthorizationRequest(qs)
+    const copy = COPY[language]
+    const { headline, detail, handoff } = describeDestination(copy)(
+      toDestination(authorization.redirectUri)
+    )
+
+    return HttpServerResponse.html(`<!DOCTYPE html>
+<html lang="${language}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Connect to Lily</title>
+  <title>${escapeHtml(copy.title)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -147,6 +286,10 @@ export const consentHandler = Effect.gen(function* () {
       white-space: break-spaces;
       line-break: anywhere;
     }
+    .scopes-lead { font-size: 0.9rem; font-weight: 500; margin-top: 1rem; }
+    .scopes { font-size: 0.85rem; color: #444; margin: 0.5rem 0 0 1.25rem; line-height: 1.4; }
+    .scopes li { margin-bottom: 0.35rem; }
+    .scopes code { font-size: 0.75rem; color: #777; }
     form { margin-top: 1.5rem; }
     label { display: block; font-weight: 500; font-size: 0.875rem; margin-bottom: 0.5rem; }
     input[type="email"] {
@@ -188,6 +331,9 @@ export const consentHandler = Effect.gen(function* () {
     }
     #sent-message .check { font-size: 3rem; margin-bottom: 0.5rem; }
     #sent-message p { color: #444; line-height: 1.5; }
+    .new-account { margin-top: 0.75rem; font-size: 0.8rem; color: #555; }
+    .terms { margin-top: 1rem; font-size: 0.7rem; color: #777; text-align: center; line-height: 1.4; }
+    .terms a { color: inherit; }
   </style>
 </head>
 <body>
@@ -195,30 +341,40 @@ export const consentHandler = Effect.gen(function* () {
     <div class="logo">&#127793;</div>
     <h1>${headline}</h1>
     ${detail}
+    ${scopeList(copy, language, authorization.scopes)}
 
     <form id="login-form" action="/confirm?${escapeHtml(qs.toString())}" method="POST">
-      <label for="email">Email address</label>
-      <input type="email" id="email" name="email" placeholder="you@example.com" required autocomplete="email">
-      <button type="submit">Send magic link</button>
+      <label for="email">${escapeHtml(copy.emailLabel)}</label>
+      <input type="email" id="email" name="email" placeholder="${escapeHtml(copy.emailPlaceholder)}" required autocomplete="email">
+      <input type="hidden" name="language" value="${language}">
+      <input type="hidden" id="timezone" name="timezone" value="">
+      <button type="submit">${escapeHtml(copy.submit)}</button>
     </form>
 
     <div id="sent-message">
       <div class="check">&#9989;</div>
-      <p>Check your email for a magic link.<br>Click it to complete the connection.</p>
+      <p>${escapeHtml(copy.sent)}<br>${escapeHtml(copy.sentNext)}</p>
     </div>
 
     <div class="info">
-      A magic link will be sent to your email. Click it to connect, and ${handoff}.
+      ${escapeHtml(copy.info(handoff))}
     </div>
+    <p class="new-account">${escapeHtml(copy.newAccount)}</p>
+    ${termsNotice(copy, language)}
   </div>
 
   <script>
+    try {
+      document.getElementById('timezone').value =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    } catch {}
+
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault()
       const form = e.target
       const button = form.querySelector('button')
       button.disabled = true
-      button.textContent = 'Sending...'
+      button.textContent = ${scriptString(copy.sending)}
 
       try {
         const res = await fetch(form.action, {
@@ -232,36 +388,17 @@ export const consentHandler = Effect.gen(function* () {
           document.getElementById('sent-message').style.display = 'block'
         } else {
           const data = await res.json().catch(() => ({}))
-          alert(data.error || 'Something went wrong. Please try again.')
+          alert(data.error || ${scriptString(copy.failed)})
           button.disabled = false
-          button.textContent = 'Send magic link'
+          button.textContent = ${scriptString(copy.submit)}
         }
       } catch {
-        alert('Network error. Please try again.')
+        alert(${scriptString(copy.offline)})
         button.disabled = false
-        button.textContent = 'Send magic link'
+        button.textContent = ${scriptString(copy.submit)}
       }
     })
   </script>
 </body>
 </html>`)
-}).pipe(
-  Effect.catchTags({
-    OAuthError: (err) =>
-      Effect.succeed(
-        errorPage('Cannot connect to Lily', err.error_description)
-      ),
-    TooManyDocumentFetches: ({ headers }) =>
-      Effect.succeed(
-        HttpServerResponse.setHeaders(
-          errorPage('Cannot connect to Lily', TOO_MANY_DOCUMENT_FETCHES, 429),
-          headers
-        )
-      ),
-    SqlError: () =>
-      Effect.succeed(
-        errorPage('Cannot connect to Lily', 'Something went wrong.', 500)
-      ),
-  }),
-  Effect.withSpan('MCP.consent')
-)
+  })

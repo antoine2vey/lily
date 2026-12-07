@@ -1,24 +1,41 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { isScopedTo } from '@lily/mcp/auth/api-jwt'
 import { errorPage } from '@lily/mcp/auth/html'
-import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
+import { browserLanguage, variesWithLanguage } from '@lily/mcp/auth/language'
+import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
   open,
   PENDING_COOKIE,
+  type PendingAuthorization,
   PendingSecret,
 } from '@lily/mcp/auth/pending-authorization'
 import { McpServerUrl } from '@lily/mcp/config'
-import { DateTime, Effect, Option } from 'effect'
+import type { LanguageCode } from '@lily/shared'
+import { DateTime, Effect, identity, Match, Option } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
-const errorHtml = (message: string) =>
-  errorPage('Authentication failed', message)
-
-const SERVICE_UNAVAILABLE = 'Service unavailable — please try again'
-
-const SAME_BROWSER_MESSAGE =
-  'This link must be opened in the same browser where you started connecting. Go back to that browser and request a new link.'
+/** What the emailed link's page says when the sign-in stops, in its language. */
+export const FAILURES = {
+  en: {
+    heading: 'Authentication failed',
+    missingCode: 'Missing verification code',
+    sameBrowser:
+      'This link must be opened in the same browser where you started connecting. Go back to that browser and request a new link.',
+    invalidCode: 'Invalid or expired code',
+    apiError: (status: number) => `API error (${status})`,
+    unavailable: 'Service unavailable. Please try again.',
+  },
+  fr: {
+    heading: 'Échec de la connexion',
+    missingCode: 'Code de vérification manquant',
+    sameBrowser:
+      'Ce lien doit être ouvert dans le navigateur où vous avez commencé la connexion. Retournez dans ce navigateur et demandez un nouveau lien.',
+    invalidCode: 'Code invalide ou expiré',
+    apiError: (status: number) => `Erreur de l’API (${status})`,
+    unavailable: 'Service indisponible. Veuillez réessayer.',
+  },
+} satisfies Record<LanguageCode, unknown>
 
 /**
  * Handles GET /verify — magic link callback.
@@ -29,9 +46,10 @@ const SAME_BROWSER_MESSAGE =
  *
  * Flow:
  * 1. Matches the cookie against the pending id in the URL
- * 2. Calls ApiClient.issueServiceToken({ magicLinkCode, scopes }) to
- *    validate the magic link and obtain an API JWT limited to the scopes of
- *    the authorization, with the user profile
+ * 2. Calls ApiClient.issueServiceToken to validate the magic link and
+ *    obtain an API JWT limited to the scopes of the authorization, with the
+ *    user profile. An email without an account gets one, in the zone and
+ *    language the consent page sent
  * 3. Creates an OAuth authorization code that keeps that API session. The
  *    code exchange makes it the session of this user and client, so an
  *    authorization the client never redeems changes nothing
@@ -39,18 +57,12 @@ const SAME_BROWSER_MESSAGE =
  */
 export const verifyHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
-  const apiClient = yield* ApiClient
-  const oauthService = yield* OAuthService
-
   const serverUrl = yield* McpServerUrl
   const url = new URL(request.url, serverUrl)
   const params = url.searchParams
 
   const code = params.get('code')
   const pendingId = params.get('pending')
-  if (!code || !pendingId) {
-    return errorHtml('Missing verification code')
-  }
 
   const secret = yield* PendingSecret
   const nowMs = DateTime.toEpochMillis(DateTime.nowUnsafe())
@@ -58,69 +70,113 @@ export const verifyHandler = Effect.gen(function* () {
     Option.flatMap((sealed) => open(secret, sealed, nowMs)),
     Option.filter((pending) => pending.id === pendingId)
   )
-  if (Option.isNone(pending)) {
-    return errorHtml(SAME_BROWSER_MESSAGE)
-  }
-  const { clientId, redirectUri, codeChallenge, scopes, state, resource } =
-    pending.value
+  const { language, mark } = Option.match(
+    Option.flatMap(pending, ({ language }) => Option.fromUndefinedOr(language)),
+    {
+      onNone: () => ({
+        language: browserLanguage(request.headers['accept-language']),
+        mark: variesWithLanguage,
+      }),
+      onSome: (language) => ({
+        language,
+        mark: identity<HttpServerResponse.HttpServerResponse>,
+      }),
+    }
+  )
+  const failures = FAILURES[language]
+  const failure = (message: string) =>
+    mark(errorPage({ language, heading: failures.heading, message }))
 
-  const authResponse = yield* apiClient
-    .issueServiceToken({ magicLinkCode: code, scopes })
-    .pipe(
-      Effect.catchTag('ExternalServiceError', (err) =>
-        Effect.fail(
-          new OAuthError({
-            error: 'invalid_code',
-            error_description:
-              err.statusCode === 401 || err.statusCode === 404
-                ? 'Invalid or expired code'
-                : err.statusCode != null
-                  ? `API error (${err.statusCode})`
-                  : SERVICE_UNAVAILABLE,
-          })
-        )
+  if (!code || !pendingId) {
+    return failure(failures.missingCode)
+  }
+  if (Option.isNone(pending)) {
+    return failure(failures.sameBrowser)
+  }
+
+  return yield* completeSignIn(
+    pending.value,
+    code,
+    serverUrl,
+    failure(failures.unavailable)
+  ).pipe(
+    Effect.catchTags({
+      ExternalServiceError: ({ statusCode }) =>
+        Effect.succeed(
+          failure(
+            Match.value(statusCode).pipe(
+              Match.when(401, () => failures.invalidCode),
+              Match.when(404, () => failures.invalidCode),
+              Match.when(Match.number, failures.apiError),
+              Match.orElse(() => failures.unavailable)
+            )
+          )
+        ),
+      SqlError: () => Effect.succeed(failure(failures.unavailable)),
+    })
+  )
+}).pipe(Effect.withSpan('MCP.verify'))
+
+const completeSignIn = (
+  pending: PendingAuthorization,
+  code: string,
+  serverUrl: string,
+  unavailable: HttpServerResponse.HttpServerResponse
+) =>
+  Effect.gen(function* () {
+    const apiClient = yield* ApiClient
+    const oauthService = yield* OAuthService
+    const {
+      clientId,
+      redirectUri,
+      codeChallenge,
+      scopes,
+      state,
+      resource,
+      timezone,
+      language,
+    } = pending
+
+    const authResponse = yield* apiClient.issueServiceToken({
+      magicLinkCode: code,
+      scopes,
+      timezone,
+      language,
+    })
+
+    if (!isScopedTo(authResponse.accessToken, scopes)) {
+      yield* Effect.logWarning(
+        'The API session does not carry the scopes of the authorization, so sign-in stops'
+      ).pipe(Effect.annotateLogs({ clientId, scopes }))
+      return unavailable
+    }
+
+    const authCode = yield* oauthService.createAuthorizationCode({
+      clientId,
+      userId: authResponse.user.id,
+      redirectUri,
+      codeChallenge,
+      scopes,
+      ...(state != null ? { state } : {}),
+      ...(resource != null ? { resource } : {}),
+      apiSession: {
+        apiJwt: authResponse.accessToken,
+        apiRefreshToken: authResponse.refreshToken,
+      },
+    })
+
+    const redirectUrl = new URL(redirectUri)
+    redirectUrl.searchParams.set('code', authCode)
+    if (state) {
+      redirectUrl.searchParams.set('state', state)
+    }
+
+    return HttpServerResponse.redirect(redirectUrl.toString(), {
+      status: 302,
+    }).pipe(
+      HttpServerResponse.expireCookieUnsafe(
+        PENDING_COOKIE,
+        cookieOptions(serverUrl)
       )
     )
-
-  if (!isScopedTo(authResponse.accessToken, scopes)) {
-    yield* Effect.logWarning(
-      'The API session does not carry the scopes of the authorization, so sign-in stops'
-    ).pipe(Effect.annotateLogs({ clientId, scopes }))
-    return errorHtml(SERVICE_UNAVAILABLE)
-  }
-
-  const authCode = yield* oauthService.createAuthorizationCode({
-    clientId,
-    userId: authResponse.user.id,
-    redirectUri,
-    codeChallenge,
-    scopes,
-    ...(state != null ? { state } : {}),
-    ...(resource != null ? { resource } : {}),
-    apiSession: {
-      apiJwt: authResponse.accessToken,
-      apiRefreshToken: authResponse.refreshToken,
-    },
   })
-
-  const redirectUrl = new URL(redirectUri)
-  redirectUrl.searchParams.set('code', authCode)
-  if (state) {
-    redirectUrl.searchParams.set('state', state)
-  }
-
-  return HttpServerResponse.redirect(redirectUrl.toString(), {
-    status: 302,
-  }).pipe(
-    HttpServerResponse.expireCookieUnsafe(
-      PENDING_COOKIE,
-      cookieOptions(serverUrl)
-    )
-  )
-}).pipe(
-  Effect.catchTags({
-    OAuthError: (err) => Effect.succeed(errorHtml(err.error_description)),
-    SqlError: () => Effect.succeed(errorHtml('Authentication failed')),
-  }),
-  Effect.withSpan('MCP.verify')
-)

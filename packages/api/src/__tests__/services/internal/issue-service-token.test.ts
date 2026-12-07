@@ -1,8 +1,13 @@
+import {
+  type CreateUserData,
+  UserRepository,
+} from '@lily/api/repositories/user.repository'
 import { ACCESS_TOKEN_EXPIRY_SECONDS } from '@lily/api/services/auth/constants'
 import { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { issueServiceToken } from '@lily/api/services/internal/endpoints/issue-service-token'
 import { JWTServiceLive } from '@lily/api/services/jwt/service'
 import * as PgDrizzle from '@lily/db/effect-drizzle'
+import { ZoneName } from '@lily/shared'
 import { failureOf } from '@lily/shared/testing'
 import {
   ConfigProvider,
@@ -41,11 +46,17 @@ import { createMockUserRepository } from '../../mocks/user.repository'
  * Creates a PgDrizzle mock that supports chainable
  * update().set().where().returning() calls, returning
  * an empty array so the source code falls back gracefully.
+ * Each value set goes to `writes`.
  */
-const createChainablePgDrizzle = (): Layer.Layer<PgDrizzle.PgDrizzle> => {
+const createChainablePgDrizzle = (
+  writes: Array<unknown> = []
+): Layer.Layer<PgDrizzle.PgDrizzle> => {
   const returning = () => Effect.succeed([])
   const where = () => ({ returning })
-  const set = () => ({ where })
+  const set = (values: unknown) => {
+    writes.push(values)
+    return { where }
+  }
   const update = () => ({ set })
 
   return Layer.succeed(PgDrizzle.PgDrizzle, {
@@ -135,19 +146,94 @@ describe('issueServiceToken', () => {
     expectFailureMessage(exit, 'Invalid or expired magic link')
   })
 
-  it('should fail when email has no matching user', async () => {
-    const magicLink = {
-      ...mockMagicLink,
-      email: 'nobody@example.com',
+  describe('an email without an account', () => {
+    const magicLink = { ...mockMagicLink, email: 'nobody@example.com' }
+
+    /** Signs in `request` against existing `users`, recording each account it creates. */
+    const signIn = async (
+      request: Omit<ServiceTokenRequest, 'magicLinkCode'>,
+      users = mockUsers
+    ) => {
+      const created: Array<CreateUserData> = []
+      const recordingUsers = Layer.effect(
+        UserRepository,
+        Effect.map(UserRepository, (repo) => ({
+          ...repo,
+          createOrGetByEmail: (data: CreateUserData) => {
+            created.push(data)
+            return repo.createOrGetByEmail(data)
+          },
+        }))
+      ).pipe(Layer.provide(createMockUserRepository(users)))
+      const result = await Effect.runPromise(
+        issueServiceToken({ magicLinkCode: magicLink.token, ...request }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              createMockMagicLinkRepository({ magicLinks: [magicLink] }),
+              createMockRefreshTokenRepository({ tokens: [] }),
+              recordingUsers,
+              createMockJWTService({}),
+              createChainablePgDrizzle()
+            )
+          )
+        )
+      )
+      return { created, result }
     }
 
-    const exit = await Effect.runPromiseExit(
-      issueServiceToken({ magicLinkCode: magicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [magicLink] }))
-      )
-    )
+    it('gets a verified account in the zone and language of the browser', async () => {
+      const { created, result } = await signIn({
+        timezone: 'Europe/Paris',
+        language: 'fr',
+      })
 
-    expectFailureMessage(exit, 'No account found for this email')
+      expect(created).toEqual([
+        {
+          email: 'nobody@example.com',
+          emailVerified: true,
+          timezone: 'Europe/Paris',
+          language: 'fr',
+        },
+      ])
+      expect(result.user.email).toBe('nobody@example.com')
+      expect(getRefreshTokenStore()).toHaveLength(1)
+    })
+
+    it('stores the canonical zone of an alias the browser reports', async () => {
+      const { created } = await signIn({ timezone: 'Eire' })
+
+      expect(created).toMatchObject([{ timezone: 'Europe/Dublin' }])
+    })
+
+    it('keeps the account defaults when the browser sends no zone or language it can use', async () => {
+      const { created } = await signIn({ timezone: 'Not/AZone' })
+
+      expect(created).toEqual([
+        { email: 'nobody@example.com', emailVerified: true },
+      ])
+    })
+
+    it('creates no account for an email that has one, and leaves its zone and language', async () => {
+      const users = [
+        {
+          ...mockUser1,
+          email: 'nobody@example.com',
+          timezone: ZoneName.make('America/New_York'),
+          language: 'en' as const,
+        },
+      ]
+
+      const { created, result } = await signIn(
+        { timezone: 'Asia/Tokyo', language: 'fr' },
+        users
+      )
+
+      expect(created).toEqual([])
+      expect(result.user.id).toBe(mockUser1.id)
+      expect(users).toMatchObject([
+        { timezone: 'America/New_York', language: 'en' },
+      ])
+    })
   })
 
   it('should fail when user is suspended', async () => {
@@ -168,6 +254,43 @@ describe('issueServiceToken', () => {
     )
 
     expectFailureMessage(exit, 'Account is suspended')
+  })
+
+  describe('the verified flag of an account that exists', () => {
+    const signInAs = async (user: (typeof mockUsers)[number]) => {
+      const writes: Array<unknown> = []
+      const result = await Effect.runPromise(
+        issueServiceToken({ magicLinkCode: mockMagicLink.token }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              createMockMagicLinkRepository({
+                magicLinks: [{ ...mockMagicLink, email: user.email }],
+              }),
+              createMockRefreshTokenRepository({ tokens: [] }),
+              createMockUserRepository([user]),
+              createMockJWTService({}),
+              createChainablePgDrizzle(writes)
+            )
+          )
+        )
+      )
+      return { writes, result }
+    }
+
+    it('is set when the link signs in an unverified account', async () => {
+      const { writes, result } = await signInAs(mockUser2)
+
+      expect(mockUser2.emailVerified).toBe(false)
+      expect(writes).toMatchObject([{ emailVerified: true }])
+      expect(result.user.id).toBe(mockUser2.id)
+    })
+
+    it('is not written again for a verified account', async () => {
+      const { writes } = await signInAs(mockUser1)
+
+      expect(mockUser1.emailVerified).toBe(true)
+      expect(writes).toEqual([])
+    })
   })
 
   it('should succeed for unverified email user', async () => {
@@ -272,21 +395,24 @@ describe('issueServiceToken', () => {
       expect(row?.scopes).toEqual(Option.none())
     })
 
-    it('issues nothing for an email without an account', async () => {
-      const exit = await Effect.runPromiseExit(
+    it('signs the session of a new account with the scopes it is asked for', async () => {
+      const result = await Effect.runPromise(
         issueServiceToken({
           magicLinkCode: magicLink.token,
           scopes: ['plants:read'],
         }).pipe(Effect.provide(signingLayer([mockUser2])))
       )
 
-      expectFailureMessage(exit, 'No account found for this email')
-      expect(getRefreshTokenStore()).toEqual([])
+      expect(result.user.email).toBe(mockUser1.email)
+      expect(jose.decodeJwt(result.accessToken).scope).toBe('plants:read')
+      const [row] = getRefreshTokenStore()
+      expect(row?.scopes).toEqual(Option.some(['plants:read']))
     })
 
     it.each([
       [{ magicLinkCode: 'code' }],
       [{ magicLinkCode: 'code', scopes: ['knowledge:read'] }],
+      [{ magicLinkCode: 'code', timezone: 'Europe/Paris', language: 'fr' }],
     ])('accepts the request %j', (request) => {
       expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
         Option.some(request)
@@ -296,6 +422,7 @@ describe('issueServiceToken', () => {
     it.each([
       [{ magicLinkCode: 'code', scopes: [] }],
       [{ magicLinkCode: 'code', scopes: ['plants:admin'] }],
+      [{ magicLinkCode: 'code', language: 'de' }],
     ])('refuses the request %j', (request) => {
       expect(Schema.decodeUnknownOption(ServiceTokenRequest)(request)).toEqual(
         Option.none()

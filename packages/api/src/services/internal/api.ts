@@ -1,7 +1,8 @@
 import { ServiceAuthentication } from '@lily/api/services/internal/middleware'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
-import { AuthError } from '@lily/shared'
+import { AuthError, LanguageCode } from '@lily/shared'
 import { AuthResponse, Scope } from '@lily/shared/auth'
+import { IpAddress } from '@lily/shared/services/http/client-ip'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
@@ -13,6 +14,12 @@ export const ServiceTokenRequest = Schema.Struct({
    * MCP server and the api can deploy in either order.
    */
   scopes: Schema.optionalKey(Schema.NonEmptyArray(Scope)),
+  /**
+   * The browser's zone and language, from the consent page. They apply only
+   * when the magic link creates the account, as on the app's sign-up.
+   */
+  timezone: Schema.optionalKey(Schema.String),
+  language: Schema.optionalKey(LanguageCode),
 })
 
 export type ServiceTokenRequest = typeof ServiceTokenRequest.Type
@@ -32,7 +39,13 @@ export const InternalMagicLinkRequest = Schema.Struct({
       { message: 'callbackUrl must be a valid HTTP(S) URL' }
     )
   ),
-  language: Schema.optional(Schema.Literals(['en', 'fr'])),
+  language: Schema.optional(LanguageCode),
+  /**
+   * The address of the browser that asked for the link. The link counts
+   * against that address's quota, shared with the app's sign-in. Without
+   * it, only the email's limits apply.
+   */
+  clientIp: Schema.optionalKey(IpAddress),
 })
 
 export type InternalMagicLinkRequest = typeof InternalMagicLinkRequest.Type

@@ -68,7 +68,7 @@ Your client is public: there is no client secret. PKCE with `S256` is required.
 
 Lily supports one method: the OAuth 2.1 authorization code flow with PKCE (S256), delegated by a user.
 
-A human must sign in once, in a browser, with the email of their Lily account. Lily does not support agent-only registration: there is no anonymous registration, no identity assertion (ID-JAG) exchange, no email-only service registration and no claim code. If no user can open a browser, stop here.
+A human must sign in once, in a browser, with their email. An email with no Lily account gets an account at that sign-in. Lily does not support agent-only registration: there is no anonymous registration, no identity assertion (ID-JAG) exchange, no email-only service registration and no claim code. If no user can open a browser, stop here.
 
 ## Step 3. Identify your client
 
@@ -158,9 +158,9 @@ https://mcp.withlily.app/oauth/authorize?response_type=code
 - `code_challenge_method` defaults to `S256`. Any other value is refused.
 - `resource` is optional. Send the MCP endpoint.
 
-The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI) and asks for the email of their Lily account. It does not show your `client_name`. Tell the user what the page will ask for.
+The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI), lists each scope the authorization grants with what it allows, and asks for the user's email. It does not show your `client_name`. Tell the user what the page will ask for. The page and its error pages are in English, or in French when the browser's highest-weighted `Accept-Language` preference is French (primary subtag `fr`).
 
-Lily emails the user a magic link. The user must open it in the same browser, within 10 minutes. Lily then redirects to your redirect URI:
+Lily emails the user a magic link, in the language of the page. An email with no Lily account gets a link too, and opening it creates the account, with the time zone and language of the browser. The user must open the link in the same browser, within 10 minutes. Lily then redirects to your redirect URI:
 
 ```
 http://127.0.0.1:8976/callback?code=<authorization_code>&state=<state>
@@ -328,6 +328,8 @@ The server counts at most 10,000 addresses for `discovery` in one window. A new 
 `client-metadata-fetch` counts only the fetches that a cache miss starts, so a client whose document Lily has cached is never refused. Only its 429 carries the fields.
 
 Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`.
+
+The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 with `Retry-After`, and the page tells the user how many minutes to wait. When the wait is unknown, it answers 429 without `Retry-After`, and the page tells the user to try again later.
 
 ## Versions and deprecation
 
