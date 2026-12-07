@@ -1123,7 +1123,7 @@ describe('identify_plant in the logs', () => {
     expect(result.isError).toBe(false)
     expect(lines.filter((line) => line.includes('args='))).toEqual([
       expect.stringContaining(
-        `tool=identify_plant userId=user-1 args={\\"image\\":{\\"host\\":\\"${FILE_HOST}\\"}}`
+        `tool=identify_plant client=openai-mcp/1.0.0 features=fileLinks userId=user-1 args={\\"image\\":{\\"host\\":\\"${FILE_HOST}\\"}}`
       ),
     ])
   })

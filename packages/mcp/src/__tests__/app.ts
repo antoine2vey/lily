@@ -216,20 +216,23 @@ export const startApp = (allowedOrigins = '') => {
       })
     )
 
-  /** Opens an MCP session and returns the headers every later message sends. */
+  /**
+   * Opens an MCP session and returns the headers every later message sends.
+   * Its client has every client feature unless `client` sends another
+   * `clientInfo`, or none.
+   */
   const openSession = async (
     token: TestToken,
-    protocolVersion = '2025-06-18'
+    protocolVersion = '2025-06-18',
+    client: { readonly clientInfo?: unknown } = {
+      clientInfo: { name: 'openai-mcp', version: '1.0.0' },
+    }
   ) => {
     const response = await post(token, {
       jsonrpc: '2.0',
       id: 0,
       method: 'initialize',
-      params: {
-        protocolVersion,
-        capabilities: {},
-        clientInfo: { name: 'guard-test', version: '1.0.0' },
-      },
+      params: { protocolVersion, capabilities: {}, ...client },
     })
     return {
       'mcp-session-id': response.headers.get('mcp-session-id') ?? '',
