@@ -26,6 +26,7 @@ import {
   Option,
   pipe,
   Schema,
+  Semaphore,
 } from 'effect'
 
 export interface DownloadedImage {
@@ -75,6 +76,10 @@ export const FileNetwork = Context.Reference<{
 
 const DOWNLOAD_TIMEOUT = Duration.seconds(20)
 
+// A held photo is up to 10 MB, plus what reading and uploading it allocate.
+// Bounding the photos held at once bounds that memory.
+const HELD_DOWNLOADS = 4
+
 const cancel = (body: ReadableStream<Uint8Array>) =>
   Effect.tryPromise(() => body.cancel()).pipe(Effect.ignore)
 
@@ -82,9 +87,14 @@ type Read =
   | { readonly _tag: 'Image'; readonly image: DownloadedImage }
   | { readonly _tag: 'Refused'; readonly reason: 'too_large' | 'not_image' }
 
+// The photo's buffer starts at 1 MB and doubles. Sizing it from the declared
+// length up front measured a higher peak memory with 20 calls at once.
+const FIRST_BUFFER_BYTES = 1024 * 1024
+
 /**
  * Reads the body until it passes `MAX_FILE_SIZE_BYTES` or its first bytes
- * name no image type, and stops reading there.
+ * name no image type, and stops reading there. The photo is one buffer:
+ * each chunk is copied in as it arrives, then dropped.
  */
 const readImage = (body: ReadableStream<Uint8Array>) =>
   Effect.acquireUseRelease(
@@ -92,23 +102,34 @@ const readImage = (body: ReadableStream<Uint8Array>) =>
     (reader) =>
       Effect.tryPromise({
         try: async (): Promise<Read> => {
-          const chunks: Uint8Array[] = []
+          let photo = new Uint8Array(FIRST_BUFFER_BYTES)
           let size = 0
           let type = Option.none<ImageType>()
           for (;;) {
             const chunk = await reader.read()
             if (!chunk.done) {
-              size += chunk.value.byteLength
-              if (size > MAX_FILE_SIZE_BYTES) {
+              const end = size + chunk.value.byteLength
+              if (end > MAX_FILE_SIZE_BYTES) {
                 return { _tag: 'Refused', reason: 'too_large' }
               }
-              chunks.push(chunk.value)
+              if (end > photo.byteLength) {
+                const grown = new Uint8Array(
+                  Math.min(
+                    MAX_FILE_SIZE_BYTES,
+                    Math.max(end, photo.byteLength * 2)
+                  )
+                )
+                grown.set(photo.subarray(0, size))
+                photo = grown
+              }
+              photo.set(chunk.value, size)
+              size = end
             }
             if (
               Option.isNone(type) &&
               (chunk.done || size >= IMAGE_SIGNATURE_BYTES)
             ) {
-              type = sniffImageType(Buffer.concat(chunks))
+              type = sniffImageType(photo.subarray(0, size))
               if (Option.isNone(type)) {
                 return { _tag: 'Refused', reason: 'not_image' }
               }
@@ -116,7 +137,7 @@ const readImage = (body: ReadableStream<Uint8Array>) =>
             if (chunk.done && Option.isSome(type)) {
               return {
                 _tag: 'Image',
-                image: { bytes: Buffer.concat(chunks), type: type.value },
+                image: { bytes: photo.subarray(0, size), type: type.value },
               }
             }
           }
@@ -139,6 +160,11 @@ const contentLength = (response: PinnedResponse) =>
  * allowed, without redirects, at most `MAX_FILE_SIZE_BYTES`, and a JPEG, PNG
  * or WebP by its first bytes. Every refusal happens before the API is
  * called.
+ *
+ * The download hands the image to `use` and holds one of the process's
+ * `HELD_DOWNLOADS` permits from its lookup until `use` ends, so `use` should
+ * end once it no longer needs the bytes. A call past the limit waits for a
+ * permit, and its 20 s starts when it gets one.
  */
 export const imageDownloader = Effect.gen(function* () {
   const hosts = yield* McpFileHostAllowlist
@@ -152,23 +178,27 @@ export const imageDownloader = Effect.gen(function* () {
     )
   }
   const network = yield* FileNetwork
+  const held = yield* Semaphore.make(HELD_DOWNLOADS)
 
-  return Effect.fn('FileDownload.image')(
-    function* (downloadUrl: string) {
-      if (!URL.canParse(downloadUrl)) return yield* refuse('url')
-      const url = new URL(downloadUrl)
-      if (
-        url.protocol !== 'https:' ||
-        url.username !== '' ||
-        url.password !== ''
-      ) {
-        return yield* refuse('url')
-      }
-      if (!Array.contains(hosts, url.host)) {
-        yield* Effect.logWarning(`file host not allowlisted: ${url.host}`)
-        return yield* refuse('host')
-      }
+  const allowedUrl = Effect.fn(function* (downloadUrl: string) {
+    if (!URL.canParse(downloadUrl)) return yield* refuse('url')
+    const url = new URL(downloadUrl)
+    if (
+      url.protocol !== 'https:' ||
+      url.username !== '' ||
+      url.password !== ''
+    ) {
+      return yield* refuse('url')
+    }
+    if (!Array.contains(hosts, url.host)) {
+      yield* Effect.logWarning(`file host not allowlisted: ${url.host}`)
+      return yield* refuse('host')
+    }
+    return url
+  })
 
+  const fetchImage = Effect.fn(
+    function* (url: URL) {
       const addresses = yield* network
         .lookup(bareHostname(url))
         .pipe(Effect.mapError(() => refuse('unreachable')))
@@ -205,6 +235,17 @@ export const imageDownloader = Effect.gen(function* () {
       orElse: () => Effect.fail(refuse('timeout')),
     })
   )
+
+  return <A, E, R>(
+    downloadUrl: string,
+    use: (image: DownloadedImage) => Effect.Effect<A, E, R>
+  ): Effect.Effect<A, E | FileDownloadError, R> =>
+    allowedUrl(downloadUrl).pipe(
+      Effect.flatMap((url) =>
+        held.withPermit(Effect.flatMap(fetchImage(url), use))
+      ),
+      Effect.withSpan('FileDownload.image')
+    )
 })
 
 export type ImageDownload = Effect.Success<typeof imageDownloader>

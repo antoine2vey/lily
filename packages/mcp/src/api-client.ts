@@ -32,8 +32,10 @@ import {
   Array,
   Config,
   Context,
+  Deferred,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Match,
   Option,
@@ -42,6 +44,7 @@ import {
   Schema,
 } from 'effect'
 import {
+  HttpBody,
   HttpClient,
   type HttpClientError,
   HttpClientRequest,
@@ -285,13 +288,18 @@ export interface IApiClient {
     refreshToken: string
   ) => Effect.Effect<RefreshTokenResponse, ExternalServiceError>
 
-  /** Identifies the plant in a photo, which spends one of the month's identifications. */
+  /**
+   * Sends a photo to identify, which spends one of the month's
+   * identifications. It succeeds once the connection has read the whole
+   * photo, with the fiber that waits for the answer, so the caller can let
+   * the photo go before the API answers.
+   */
   readonly identifyPlant: (
     photo: PlantPhoto,
     locale: LanguageCode
   ) => Effect.Effect<
-    AIIdentifyResponse,
-    WriteFailure | IdentifyLimitError,
+    Fiber.Fiber<AIIdentifyResponse, WriteFailure | IdentifyLimitError>,
+    never,
     CurrentJwt
   >
 }
@@ -344,6 +352,46 @@ const RateLimitBody = Schema.Struct({ retryAfter: RetryAfterSeconds })
 const LimitBody = Schema.TaggedStruct('LimitExceededError', {
   limit: Schema.Finite,
 })
+
+/**
+ * The multipart body of `POST /plants/ai-identify`: `locale`, then the photo
+ * as `images`. The stream lets go of each part once the connection has read
+ * it, and calls `onRead` after the last, so the photo leaves memory before
+ * the API answers.
+ */
+const identifyBody = (
+  photo: PlantPhoto,
+  locale: LanguageCode,
+  onRead: () => void
+) => {
+  const boundary = `lily-${crypto.randomUUID()}`
+  const text = (value: string) => new TextEncoder().encode(value)
+  const parts: Uint8Array[] = [
+    text(
+      `--${boundary}\r\nContent-Disposition: form-data; name="locale"\r\n\r\n${locale}\r\n` +
+        `--${boundary}\r\nContent-Disposition: form-data; name="images"; filename="photo.${photo.extension}"\r\n` +
+        `Content-Type: ${photo.contentType}\r\n\r\n`
+    ),
+    photo.bytes,
+    text(`\r\n--${boundary}--\r\n`),
+  ]
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) =>
+        Option.match(Option.fromNullishOr(parts.shift()), {
+          onNone: () => {
+            controller.close()
+            onRead()
+          },
+          onSome: (part) => controller.enqueue(part),
+        }),
+    },
+    { highWaterMark: 0 }
+  )
+  return HttpBody.raw(body, {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  })
+}
 
 const includeEveryPlant = {
   includeCaretaking: 'true',
@@ -757,23 +805,25 @@ export const ApiClientLive = Layer.unwrap(
               Effect.withSpan('ApiClient.refreshToken')
             ),
 
-          identifyPlant: (photo, locale) => {
-            const form = new FormData()
-            form.append(
-              'images',
-              new Blob([photo.bytes], { type: photo.contentType }),
-              `photo.${photo.extension}`
-            )
-            form.append('locale', locale)
-            return HttpClientRequest.post(
-              `${baseUrl}${API_PREFIX}/plants/ai-identify`
-            ).pipe(
-              HttpClientRequest.bodyFormData(form),
-              (request) =>
-                authedIdentify(AIIdentifyResponse)(request, IDENTIFY_TIMEOUT),
-              Effect.withSpan('ApiClient.identifyPlant')
-            )
-          },
+          identifyPlant: (photo, locale) =>
+            Effect.gen(function* () {
+              const sent = yield* Deferred.make<void>()
+              const answer = yield* HttpClientRequest.post(
+                `${baseUrl}${API_PREFIX}/plants/ai-identify`
+              ).pipe(
+                HttpClientRequest.setBody(
+                  identifyBody(photo, locale, () =>
+                    Deferred.doneUnsafe(sent, Effect.void)
+                  )
+                ),
+                (request) =>
+                  authedIdentify(AIIdentifyResponse)(request, IDENTIFY_TIMEOUT),
+                Effect.withSpan('ApiClient.identifyPlant'),
+                Effect.forkChild
+              )
+              yield* Effect.raceFirst(Deferred.await(sent), Fiber.await(answer))
+              return answer
+            }),
         }
       })
     )

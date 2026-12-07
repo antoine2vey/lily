@@ -8,7 +8,16 @@ import type {
   ExternalServiceError,
   LanguageCode,
 } from '@lily/shared'
-import { Array, Effect, Number, Option, pipe, Schema, String } from 'effect'
+import {
+  Array,
+  Effect,
+  Fiber,
+  Number,
+  Option,
+  pipe,
+  Schema,
+  String,
+} from 'effect'
 
 export class IdentifyPlantRefusedError extends Schema.TaggedError<
   IdentifyPlantRefusedError,
@@ -128,6 +137,8 @@ const resultLines = (result: AIIdentifyResponse): ReadonlyArray<string> => {
 /**
  * Downloads the photo with `download`, before any API call, then asks the
  * API to identify it. The API spends one of the month's identifications.
+ * The download's permit ends once the API has read the photo, before it
+ * answers.
  */
 export const identifyPlantEffect = (download: ImageDownload) =>
   Effect.fn('MCP.identifyPlant')(function* (params: {
@@ -135,7 +146,20 @@ export const identifyPlantEffect = (download: ImageDownload) =>
     readonly language?: LanguageCode
   }) {
     const apiClient = yield* clientFor('identify_plant')
-    const image = yield* download(params.image.download_url).pipe(
+    const locale = Option.getOrElse(
+      Option.fromNullishOr(params.language),
+      (): LanguageCode => 'en'
+    )
+    const answer = yield* download(params.image.download_url, (image) =>
+      apiClient.identifyPlant(
+        {
+          bytes: image.bytes,
+          contentType: image.type.contentType,
+          extension: image.type.extension,
+        },
+        locale
+      )
+    ).pipe(
       Effect.catchTag('FileDownloadError', (error) =>
         Effect.andThen(
           Effect.logWarning(`identify_plant download refused=${error.reason}`),
@@ -143,29 +167,17 @@ export const identifyPlantEffect = (download: ImageDownload) =>
         )
       )
     )
-    const result = yield* apiClient
-      .identifyPlant(
-        {
-          bytes: image.bytes,
-          contentType: image.type.contentType,
-          extension: image.type.extension,
-        },
-        Option.getOrElse(
-          Option.fromNullishOr(params.language),
-          (): LanguageCode => 'en'
-        )
-      )
-      .pipe(
-        Effect.catchTags({
-          IdentifyLimitError: ({ limit }) =>
-            Effect.fail(
-              new IdentifyPlantRefusedError({
-                message: `You have used the ${limit} plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`,
-              })
-            ),
-          ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),
-          ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),
-        })
-      )
+    const result = yield* Fiber.join(answer).pipe(
+      Effect.catchTags({
+        IdentifyLimitError: ({ limit }) =>
+          Effect.fail(
+            new IdentifyPlantRefusedError({
+              message: `You have used the ${limit} plant identifications your plan includes this month, so Lily did not identify this photo. ${YOURSELF}`,
+            })
+          ),
+        ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),
+        ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),
+      })
+    )
     return { text: Array.join(resultLines(result), '\n') }
   })

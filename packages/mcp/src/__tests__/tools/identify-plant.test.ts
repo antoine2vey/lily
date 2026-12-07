@@ -20,16 +20,20 @@ import {
   WEBP,
 } from '@lily/mcp/__tests__/mocks/file-network'
 import { identification } from '@lily/mcp/__tests__/mocks/identification'
+import { clientFor } from '@lily/mcp/api-access'
 import {
+  ApiClient,
   ApiClientLive,
   ApiRefusedError,
+  CurrentJwt,
   type IApiClient,
   IdentifyLimitError,
   type PlantPhoto,
 } from '@lily/mcp/api-client'
-import { FileNetwork } from '@lily/mcp/file-download'
+import { FileNetwork, imageDownloader } from '@lily/mcp/file-download'
 import { Unreachable } from '@lily/mcp/pinned-https'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import { identifyPlantEffect } from '@lily/mcp/tools/identify-plant'
 import {
   type AIIdentifyResponse,
   API_PREFIX,
@@ -42,14 +46,19 @@ import {
   Array,
   Config,
   ConfigProvider,
+  Deferred,
+  Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
+  Queue,
   String,
 } from 'effect'
 import { McpServer } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 const PHOTOS = connectionWith(['photos:write'])
@@ -61,7 +70,7 @@ const image = (download_url: string, extra: Record<string, unknown> = {}) => ({
   image: { download_url, file_id: 'file-1', ...extra },
 })
 
-/** What the API answers for a photo. */
+/** What the API answers once it has read a photo. */
 type Answer = (
   photo: PlantPhoto,
   locale: LanguageCode
@@ -79,7 +88,7 @@ const identifyingApi = (
     identifyPlant: (photo, locale) =>
       Effect.suspend(() => {
         sent.push({ photo, locale })
-        return answer(photo, locale)
+        return Effect.forkChild(answer(photo, locale))
       }),
   }
   return { api, sent }
@@ -743,6 +752,157 @@ describe('the API client for ai-identify', () => {
       })
     }
   )
+})
+
+/** A body that sends the first bytes of a JPEG and then never ends. */
+const stalledBody = () => {
+  let sent = false
+  return new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => {
+        if (!sent) {
+          sent = true
+          controller.enqueue(JPEG)
+          return Promise.resolve()
+        }
+        return new Promise<void>(() => {})
+      },
+    },
+    { highWaterMark: 0 }
+  )
+}
+
+const downloaderOn = (network: ReturnType<typeof fakeFileNetwork>) =>
+  imageDownloader.pipe(Effect.provide(fileEnvironment(network)))
+
+describe('the downloads a process holds', () => {
+  it('refuses a download still running after 20 s', () =>
+    Effect.gen(function* () {
+      const requested = yield* Deferred.make<void>()
+      const download = yield* downloaderOn(
+        fakeFileNetwork({
+          answer: () =>
+            Effect.as(
+              Deferred.succeed(requested, undefined),
+              respond(stalledBody())
+            ),
+        })
+      )
+      const call = yield* Effect.forkChild(
+        download(PHOTO_URL, () => Effect.void)
+      )
+      yield* Deferred.await(requested)
+
+      yield* TestClock.adjust(Duration.millis(19_999))
+      expect(call.pollUnsafe()).toBeUndefined()
+      yield* TestClock.adjust(Duration.millis(1))
+      const exit = yield* Fiber.await(call)
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'FileDownloadError',
+        reason: 'timeout',
+      })
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
+
+  it('holds four photos at once, and a fifth call waits without losing its 20 s', () =>
+    Effect.gen(function* () {
+      const inUse = yield* Queue.unbounded<void>()
+      const release = yield* Deferred.make<void>()
+      const network = fakeFileNetwork()
+      const download = yield* downloaderOn(network)
+      const holders = yield* Effect.forkChild(
+        Effect.all(
+          Array.makeBy(4, () =>
+            download(PHOTO_URL, () =>
+              Effect.andThen(
+                Queue.offer(inUse, undefined),
+                Deferred.await(release)
+              )
+            )
+          ),
+          { concurrency: 'unbounded' }
+        )
+      )
+      yield* Effect.all(Array.makeBy(4, () => Queue.take(inUse)))
+      const waiting = yield* Effect.forkChild(
+        download(PHOTO_URL, (photo) => Effect.succeed(photo.type.extension))
+      )
+
+      yield* TestClock.adjust(Duration.minutes(1))
+      expect(network.requests).toHaveLength(4)
+      expect(waiting.pollUnsafe()).toBeUndefined()
+
+      yield* Deferred.succeed(release, undefined)
+      expect(yield* Fiber.join(waiting)).toBe('jpg')
+      yield* Fiber.join(holders)
+      expect(network.requests).toHaveLength(5)
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
+
+  it('lets a photo go once the API has read it, before the API answers', async () => {
+    const read: number[] = []
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    const api = ApiClientLive.pipe(
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(
+        Layer.succeed(FetchHttpClient.Fetch, (async (
+          input: RequestInfo | URL,
+          init?: RequestInit
+        ) => {
+          const form = await new Request(input, init).formData()
+          read.push((form.get('images') as File).size)
+          await answered
+          return Response.json(identification())
+        }) as typeof fetch)
+      ),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            API_BASE_URL: 'http://api.test',
+            SERVICE_TOKEN_SECRET: 'secret',
+          })
+        )
+      )
+    )
+
+    const texts = await Effect.gen(function* () {
+      const identifyPlant = identifyPlantEffect(
+        yield* downloaderOn(fakeFileNetwork())
+      )
+      const calls = yield* Effect.forkChild(
+        Effect.all(
+          Array.makeBy(6, () =>
+            Effect.map(
+              identifyPlant(image(PHOTO_URL)),
+              ({ text }) => String.split(text, '\n')[0]
+            )
+          ),
+          { concurrency: 'unbounded' }
+        )
+      )
+      yield* Effect.sleep(Duration.millis(20)).pipe(
+        Effect.repeat({ until: () => read.length === 6, times: 100 })
+      )
+      expect(read).toEqual(Array.makeBy(6, () => JPEG.byteLength))
+      answer()
+      return yield* Fiber.join(calls)
+    }).pipe(
+      Effect.provideServiceEffect(clientFor('identify_plant'), ApiClient),
+      Effect.provideService(CurrentJwt, 'api-jwt'),
+      Effect.provide(api),
+      Effect.runPromise
+    )
+
+    expect(texts).toEqual(
+      Array.makeBy(
+        6,
+        () =>
+          'Lily identified the plant in this photo. The likely species, most likely first:'
+      )
+    )
+  })
 })
 
 const listed = (env: Record<string, string>) =>

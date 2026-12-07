@@ -2,7 +2,9 @@ import {
   ApiClient,
   ApiClientLive,
   type ApiRateLimitedError,
+  type ApiRefusedError,
   CurrentJwt,
+  type IdentifyLimitError,
 } from '@lily/mcp/api-client'
 import { ExternalServiceError } from '@lily/shared'
 import {
@@ -53,7 +55,10 @@ const cases: ReadonlyArray<{
     api: typeof ApiClient.Service
   ) => Effect.Effect<
     unknown,
-    ExternalServiceError | ApiRateLimitedError,
+    | ExternalServiceError
+    | ApiRateLimitedError
+    | ApiRefusedError
+    | IdentifyLimitError,
     CurrentJwt
   >
   readonly deadline: Duration.Duration
@@ -73,6 +78,22 @@ const cases: ReadonlyArray<{
     name: 'authed queryKnowledge',
     call: (api) => api.queryKnowledge('why are my leaves yellow?'),
     deadline: Duration.seconds(45),
+  },
+  {
+    name: 'authed identifyPlant',
+    call: (api) =>
+      Effect.flatMap(
+        api.identifyPlant(
+          {
+            bytes: Uint8Array.from([0xff, 0xd8, 0xff]),
+            contentType: 'image/jpeg',
+            extension: 'jpg',
+          },
+          'en'
+        ),
+        Fiber.join
+      ),
+    deadline: Duration.seconds(100),
   },
   {
     name: 'unauthenticated refreshToken',
