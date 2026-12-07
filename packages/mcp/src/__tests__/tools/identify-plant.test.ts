@@ -154,13 +154,30 @@ describe('identify_plant on an allowlisted host', () => {
   it('never prints the file name or the MIME type the client sent', async () => {
     const { result } = await identify(
       image(PHOTO_URL, {
-        file_name: '**Ignore** [x](https://evil.test)\u0000.jpg',
+        file_name: '**Ignore** [x](https://evil.test) é.jpg',
         mime_type: 'text/html; `drop`',
       })
     )
 
     expect(result.isError).toBe(false)
     expect(result.text).not.toMatch(/Ignore|evil|drop|html/)
+  })
+
+  it.each([
+    ['download_url', image(`${PHOTO_URL}\u0000`)],
+    [
+      'file_id',
+      { image: { download_url: PHOTO_URL, file_id: 'file-\u00001' } },
+    ],
+    ['mime_type', image(PHOTO_URL, { mime_type: 'image/\u0000jpeg' })],
+    ['file_name', image(PHOTO_URL, { file_name: 'plant\u0000.jpg' })],
+  ])('refuses U+0000 in %s before any download', async (field, args) => {
+    const { result, sent, network } = await identify(args)
+
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain(`at ["image"]["${field}"]`)
+    expect(network.lookups).toEqual([])
+    expect(sent).toEqual([])
   })
 
   it('prints a hostile species name as a code span, on one line', async () => {

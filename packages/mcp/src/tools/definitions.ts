@@ -437,12 +437,10 @@ export class FileParams extends Context.Service<
  * file's first bytes decide its type and neither reaches the API or a reply.
  */
 const ChatFile = Schema.Struct({
-  download_url: Schema.String.annotate({
-    description: 'The URL ChatGPT gives to download the file',
-  }),
-  file_id: Schema.String.annotate({ description: "ChatGPT's ID of the file" }),
-  mime_type: Schema.optionalKey(Schema.String),
-  file_name: Schema.optionalKey(Schema.String),
+  download_url: storedText('The URL ChatGPT gives to download the file'),
+  file_id: storedText("ChatGPT's ID of the file"),
+  mime_type: Schema.optionalKey(storedText('The type ChatGPT reports')),
+  file_name: Schema.optionalKey(storedText('The name ChatGPT reports')),
 })
 
 export const IdentifyPlant = Tool.make('identify_plant', {
