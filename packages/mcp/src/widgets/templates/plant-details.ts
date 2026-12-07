@@ -4,6 +4,7 @@
  * Renders plant info with care ratings as progress bars, schedule list,
  * and recent care history. Action buttons for watering/fertilizing.
  */
+import { bridgeFunction } from '@lily/mcp/widgets/templates/bridge'
 import {
   baseStyles,
   escFunction,
@@ -168,18 +169,7 @@ ${themeScript}
         ? 'Water ' + plantName
         : 'Fertilize ' + plantName;
 
-      if (window.openai && window.openai.sendFollowUpMessage) {
-        window.openai.sendFollowUpMessage({ prompt: prompt });
-        return;
-      }
-
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(prompt).then(function() {
-          var origText = btn.textContent;
-          btn.textContent = 'Copied!';
-          setTimeout(function() { btn.textContent = origText; }, 1500);
-        });
-      }
+      bridge.followUp(prompt);
     }
 
     function ratingRow(label, value, color) {
@@ -193,40 +183,9 @@ ${themeScript}
 
     ${escFunction}
 
-    // Listen for async globals (official ChatGPT data delivery)
-    window.addEventListener('openai:set_globals', function() {
-      if (window.openai && window.openai.toolOutput) {
-        render(window.openai.toolOutput);
-      }
-    });
+    ${bridgeFunction}
 
-    // postMessage fallback (non-ChatGPT MCP clients)
-    window.addEventListener('message', function(e) {
-      if (e.source !== window.parent) return;
-      var msg = e.data;
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.jsonrpc === '2.0' && msg.method === 'ui/notifications/tool-result' && msg.params) {
-        render(msg.params.structuredContent || msg.params);
-        return;
-      }
-      if (msg.plant) render(msg);
-    }, { passive: true });
-
-    // Sync check + polling fallback
-    if (window.openai && window.openai.toolOutput) {
-      render(window.openai.toolOutput);
-    }
-    if (!_rendered) {
-      var _pollCount = 0;
-      var _poll = setInterval(function() {
-        _pollCount++;
-        if (window.openai && window.openai.toolOutput) {
-          clearInterval(_poll);
-          render(window.openai.toolOutput);
-        }
-        if (_pollCount > 50) clearInterval(_poll);
-      }, 100);
-    }
+    var bridge = lilyBridge(render);
   </script>
 </body>
 </html>`
