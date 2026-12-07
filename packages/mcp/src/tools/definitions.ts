@@ -20,8 +20,8 @@ const CareLogId = Schema.String.check(Schema.isGUID())
  * string before the check, because the JSON schema drops the annotations
  * of a check it cannot express.
  */
-const storedText = (description: string) =>
-  Schema.String.annotate({ description }).pipe(Schema.decodeTo(StoredText))
+const storedText = (description: string, encoded = Schema.String) =>
+  encoded.annotate({ description }).pipe(Schema.decodeTo(StoredText))
 
 /**
  * Every tool states all four hints, because the library defaults are
@@ -164,9 +164,9 @@ export const CreatePlant = Tool.make('create_plant', {
       description: 'Days between waterings',
     }),
     species: Schema.optionalKey(
-      Schema.String.annotate({
-        description: `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Only an exact catalog name applies catalog care, and the result names the name that matched. A near miss adds nothing and lists close entries with the species to send for each. Leave it out to add the plant by its name without the catalog.`,
-      }).pipe(
+      storedText(
+        `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Only an exact catalog name applies catalog care, and the result names the name that matched. A near miss adds nothing and lists close entries with the species to send for each. Leave it out to add the plant by its name without the catalog.`
+      ).pipe(
         Schema.decodeTo(
           Schema.Trim.check(
             Schema.isNonEmpty(),
@@ -230,21 +230,20 @@ export const SearchPlantCatalog = Tool.make('search_plant_catalog', {
   description:
     "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs.",
   parameters: Schema.Struct({
-    query: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
-    )
-      .annotate({
-        description: `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
-      })
-      .pipe(
-        Schema.decodeTo(
-          Schema.Trim.check(
-            Schema.isNonEmpty(),
-            Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
-          )
+    query: storedText(
+      `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
+      )
+    ).pipe(
+      Schema.decodeTo(
+        Schema.Trim.check(
+          Schema.isNonEmpty(),
+          Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)
         )
-      ),
+      )
+    ),
   }),
 }).annotateMerge(hints({ title: 'Search the plant catalog', ...READS }))
 

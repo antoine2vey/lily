@@ -133,7 +133,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'catalog query advertises no maximum length',
     file: `${TOOLS}/definitions.ts`,
-    from: 'Schema.isMinLength(1),\n      Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)\n',
+    from: 'Schema.isMinLength(1),\n        Schema.isMaxLength(CATALOG_QUERY_MAX_LENGTH)\n',
     to: 'Schema.isMinLength(1)\n',
     suite: MCP,
   },

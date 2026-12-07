@@ -368,8 +368,8 @@ export const CREATE_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'create_plant takes a species of any length',
     file: `${TOOLS}/definitions.ts`,
-    from: '      }).pipe(\n        Schema.decodeTo(\n          Schema.Trim.check(\n            Schema.isNonEmpty(),\n            Schema.isMaxLength(PLANT_NAME_MAX_LENGTH)\n          )\n        )\n      )\n    ),\n    petSafe:',
-    to: '      }).pipe(Schema.decodeTo(Schema.Trim.check(Schema.isNonEmpty())))\n    ),\n    petSafe:',
+    from: '      ).pipe(\n        Schema.decodeTo(\n          Schema.Trim.check(\n            Schema.isNonEmpty(),\n            Schema.isMaxLength(PLANT_NAME_MAX_LENGTH)\n          )\n        )\n      )\n    ),\n    petSafe:',
+    to: '      ).pipe(Schema.decodeTo(Schema.Trim.check(Schema.isNonEmpty())))\n    ),\n    petSafe:',
     suite: MCP,
   },
   {
@@ -466,6 +466,27 @@ export const CREATE_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     from: 'return Array.some(opening, (scope) => scopes.has(scope))',
     to: 'return Array.every(opening, (scope) => scopes.has(scope)) && Array.isReadonlyArrayNonEmpty(opening)',
     suite: api(ENDPOINT_SCOPES_TEST),
+  },
+  {
+    name: 'create_plant passes a NUL species on to the catalog',
+    file: `${TOOLS}/definitions.ts`,
+    from: 'species: Schema.optionalKey(\n      storedText(',
+    to: 'species: Schema.optionalKey(\n      ((description: string) => Schema.String.annotate({ description }))(',
+    suite: MCP,
+  },
+  {
+    name: 'search_plant_catalog passes a NUL query on to the API',
+    file: `${TOOLS}/definitions.ts`,
+    from: '    query: storedText(',
+    to: '    query: ((description: string, encoded: Schema.String) => encoded.annotate({ description }))(',
+    suite: MCP,
+  },
+  {
+    name: 'the catalog query takes a NUL to the database',
+    file: 'packages/api/src/services/plant-catalog/api.ts',
+    from: 'q: StoredText.pipe(',
+    to: 'q: Schema.String.pipe(',
+    suite: api('src/__tests__/http/plant-catalog-query.test.ts'),
   },
   {
     name: 'a row with a list challenges for its last scope',
