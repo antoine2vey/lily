@@ -16,6 +16,7 @@ import {
 } from '@lily/mcp/auth/challenge'
 import { authorizeCall } from '@lily/mcp/auth/resolve-user'
 import { McpServerUrl } from '@lily/mcp/config'
+import { imageDownloader } from '@lily/mcp/file-download'
 import {
   askPlantQuestionEffect,
   carePlantEffect,
@@ -28,6 +29,7 @@ import {
   getOverduePlantsEffect,
   getPlantDetailsEffect,
   getVacationEffect,
+  identifyPlantEffect,
   listPlantsEffect,
   listRoomsEffect,
   markPlantDeadEffect,
@@ -44,12 +46,14 @@ import {
   CreatePlant,
   CreateRoom,
   DeletePlant,
+  FileParams,
   GetAccount,
   GetCareHistory,
   GetCareTasks,
   GetOverduePlants,
   GetPlantDetails,
   GetVacation,
+  IdentifyPlant,
   ListPlants,
   ListRooms,
   MarkPlantDead,
@@ -59,12 +63,14 @@ import {
   UpdatePlant,
   UpdateReminders,
 } from '@lily/mcp/tools/definitions'
+import type { IdentifyPlantRefusedError } from '@lily/mcp/tools/identify-plant'
 import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import type { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
 import {
+  Array,
   Context,
   Effect,
   String as EffectString,
@@ -83,6 +89,38 @@ type ToolOutput = { readonly text: string; readonly [key: string]: unknown }
 const widgetMetaOf = (tool: Tool.Any) =>
   Context.getOption(tool.annotations, Tool.Meta)
 
+const fileParamsOf = (tool: Tool.Any) =>
+  Option.match(Context.getOption(tool.annotations, FileParams), {
+    onNone: () => ({}),
+    onSome: (params) => ({ 'openai/fileParams': params }),
+  })
+
+const isLinkedFile = Schema.is(Schema.Struct({ download_url: Schema.String }))
+
+const hostOf = (file: unknown) =>
+  pipe(
+    Option.liftPredicate(file, isLinkedFile),
+    Option.map(({ download_url }) => download_url),
+    Option.filter((url) => URL.canParse(url)),
+    Option.map((url) => new URL(url).host),
+    Option.getOrNull
+  )
+
+/**
+ * A file's `download_url` is a signed link to the user's file, so the log
+ * writes each file parameter as the link's host only.
+ */
+const argsForLog = (tool: Tool.Any) => {
+  const files = Option.getOrElse(
+    Context.getOption(tool.annotations, FileParams),
+    () => []
+  )
+  return (params: unknown) =>
+    JSON.stringify(params, (key, value: unknown) =>
+      Array.contains(files, key) ? { host: hostOf(value) } : value
+    )
+}
+
 /**
  * Closed objects (`additionalProperties: false`) keep models from inventing
  * arguments; `Tool.getJsonSchema` would emit `true`. Arguments are still
@@ -99,7 +137,9 @@ const inputJsonSchema = (tool: Tool.Any) => {
 
 /**
  * ChatGPT reads `securitySchemes` to know which scopes a tool needs before
- * it calls it. `McpSchema.Tool` has no such field, so it travels in `_meta`.
+ * it calls it, and `openai/fileParams` to know which parameters take a file
+ * the user attached. `McpSchema.Tool` has no such fields, so they travel in
+ * `_meta`.
  */
 const toMcpTool = (tool: Tool.Any, scope: Scope) =>
   Schema.decodeUnknownEffect(McpSchema.ToolJson)(inputJsonSchema(tool)).pipe(
@@ -118,6 +158,7 @@ const toMcpTool = (tool: Tool.Any, scope: Scope) =>
           },
           _meta: {
             ...Option.getOrUndefined(widgetMetaOf(tool)),
+            ...fileParamsOf(tool),
             securitySchemes: [{ type: 'oauth2', scopes: [scope] }],
           },
         })
@@ -195,6 +236,7 @@ type ToolFailure =
   | ExternalServiceError
   | ApiRefusedError
   | CreatePlantRefusedError
+  | IdentifyPlantRefusedError
 
 // The not-found text of a failure that no lookup of the tool caused.
 const NO_LOOKUP = 'Lily could not complete this request.'
@@ -210,11 +252,12 @@ type WriteTool = {
  * API answers 403 for a record the caller can see but may not change, such
  * as a Canopy plant another member added, so a write tool never answers it
  * with its not-found text. Who may do what follows `allowedRoles` in the
- * API's `plant-access.ts`. `create_plant` reads its 403 itself: the API
- * answers it for a full plant limit, which the tool names.
+ * API's `plant-access.ts`. `create_plant` and `identify_plant` read their
+ * 403 themselves: the API answers it for a full plant limit or a used
+ * monthly quota, which the tool names.
  */
 export const WRITE_REFUSED: Record<
-  Exclude<WriteTool, 'create_plant'>,
+  Exclude<WriteTool, 'create_plant' | 'identify_plant'>,
   string
 > = {
   care_plant: 'Lily refused to log this care, so nothing was recorded.',
@@ -243,6 +286,7 @@ export const ToolsLayer = Layer.effectDiscard(
     const resourceMetadataUrl = protectedResourceMetadataUrl(
       yield* McpServerUrl
     )
+    const downloadImage = yield* imageDownloader
 
     const register = <N extends ToolName, P>(
       tool: Tool.Tool<
@@ -268,6 +312,7 @@ export const ToolsLayer = Layer.effectDiscard(
       const scope = TOOL_SCOPES[tool.name]
       const target = Target.Tool({ name: tool.name, scope })
       const refused = Option.getOrUndefined(refusedText(tool.name))
+      const logged = argsForLog(tool)
       const failed =
         (notFoundText: string) =>
         (error: ToolFailure | Schema.SchemaError | MalformedChallenge) =>
@@ -306,7 +351,7 @@ export const ToolsLayer = Layer.effectDiscard(
                 Effect.flatMap((output) =>
                   Effect.as(
                     Effect.log(
-                      `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
+                      `tool=${tool.name} userId=${userId} args=${logged(params)}`
                     ),
                     successResult(tool, output)
                   )
@@ -321,6 +366,7 @@ export const ToolsLayer = Layer.effectDiscard(
                 ExternalServiceError: failed(NO_LOOKUP),
                 ApiRefusedError: failed(NO_LOOKUP),
                 CreatePlantRefusedError: failed(NO_LOOKUP),
+                IdentifyPlantRefusedError: failed(NO_LOOKUP),
                 SchemaError: failed(NO_LOOKUP),
                 MalformedChallenge: failed(NO_LOOKUP),
               }),
@@ -407,5 +453,10 @@ export const ToolsLayer = Layer.effectDiscard(
       undoCareLogEffect
     )
     yield* register(DeletePlant, PLANT_NOT_FOUND, deletePlantEffect)
+    yield* register(
+      IdentifyPlant,
+      'Lily could not identify this photo.',
+      identifyPlantEffect(downloadImage)
+    )
   })
 )

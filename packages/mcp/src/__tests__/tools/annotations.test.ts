@@ -134,6 +134,7 @@ describe('tools/list annotations', () => {
       mark_plant_dead: remove('Mark a plant as dead'),
       undo_care_log: remove('Undo a care log'),
       delete_plant: remove('Delete a plant'),
+      identify_plant: add('Identify a plant from a photo'),
     })
   })
 

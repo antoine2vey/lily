@@ -53,6 +53,10 @@ describe('ToolsLayer', () => {
       mark_plant_dead: needs('plants:delete'),
       undo_care_log: needs('plants:delete'),
       delete_plant: needs('plants:delete'),
+      identify_plant: {
+        'openai/fileParams': ['image'],
+        ...needs('photos:write'),
+      },
     })
   })
 

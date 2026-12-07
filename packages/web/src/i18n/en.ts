@@ -1213,7 +1213,7 @@ export const en = {
           title: 'Scopes',
           list: scopeLines('en'),
         },
-        'A client that asks for no scope gets all seven. No tool needs photos:write yet.',
+        'A client that asks for no scope gets all seven. Only identify_plant needs photos:write.',
       ],
     },
     metadata: {
@@ -1228,7 +1228,7 @@ export const en = {
     tools: {
       heading: 'Tools',
       intro:
-        'The server offers nineteen tools. Each one needs the scope next to it.',
+        'The server offers twenty tools. Each one needs the scope next to it.',
       columns: { tool: 'Tool', scope: 'Scope', does: 'What it does' },
       rows: [
         {
@@ -1325,6 +1325,11 @@ export const en = {
           tool: 'update_reminders',
           scope: 'account:write',
           does: 'Changes your reminder time, turns care reminders on or off, and sets quiet hours.',
+        },
+        {
+          tool: 'identify_plant',
+          scope: 'photos:write',
+          does: "Identifies the plant in a photo you attach in ChatGPT and lists the likely species, so the assistant can add it with create_plant. Each identification counts toward your plan's monthly identifications.",
         },
       ],
     },

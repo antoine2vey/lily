@@ -78,7 +78,7 @@ export const ENDPOINT_SCOPES: Readonly<
     scanCard: 'app-only',
     scanCardMultiple: 'app-only',
     detect: 'app-only',
-    aiIdentify: 'app-only',
+    aiIdentify: 'photos:write',
     careMultiplePlants: 'app-only',
     getPlant: 'plants:read',
     updatePlant: 'plants:write',

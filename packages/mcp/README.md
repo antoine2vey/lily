@@ -46,6 +46,7 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |
 | `set_vacation` | Sets the user's vacation from its first and last day, or cancels it. Text only. |
 | `update_reminders` | Changes the reminder time, the care reminders switch and the quiet hours. Text only. |
+| `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. When the download or the API fails, the text says that no identification was used and that the model can identify the plant itself. When the API answers but the server cannot read the answer, the text says the identification may have counted. Text only. |
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 
@@ -56,7 +57,7 @@ The server also exposes two resources, `plant://{plantId}` and `care-schedule://
 3. The link opens `/verify` in the same browser. The server trades the link's code for an API token, stores it, and redirects to the client with an authorization code.
 4. The client exchanges the code at `/oauth/token` with PKCE (S256 only).
 
-Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. No tool needs `photos:write` yet.
+Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. Only `identify_plant` needs `photos:write`.
 
 ## Protocol behavior
 
@@ -65,6 +66,7 @@ Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPOR
 - `GET /mcp` with a bearer answers 200, because ChatGPT probes it before calling a tool.
 - An error outside `/oauth/*` and the browser sign-in pages has an RFC 9457 problem body (`application/problem+json`), a missing route included. The OAuth routes answer RFC 6749 errors, and a JSON-RPC error stays JSON-RPC.
 - CORS fails closed. With `MCP_ALLOWED_ORIGINS` empty, the server denies every cross-origin browser request. Clients outside a browser use their bearer and are unaffected.
+- `identify_plant` downloads fail closed. With `MCP_FILE_HOST_ALLOWLIST` empty, the default, it refuses every file before any request.
 
 ## Commands
 

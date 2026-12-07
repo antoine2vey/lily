@@ -1229,7 +1229,7 @@ export const fr = {
           title: 'Portées',
           list: scopeLines('fr'),
         },
-        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore photos:write.',
+        'Un client qui ne demande aucune portée reçoit les sept. Seul identify_plant utilise photos:write.',
       ],
     },
     metadata: {
@@ -1244,7 +1244,7 @@ export const fr = {
     tools: {
       heading: 'Outils',
       intro:
-        'Le serveur propose dix-neuf outils. Chacun demande la portée indiquée à côté.',
+        'Le serveur propose vingt outils. Chacun demande la portée indiquée à côté.',
       columns: { tool: 'Outil', scope: 'Portée', does: 'Ce qu’il fait' },
       rows: [
         {
@@ -1341,6 +1341,11 @@ export const fr = {
           tool: 'update_reminders',
           scope: 'account:write',
           does: 'Change l’heure de vos rappels, active ou coupe les rappels de soins, et règle les heures de silence.',
+        },
+        {
+          tool: 'identify_plant',
+          scope: 'photos:write',
+          does: 'Identifie la plante d’une photo que vous joignez dans ChatGPT et liste les espèces probables, pour que l’assistant l’ajoute avec create_plant. Chaque identification compte dans les identifications mensuelles de votre offre.',
         },
       ],
     },

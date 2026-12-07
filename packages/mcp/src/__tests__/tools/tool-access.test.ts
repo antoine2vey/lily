@@ -4,6 +4,12 @@ import {
   subscription,
 } from '@lily/mcp/__tests__/mocks/account'
 import { callToolOn, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
+import {
+  fakeFileNetwork,
+  fileEnvironment,
+  PHOTO_URL,
+} from '@lily/mcp/__tests__/mocks/file-network'
+import { identification } from '@lily/mcp/__tests__/mocks/identification'
 import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import { ApiClientLive } from '@lily/mcp/api-client'
 import { API_PREFIX, Room, SubscriptionInfo } from '@lily/shared'
@@ -111,6 +117,7 @@ const BODIES: Record<McpEndpoint, unknown> = {
   'subscriptions.getCurrentSubscription': Schema.encodeSync(
     Schema.toCodecJson(SubscriptionInfo)
   )(subscription(FREE_TIER)),
+  'plants.aiIdentify': identification(),
 }
 
 /** Arguments that reach every branch of each tool that calls the API. */
@@ -144,6 +151,7 @@ const CASES: {
   mark_plant_dead: [{ plantId: PLANT_ID, cause: 'overwatering' }],
   undo_care_log: [{ plantId: PLANT_ID, careLogId: CARE_LOG_ID }],
   delete_plant: [{ plantId: PLANT_ID }],
+  identify_plant: [{ image: { download_url: PHOTO_URL, file_id: 'file-1' } }],
 }
 
 const routeMatches = (route: string, method: string, path: string) => {
@@ -217,7 +225,8 @@ describe('TOOL_ACCESS', () => {
           recordingClient(reached),
           name,
           args,
-          connectionWith([scope])
+          connectionWith([scope]),
+          fileEnvironment(fakeFileNetwork())
         )
         expect(result).toMatchObject({ isError: false })
       }

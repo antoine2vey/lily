@@ -105,6 +105,7 @@ export default defineRailway(() => {
     env: {
       API_BASE_URL: preserve(),
       DATABASE_URL: preserve(),
+      MCP_FILE_HOST_ALLOWLIST: preserve(),
       MCP_PORT: preserve(),
       MCP_SERVER_URL: preserve(),
       SERVICE_TOKEN_SECRET: preserve(),

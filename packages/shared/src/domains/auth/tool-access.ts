@@ -28,6 +28,7 @@ export const MCP_ENDPOINTS = {
   'users.getUserSettings': 'GET /users/settings',
   'users.updateUserSettings': 'PUT /users/settings',
   'subscriptions.getCurrentSubscription': 'GET /subscriptions/current',
+  'plants.aiIdentify': 'POST /plants/ai-identify',
 } as const
 
 export type McpEndpoint = keyof typeof MCP_ENDPOINTS
@@ -96,6 +97,7 @@ export const TOOL_ACCESS = {
     endpoints: ['careLogs.deleteCareLog'],
   },
   delete_plant: { scope: 'plants:delete', endpoints: ['plants.deletePlant'] },
+  identify_plant: { scope: 'photos:write', endpoints: ['plants.aiIdentify'] },
 } as const satisfies Record<
   string,
   {

@@ -62,6 +62,42 @@ const CASES: ReadonlyArray<
     ['queryKnowledge'],
     { question: 'Why are the leaves yellow?', plantName: NUL },
   ],
+  [
+    'identify_plant',
+    'image.download_url',
+    ['identifyPlant'],
+    { image: { download_url: NUL, file_id: 'file-1' } },
+  ],
+  [
+    'identify_plant',
+    'image.file_id',
+    ['identifyPlant'],
+    { image: { download_url: 'https://files.example/a.jpg', file_id: NUL } },
+  ],
+  [
+    'identify_plant',
+    'image.mime_type',
+    ['identifyPlant'],
+    {
+      image: {
+        download_url: 'https://files.example/a.jpg',
+        file_id: 'file-1',
+        mime_type: NUL,
+      },
+    },
+  ],
+  [
+    'identify_plant',
+    'image.file_name',
+    ['identifyPlant'],
+    {
+      image: {
+        download_url: 'https://files.example/a.jpg',
+        file_id: 'file-1',
+        file_name: NUL,
+      },
+    },
+  ],
 ]
 
 /** Inputs whose own format (a day, a time of day) already refuses U+0000. */
@@ -97,6 +133,13 @@ const FORMATTED: typeof CASES = [
     { doNotDisturbEnd: '07:0\u00000' },
   ],
 ]
+
+/** `image.file_id` as a schema issue writes it: `["image"]["file_id"]`. */
+const issuePath = (field: string) =>
+  Array.join(
+    Array.map(String.split('.')(field), (key) => `["${key}"]`),
+    ''
+  )
 
 const listedTools = Effect.gen(function* () {
   const server = yield* McpServer.McpServer
@@ -191,7 +234,7 @@ describe('free text a tool sends to the API', () => {
       expect(sent).toEqual([])
       expect(result).toEqual({
         isError: true,
-        text: `Text cannot contain the NUL character (U+0000)\n  at ["${field}"]`,
+        text: `Text cannot contain the NUL character (U+0000)\n  at ${issuePath(field)}`,
       })
     }
   )
@@ -203,7 +246,7 @@ describe('free text a tool sends to the API', () => {
 
       expect(sent).toEqual([])
       expect(result.isError).toBe(true)
-      expect(result.text).toContain(`at ["${field}"]`)
+      expect(result.text).toContain(`at ${issuePath(field)}`)
     }
   )
 

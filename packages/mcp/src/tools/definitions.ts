@@ -1,5 +1,11 @@
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
-import { CareDay, PlantFilter, StoredText, TimeString } from '@lily/shared'
+import {
+  CareDay,
+  LanguageCode,
+  PlantFilter,
+  StoredText,
+  TimeString,
+} from '@lily/shared'
 import {
   CARE_INTERVAL_MAX_DAYS,
   PLANT_DEATH_NOTE_MAX_LENGTH,
@@ -415,3 +421,38 @@ export const DeletePlant = Tool.make('delete_plant', {
     plantId: PlantId.annotate({ description: 'The plant ID to delete' }),
   }),
 }).annotateMerge(hints({ title: 'Delete a plant', ...DELETES }))
+
+/**
+ * The parameters ChatGPT fills with a file the user attached in the chat,
+ * which `tools/list` names in `_meta["openai/fileParams"]`.
+ */
+export class FileParams extends Context.Service<
+  FileParams,
+  ReadonlyArray<string>
+>()('@lily/mcp/FileParams') {}
+
+/**
+ * A file the user attached, as ChatGPT passes it. Lily reads only
+ * `download_url`. `mime_type` and `file_name` are the sender's word, so the
+ * file's first bytes decide its type and neither reaches the API or a reply.
+ */
+const ChatFile = Schema.Struct({
+  download_url: storedText('The URL ChatGPT gives to download the file'),
+  file_id: storedText("ChatGPT's ID of the file"),
+  mime_type: Schema.optionalKey(storedText('The type ChatGPT reports')),
+  file_name: Schema.optionalKey(storedText('The name ChatGPT reports')),
+})
+
+export const IdentifyPlant = Tool.make('identify_plant', {
+  description:
+    "Identifies the plant in a photo the user attached in this chat, with Lily's plant identification, and lists the likely species, most likely first. Pass only a file the user attached here, never a link from elsewhere. Each call uses one of the user's monthly plant identifications. To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written.",
+  parameters: Schema.Struct({
+    image: ChatFile.annotate({ description: 'The photo of the plant' }),
+    language: Schema.optionalKey(LanguageCode).annotate({
+      description:
+        'The language of the plant names, en or fr, as the user writes. Defaults to en.',
+    }),
+  }),
+})
+  .annotateMerge(hints({ title: 'Identify a plant from a photo', ...ADDS }))
+  .annotate(FileParams, ['image'])

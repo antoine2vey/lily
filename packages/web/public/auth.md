@@ -226,7 +226,7 @@ What each scope allows:
 | `plants:read` | `list_plants`, `get_plant_details`, `get_care_tasks`, `get_overdue_plants`, `list_rooms`, `get_care_history`, `search_plant_catalog` |
 | `plants:write` | `care_plant`, `create_plant`, `update_plant`, `create_room` |
 | `plants:delete` | `mark_plant_dead`, `undo_care_log`, `delete_plant` |
-| `photos:write` | None yet |
+| `photos:write` | `identify_plant` |
 | `knowledge:read` | `ask_plant_question` |
 | `account:read` | `get_vacation`, `get_account` |
 | `account:write` | `set_vacation`, `update_reminders` |
