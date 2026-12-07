@@ -1,16 +1,26 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import {
+  ClientMetadata,
+  ClientMetadataError,
+} from '@lily/mcp/auth/client-metadata'
+import {
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { ConfigProvider, Effect, Layer, Option } from 'effect'
+import { ConfigProvider, DateTime, Effect, Layer, Option } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const SERVER_URL = 'http://localhost:3001'
 const REDIRECT_URI = 'https://chatgpt.com/connector_platform_oauth_redirect'
+
+const DOCUMENT_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+const DOCUMENT_REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback'
+
+// The count the rate_limits table returns for the next cold fetch.
+let documentFetches = 1
 
 const client: OAuthClient = {
   client_id: 'web',
@@ -22,8 +32,27 @@ const { handler, dispose } = HttpRouter.toWebHandler(
   OAuthRoutes.pipe(
     Layer.provideMerge(
       OAuthServiceLive.pipe(
+        Layer.provide(
+          Layer.mock(ClientMetadata)({
+            resolve: (url, onColdFetch) =>
+              url === DOCUMENT_CLIENT_ID
+                ? Effect.succeed({
+                    client_id: url,
+                    redirect_uris: [DOCUMENT_REDIRECT_URI],
+                  })
+                : Effect.andThen(
+                    onColdFetch,
+                    Effect.fail(new ClientMetadataError({ reason: 'status' }))
+                  ),
+          })
+        ),
         Layer.provideMerge(
           Layer.mock(OAuthRepository)({
+            countAttempt: () =>
+              Effect.succeed({
+                count: documentFetches,
+                windowStart: DateTime.nowUnsafe(),
+              }),
             getClient: (id) =>
               Effect.succeed(
                 id === client.client_id ? Option.some(client) : Option.none()
@@ -101,5 +130,64 @@ describe('GET /oauth/authorize', () => {
     expect(response.status).toBe(400)
     expect(response.headers.get('location')).toBeNull()
     expect(await response.json()).toMatchObject({ error: 'invalid_request' })
+  })
+
+  it('accepts a metadata document client_id and the redirect URI its document lists', async () => {
+    const params = {
+      ...validParams,
+      client_id: DOCUMENT_CLIENT_ID,
+      redirect_uri: DOCUMENT_REDIRECT_URI,
+    }
+    const response = await authorize(params)
+
+    expect(response.status).toBe(302)
+    const location = new URL(response.headers.get('location') ?? '')
+    expect(Object.fromEntries(location.searchParams)).toEqual(params)
+  })
+
+  it('refuses a metadata document client_id whose document cannot be read', async () => {
+    const response = await authorize({
+      ...validParams,
+      client_id: 'https://unreachable.example/metadata.json',
+    })
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_client',
+      error_description: 'The client metadata document could not be fetched',
+    })
+  })
+
+  it('answers 429 with the RateLimit fields once an address passes 30 document fetches in the hour', async () => {
+    documentFetches = 31
+    const response = await authorize({
+      ...validParams,
+      client_id: 'https://unreachable.example/metadata.json',
+    })
+    documentFetches = 1
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('ratelimit-policy')).toBe(
+      '"client-metadata-fetch";q=30;w=3600'
+    )
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(3590)
+    expect(await response.json()).toEqual({
+      error: 'temporarily_unavailable',
+      error_description:
+        'Too many client metadata document fetches from this address, try again later',
+    })
+  })
+})
+
+describe('GET /.well-known/oauth-authorization-server', () => {
+  it('tells Claude it may use a client metadata document, as a public client', async () => {
+    const response = await handler(
+      new Request(`${SERVER_URL}/.well-known/oauth-authorization-server`)
+    )
+    const metadata = await response.json()
+
+    expect(metadata.client_id_metadata_document_supported).toBe(true)
+    expect(metadata.token_endpoint_auth_methods_supported).toContain('none')
   })
 })

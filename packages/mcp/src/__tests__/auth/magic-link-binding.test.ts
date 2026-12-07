@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { confirmHandler } from '@lily/mcp/auth/confirm'
 import {
   type AuthorizationCode,
@@ -53,6 +54,7 @@ const makeHarness = () => {
 
   const layer = Layer.mergeAll(
     OAuthServiceLive.pipe(
+      Layer.provide(Layer.mock(ClientMetadata)({})),
       Layer.provideMerge(
         Layer.mock(OAuthRepository)({
           getClient: (id) =>

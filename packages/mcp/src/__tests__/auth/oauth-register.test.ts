@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
@@ -19,6 +20,7 @@ const { handler, dispose } = HttpRouter.toWebHandler(
   OAuthRoutes.pipe(
     Layer.provideMerge(
       OAuthServiceLive.pipe(
+        Layer.provide(Layer.mock(ClientMetadata)({})),
         Layer.provideMerge(
           Layer.mock(OAuthRepository)({
             countAttempt: () =>
@@ -70,16 +72,26 @@ describe('POST /oauth/register', () => {
     const response = await register('{}')
 
     expect(response.headers.get('ratelimit-policy')).toBe(
-      '"oauth-register";q=10;w=3600'
+      '"oauth-register";q=300;w=3600'
     )
     expect(response.headers.get('ratelimit')).toBe(
-      '"oauth-register";a=7;w=2400'
+      '"oauth-register";a=297;w=2400'
     )
     expect(response.headers.get('retry-after')).toBeNull()
   })
 
-  it('answers the 11th registration in the window with 429, Retry-After and an RFC 6749 error', async () => {
-    attempts = 11
+  it('lets the 300th registration from one address in the window through', async () => {
+    attempts = 300
+    const response = await register('{}')
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('ratelimit')).toBe(
+      '"oauth-register";a=0;w=2400'
+    )
+  })
+
+  it('answers the 301st registration in the window with 429, Retry-After and an RFC 6749 error', async () => {
+    attempts = 301
     const response = await register('{}')
 
     expect(response.status).toBe(429)
@@ -94,7 +106,7 @@ describe('POST /oauth/register', () => {
   })
 
   it('never reports an effective window or a Retry-After of 0 seconds', async () => {
-    attempts = 11
+    attempts = 301
     windowAgeSeconds = 3600
     const response = await register('{}')
     windowAgeSeconds = 20 * 60

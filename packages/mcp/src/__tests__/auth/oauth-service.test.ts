@@ -1,3 +1,4 @@
+import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import {
   type AccessToken,
   type AuthorizationCode,
@@ -10,7 +11,12 @@ import {
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { failureOf } from '@lily/shared/testing'
 import { Array, DateTime, Effect, Layer, Option, pipe } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import { beforeEach, describe, expect, it } from 'vitest'
+
+const REQUESTER = HttpServerRequest.fromWeb(
+  new Request('http://localhost:3001/oauth/authorize')
+)
 
 const createInMemoryOAuthRepository = () => {
   const clients: OAuthClient[] = []
@@ -39,6 +45,13 @@ const createInMemoryOAuthRepository = () => {
         }
         clients.push(client)
         return client
+      }),
+
+    saveMetadataDocumentClient: (clientId) =>
+      Effect.sync(() => {
+        if (!Array.some(clients, (c) => c.client_id === clientId)) {
+          clients.push({ client_id: clientId, redirect_uris: [] })
+        }
       }),
 
     saveAuthorizationCode: (code) =>
@@ -142,7 +155,10 @@ describe('OAuthService', () => {
 
   beforeEach(() => {
     repoMock = createInMemoryOAuthRepository()
-    serviceLayer = OAuthServiceLive.pipe(Layer.provide(repoMock.layer))
+    serviceLayer = OAuthServiceLive.pipe(
+      Layer.provide(Layer.mock(ClientMetadata)({})),
+      Layer.provide(repoMock.layer)
+    )
   })
 
   describe('getClient / registerClient', () => {
@@ -150,7 +166,7 @@ describe('OAuthService', () => {
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const service = yield* OAuthService
-          return yield* service.getClient('nonexistent')
+          return yield* service.getClient('nonexistent', REQUESTER)
         }).pipe(Effect.provide(serviceLayer))
       )
 
@@ -165,7 +181,10 @@ describe('OAuthService', () => {
             redirect_uris: ['http://localhost:3000/callback'],
             client_name: 'Test App',
           })
-          const found = yield* service.getClient(registered.client_id)
+          const found = yield* service.getClient(
+            registered.client_id,
+            REQUESTER
+          )
           return { registered, found }
         }).pipe(Effect.provide(serviceLayer))
       )
@@ -194,6 +213,30 @@ describe('OAuthService', () => {
       expect(code).toBeDefined()
       expect(typeof code).toBe('string')
       expect(repoMock.getState().authCodes).toHaveLength(1)
+      expect(repoMock.getState().clients).toEqual([])
+    })
+
+    it('keeps one client row per metadata document URL, which its codes reference', async () => {
+      const clientId = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const service = yield* OAuthService
+          for (const userId of ['user-1', 'user-2']) {
+            yield* service.createAuthorizationCode({
+              clientId,
+              userId,
+              redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+              codeChallenge: 'test-challenge',
+              scopes: ['plants:read'],
+            })
+          }
+        }).pipe(Effect.provide(serviceLayer))
+      )
+
+      expect(repoMock.getState().clients).toEqual([
+        { client_id: clientId, redirect_uris: [] },
+      ])
+      expect(repoMock.getState().authCodes).toHaveLength(2)
     })
   })
 

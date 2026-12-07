@@ -1,6 +1,7 @@
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
 import { grantScopes, type Scope } from '@lily/mcp/auth/scopes'
 import { Array, Effect, Option, pipe } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
 export interface AuthorizationRequest {
   readonly clientId: string
@@ -22,13 +23,14 @@ const reject = (error: string, description: string) =>
 export const parseAuthorizationRequest = (params: URLSearchParams) =>
   Effect.gen(function* () {
     const oauthService = yield* OAuthService
+    const requester = yield* HttpServerRequest.HttpServerRequest
 
     const clientId = params.get('client_id')
     if (!clientId) {
       return yield* reject('invalid_request', 'Missing client_id')
     }
 
-    const client = yield* oauthService.getClient(clientId).pipe(
+    const client = yield* oauthService.getClient(clientId, requester).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.fail(reject('invalid_client', 'Unknown client')),

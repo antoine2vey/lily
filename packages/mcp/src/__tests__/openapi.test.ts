@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
@@ -25,7 +26,10 @@ const SERVER_URL = 'https://mcp.example.test'
 const { handler, dispose } = HttpRouter.toWebHandler(
   Layer.mergeAll(OAuthRoutes, OpenApiRoute).pipe(
     Layer.provideMerge(
-      OAuthServiceLive.pipe(Layer.provideMerge(Layer.mock(OAuthRepository)({})))
+      OAuthServiceLive.pipe(
+        Layer.provide(Layer.mock(ClientMetadata)({})),
+        Layer.provideMerge(Layer.mock(OAuthRepository)({}))
+      )
     ),
     Layer.provideMerge(createMockApiClient()),
     Layer.provideMerge(
