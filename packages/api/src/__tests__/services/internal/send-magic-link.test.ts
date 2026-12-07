@@ -333,7 +333,7 @@ describe('sendInternalMagicLink', () => {
         {
           _tag: 'warning',
           source: 'auth',
-          summary: 'Reviewer instant login used',
+          summary: `Reviewer instant login used (mcp): ${REVIEWER}`,
           context: { email: REVIEWER, via: 'mcp' },
         },
       ])

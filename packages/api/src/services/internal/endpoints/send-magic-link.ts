@@ -1,5 +1,5 @@
 import type { MagicLinkRepository } from '@lily/api/repositories/magic-link.repository'
-import { Alerter, logAndAlertWarning } from '@lily/api/services/alerting'
+import type { Alerter } from '@lily/api/services/alerting'
 import { MagicLinkConfig } from '@lily/api/services/auth/endpoints/send-magic-link'
 import {
   checkMagicLinkAddressLimit,
@@ -8,6 +8,7 @@ import {
   normalizeEmail,
   validateEmail,
 } from '@lily/api/services/auth/helpers/create-magic-link'
+import { reviewerInstantCode } from '@lily/api/services/auth/helpers/reviewer-instant-login'
 import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
 import type {
@@ -17,7 +18,7 @@ import type {
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import type { AuthError } from '@lily/shared'
-import { Array, Console, Effect, Option } from 'effect'
+import { Console, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
@@ -61,15 +62,14 @@ export const sendInternalMagicLink = (
 
     const { token } = yield* createMagicLinkToken(normalized)
 
-    if (Array.contains(reviewerEmails, normalized)) {
-      const alerter = yield* Alerter
-      yield* logAndAlertWarning(
-        alerter,
-        'auth',
-        'Reviewer instant login used',
-        { email: normalized, via: 'mcp' }
-      )
-      return { message: 'Magic link sent', instantCode: token }
+    const reviewerCode = yield* reviewerInstantCode({
+      reviewerEmails,
+      normalized,
+      token,
+      path: 'mcp',
+    })
+    if (Option.isSome(reviewerCode)) {
+      return { message: 'Magic link sent', instantCode: reviewerCode.value }
     }
 
     const fullCallbackUrl = input.callbackUrl.includes('?')
