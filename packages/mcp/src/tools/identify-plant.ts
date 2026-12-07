@@ -177,6 +177,12 @@ export const identifyPlantEffect = (download: ImageDownload) =>
           ),
         ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),
         ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),
+        IdentifyUnreadableError: () =>
+          Effect.fail(
+            new IdentifyPlantRefusedError({
+              message: `Lily could not read its answer for this photo, and the identification may have counted toward your monthly identifications. ${YOURSELF}`,
+            })
+          ),
       })
     )
     return { text: Array.join(resultLines(result), '\n') }

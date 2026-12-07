@@ -5,6 +5,7 @@ import {
   type ApiRefusedError,
   CurrentJwt,
   type IdentifyLimitError,
+  type IdentifyUnreadableError,
 } from '@lily/mcp/api-client'
 import { ExternalServiceError } from '@lily/shared'
 import {
@@ -58,7 +59,8 @@ const cases: ReadonlyArray<{
     | ExternalServiceError
     | ApiRateLimitedError
     | ApiRefusedError
-    | IdentifyLimitError,
+    | IdentifyLimitError
+    | IdentifyUnreadableError,
     CurrentJwt
   >
   readonly deadline: Duration.Duration

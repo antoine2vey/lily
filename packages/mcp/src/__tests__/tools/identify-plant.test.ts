@@ -754,6 +754,34 @@ describe('the API client for ai-identify', () => {
   )
 })
 
+describe('identify_plant when the API answers in a form the MCP cannot read', () => {
+  it.each([
+    [
+      'a body with no candidates field',
+      () => Response.json({ name: 'Monstera' }),
+    ],
+    [
+      'a confidence that is not a number',
+      () => Response.json({ ...identification(), confidence: 'high' }),
+    ],
+    ['a body that is not JSON', () => new Response('<html>ok</html>')],
+  ])(
+    'says the identification may have counted, with the fallback, on %s',
+    async (_, response) => {
+      const api = apiAnswering(response)
+
+      const result = await identifyOn(api)
+
+      expect(api.requests).toHaveLength(1)
+      expect(result).toEqual({
+        isError: true,
+        text: `Lily could not read its answer for this photo, and the identification may have counted toward your monthly identifications. ${YOURSELF}`,
+      })
+      expect(result.text).not.toMatch(/used none|try again|retry|later/i)
+    }
+  )
+})
+
 /** A body that sends the first bytes of a JPEG and then never ends. */
 const stalledBody = () => {
   let sent = false

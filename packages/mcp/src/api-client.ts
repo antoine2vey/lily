@@ -133,6 +133,16 @@ export class IdentifyLimitError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()('IdentifyLimitError', { limit: Schema.Finite }) {}
 
+/**
+ * The API answered an identification, so it spent one of the month's
+ * identifications, but the MCP cannot read the answer. The API and the MCP
+ * deploy separately, so the answer's schema can change under the MCP.
+ */
+export class IdentifyUnreadableError extends Schema.TaggedError<
+  IdentifyUnreadableError,
+  { readonly brand: unique symbol }
+>()('IdentifyUnreadableError', { message: Schema.String }) {}
+
 /** A photo to identify, with the type its first bytes name. */
 export interface PlantPhoto {
   readonly bytes: Uint8Array<ArrayBuffer>
@@ -298,7 +308,10 @@ export interface IApiClient {
     photo: PlantPhoto,
     locale: LanguageCode
   ) => Effect.Effect<
-    Fiber.Fiber<AIIdentifyResponse, WriteFailure | IdentifyLimitError>,
+    Fiber.Fiber<
+      AIIdentifyResponse,
+      WriteFailure | IdentifyLimitError | IdentifyUnreadableError
+    >,
     never,
     CurrentJwt
   >
@@ -505,34 +518,46 @@ export const ApiClientLive = Layer.unwrap(
 
         /**
          * A 403 that names `LimitExceededError` becomes `IdentifyLimitError`,
-         * without the API's own message, which offers an upgrade. Any other
-         * failure is read as a write's.
+         * without the API's own message, which offers an upgrade. A 2xx
+         * whose body cannot be read becomes `IdentifyUnreadableError`. Any
+         * other failure is read as a write's.
          */
         const identifyRefused = (
           err: HttpClientError.HttpClientError
         ): Effect.Effect<
           never,
-          ExternalServiceError | ApiRefusedError | IdentifyLimitError
+          | ExternalServiceError
+          | ApiRefusedError
+          | IdentifyLimitError
+          | IdentifyUnreadableError
         > =>
-          pipe(
-            Option.fromNullishOr(err.response),
-            Option.filter((response) => response.status === 403),
-            Option.match({
-              onNone: () => refusedWithReason(err),
-              onSome: (response) =>
-                pipe(
-                  response,
-                  HttpClientResponse.schemaBodyJson(LimitBody),
-                  Effect.flatMap(({ limit }) =>
-                    Effect.fail(new IdentifyLimitError({ limit }))
-                  ),
-                  Effect.catchTags({
-                    HttpClientError: () => failWith(err),
-                    SchemaError: () => failWith(err),
-                  })
+          Option.match(Option.fromNullishOr(err.response), {
+            onNone: () => failWith(err),
+            onSome: (response) =>
+              Match.value(response.status).pipe(
+                Match.when(403, () =>
+                  pipe(
+                    response,
+                    HttpClientResponse.schemaBodyJson(LimitBody),
+                    Effect.flatMap(({ limit }) =>
+                      Effect.fail(new IdentifyLimitError({ limit }))
+                    ),
+                    Effect.catchTags({
+                      HttpClientError: () => failWith(err),
+                      SchemaError: () => failWith(err),
+                    })
+                  )
                 ),
-            })
-          )
+                Match.when(
+                  (status) => status >= 200 && status < 300,
+                  () =>
+                    Effect.fail(
+                      new IdentifyUnreadableError({ message: err.message })
+                    )
+                ),
+                Match.orElse(() => refusedWithReason(err))
+              ),
+          })
 
         const send =
           <R, E = never>(
@@ -817,7 +842,16 @@ export const ApiClientLive = Layer.unwrap(
                   )
                 ),
                 (request) =>
-                  authedIdentify(AIIdentifyResponse)(request, IDENTIFY_TIMEOUT),
+                  authedIdentify(Schema.Unknown)(request, IDENTIFY_TIMEOUT),
+                Effect.flatMap((body) =>
+                  Schema.decodeUnknownEffect(AIIdentifyResponse)(body).pipe(
+                    Effect.catchTag('SchemaError', (err) =>
+                      Effect.fail(
+                        new IdentifyUnreadableError({ message: err.message })
+                      )
+                    )
+                  )
+                ),
                 Effect.withSpan('ApiClient.identifyPlant'),
                 Effect.forkChild
               )
