@@ -10,7 +10,10 @@ import {
   type LanguageCode,
   Rating,
 } from '@lily/shared'
-import type { EnhancedPlantCreateRequest } from '@lily/shared/plant'
+import {
+  CARE_INTERVAL_MAX_DAYS,
+  type EnhancedPlantCreateRequest,
+} from '@lily/shared/plant'
 import { CATALOG } from '@lily/shared/plant-catalog'
 import {
   Array,
@@ -634,16 +637,16 @@ describe('create_plant with a species', () => {
 
   it.each([
     [
-      900,
-      'The catalog has repotting every 900 days, more than the 730 a connection can set, so repotting has no schedule.',
+      CARE_INTERVAL_MAX_DAYS + 170,
+      `The catalog has repotting every ${CARE_INTERVAL_MAX_DAYS + 170} days, more than the ${CARE_INTERVAL_MAX_DAYS} a connection can set, so repotting has no schedule.`,
     ],
     [
       0,
-      "The catalog's repotting interval of 0 days is not a whole number from 1 to 730, so repotting has no schedule.",
+      `The catalog's repotting interval of 0 days is not a whole number from 1 to ${CARE_INTERVAL_MAX_DAYS}, so repotting has no schedule.`,
     ],
     [
       2.5,
-      "The catalog's repotting interval of 2.5 days is not a whole number from 1 to 730, so repotting has no schedule.",
+      `The catalog's repotting interval of 2.5 days is not a whole number from 1 to ${CARE_INTERVAL_MAX_DAYS}, so repotting has no schedule.`,
     ],
   ])(
     'leaves out a catalog interval of %s days, which a connection cannot set, and says why',
