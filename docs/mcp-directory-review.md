@@ -11,7 +11,7 @@ An address on the API's `REVIEWER_EMAILS` list signs in without an email. The sa
 3. The API makes the sign-in code but sends no email. It gives the code to the MCP server, which trades it for the reviewer's session at once.
 4. The page sends the browser back to the assistant, as the emailed link would. The assistant exchanges the authorization code and calls the tools.
 
-The code never reaches the browser. The page receives only the redirect to the assistant, and the assistant needs its own PKCE verifier to redeem the authorization code in it. The address and email limits of a normal sign-in still apply. Every sign-in with a reviewer address raises the `Reviewer instant login used` alert, with the address and `via: mcp`.
+The code never reaches the browser. The page receives only the redirect to the assistant, and the assistant needs its own PKCE verifier to redeem the authorization code in it. The address and email limits of a normal sign-in still apply. Every sign-in with a reviewer address logs the `Reviewer instant login used` warning with the address and `via: mcp`, and sends it to the alert channel, which groups repeats of one warning within 15 minutes (`ALERT_WARNING_DEDUPE_WINDOW`).
 
 ## Before the review
 
