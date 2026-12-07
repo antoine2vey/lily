@@ -1,5 +1,6 @@
 import { WidgetUri } from '@lily/mcp/widgets/constants'
 import type { Scope } from '@lily/shared/auth'
+import { RESOURCE_ACCESS } from '@lily/shared/auth/tool-access'
 import { Array, Context, Effect, Layer, Option, pipe, Record } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 import { FindMyWay } from 'effect/http'
@@ -25,7 +26,7 @@ interface ResourceTemplate {
 export const FIXED_RESOURCES = {
   'care-schedule': {
     uri: 'care-schedule://today',
-    scope: 'plants:read',
+    scope: RESOURCE_ACCESS['care-schedule'].scope,
   },
   'plant-list-widget': { uri: WidgetUri.plantList, scope: null },
   'plant-details-widget': { uri: WidgetUri.plantDetails, scope: null },
@@ -37,7 +38,7 @@ export const RESOURCE_TEMPLATES = {
   plant: {
     uriTemplate: 'plant://{plantId}',
     route: 'plant:://:plantId',
-    scope: 'plants:read',
+    scope: RESOURCE_ACCESS.plant.scope,
   },
 } as const satisfies Record<string, ResourceTemplate>
 

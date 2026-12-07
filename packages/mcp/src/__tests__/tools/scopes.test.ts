@@ -1,13 +1,15 @@
-import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
-import { Connection } from '@lily/mcp/auth/resolve-user'
-import { ToolsLayer } from '@lily/mcp/tools/handlers'
+import { accountApi } from '@lily/mcp/__tests__/mocks/account'
+import {
+  callTool as callThroughTools,
+  connectionWith,
+} from '@lily/mcp/__tests__/mocks/call-tool'
+import type { IApiClient } from '@lily/mcp/api-client'
+import type { Connection } from '@lily/mcp/auth/resolve-user'
 import { API_PREFIX, ExternalServiceError } from '@lily/shared'
-import type { Scope } from '@lily/shared/auth'
-import { Effect, Layer, Option, Result } from 'effect'
-import { McpSchema, McpServer } from 'effect/ai'
+import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
+import { Array, Effect, Option } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-const clientInfo = { name: 'scope-test', version: '1.0.0' }
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 
 const INTERNAL_URL = `http://api-withlily.railway.internal:3000${API_PREFIX}/plants/someone-elses`
@@ -15,69 +17,23 @@ const INTERNAL_URL = `http://api-withlily.railway.internal:3000${API_PREFIX}/pla
 const NEEDS_WRITE =
   'The care_plant tool needs the plants:write scope, which this connection was not granted. Reconnect Lily to grant it.'
 
-const connectionWith = (scopes: readonly Scope[]) =>
-  Option.some<Connection['Service']>({
-    userId: 'user-1',
-    scopes,
-    usable: scopes,
-    clientKind: 'standard',
-    apiJwt: Option.some(Result.succeed('api-jwt')),
-  })
-
 const callTool = (
   name: string,
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>
 ) =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer
-    const result = yield* server.callTool({ name, arguments: args })
-    return {
-      isError: result.isError === true,
-      text: result.content
-        .map((part) => (part.type === 'text' ? part.text : ''))
-        .join(''),
-    }
-  }).pipe(
-    (call) =>
-      Option.match(connection, {
-        onNone: () => call,
-        onSome: (value) => Effect.provideService(call, Connection, value),
-      }),
-    Effect.provide(
-      ToolsLayer.pipe(
-        Layer.merge(
-          Layer.mock(McpSchema.McpServerClient)({
-            clientId: 1,
-            protocolVersion: '2025-06-18',
-            clientCapabilities: {},
-            clientInfo,
-            initializePayload: {
-              protocolVersion: '2025-06-18',
-              capabilities: {},
-              clientInfo,
-            },
-          })
-        ),
-        Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(
-          createMockApiClient({
-            getPlant: (plantId) =>
-              Effect.fail(
-                new ExternalServiceError({
-                  service: 'lily-api',
-                  method: 'GET',
-                  url: INTERNAL_URL,
-                  statusCode: 403,
-                  message: `StatusCode: non 2xx status code (403 GET ${INTERNAL_URL.replace('someone-elses', plantId)})`,
-                })
-              ),
-          })
-        )
-      )
-    ),
-    Effect.runPromise
-  )
+  callThroughTools(name, args, connection, {
+    getPlant: (plantId) =>
+      Effect.fail(
+        new ExternalServiceError({
+          service: 'lily-api',
+          method: 'GET',
+          url: INTERNAL_URL,
+          statusCode: 403,
+          message: `StatusCode: non 2xx status code (403 GET ${INTERNAL_URL.replace('someone-elses', plantId)})`,
+        })
+      ),
+  })
 
 describe('tool scopes', () => {
   it('runs a read tool for a connection granted plants:read', async () => {
@@ -126,6 +82,49 @@ describe('tool scopes', () => {
   })
 })
 
+const V1_READS: ReadonlyArray<
+  readonly [string, Record<string, unknown>, Scope]
+> = [
+  ['list_rooms', {}, 'plants:read'],
+  ['get_care_history', { plantId: PLANT_ID }, 'plants:read'],
+  ['search_plant_catalog', { query: 'monstera' }, 'plants:read'],
+  ['get_vacation', {}, 'account:read'],
+  ['get_account', {}, 'account:read'],
+]
+
+describe('v1 read tool scopes', () => {
+  it.each(V1_READS)(
+    'runs %s for a connection that holds only its scope',
+    async (name, args, scope) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith([scope]),
+        accountApi()
+      )
+
+      expect(result.isError).toBe(false)
+    }
+  )
+
+  it.each(V1_READS)(
+    'refuses %s for a connection that holds every other scope',
+    async (name, args, scope) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith(Array.filter(SCOPES_SUPPORTED, (s) => s !== scope)),
+        accountApi()
+      )
+
+      expect(result).toEqual({
+        isError: true,
+        text: `The ${name} tool needs the ${scope} scope, which this connection was not granted. Reconnect Lily to grant it.`,
+      })
+    }
+  )
+})
+
 describe('tool API failures', () => {
   it('reports a 403 from the API without the internal URL', async () => {
     const result = await callTool(
@@ -138,4 +137,79 @@ describe('tool API failures', () => {
     expect(result.text).toBe('Not found, or not one of your plants.')
     expect(result.text).not.toContain('railway.internal')
   })
+
+  const notFound = Effect.fail(
+    new ExternalServiceError({
+      service: 'lily-api',
+      method: 'GET',
+      url: INTERNAL_URL,
+      statusCode: 404,
+      message: `StatusCode: non 2xx status code (404 GET ${INTERNAL_URL})`,
+    })
+  )
+
+  it.each<
+    readonly [
+      string,
+      Record<string, unknown>,
+      Scope,
+      Partial<IApiClient>,
+      string,
+    ]
+  >([
+    [
+      'list_rooms',
+      {},
+      'plants:read',
+      { getRooms: notFound },
+      'Lily could not find your rooms.',
+    ],
+    [
+      'search_plant_catalog',
+      { query: 'fern' },
+      'plants:read',
+      { searchPlantCatalog: () => notFound },
+      'Lily could not find the plant catalog.',
+    ],
+    [
+      'get_vacation',
+      {},
+      'account:read',
+      { getVacation: notFound },
+      'Lily could not find your vacation.',
+    ],
+    [
+      'get_account',
+      {},
+      'account:read',
+      { ...accountApi(), getSubscription: notFound },
+      'Lily could not find your account.',
+    ],
+    [
+      'get_care_history',
+      { plantId: PLANT_ID },
+      'plants:read',
+      { getCareLogs: () => notFound },
+      'Not found, or not one of your plants.',
+    ],
+    [
+      'get_care_history',
+      {},
+      'plants:read',
+      { getRecentActivities: () => notFound },
+      'Lily could not find your recent care.',
+    ],
+  ])(
+    'answers a 404 under %s with what it looked for',
+    async (name, args, scope, api, text) => {
+      const result = await callThroughTools(
+        name,
+        args,
+        connectionWith([scope]),
+        api
+      )
+
+      expect(result).toEqual({ isError: true, text })
+    }
+  )
 })

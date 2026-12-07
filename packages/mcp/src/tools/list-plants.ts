@@ -1,4 +1,4 @@
-import { ApiClient } from '@lily/mcp/api-client'
+import { clientFor } from '@lily/mcp/api-access'
 import { escapeInlineMarkdown, ownershipSuffix } from '@lily/mcp/tools/markdown'
 import { deathCauseLabel, healthLabel } from '@lily/mcp/widgets/health'
 import { toPlantSummary } from '@lily/mcp/widgets/mappers'
@@ -14,7 +14,7 @@ import { Array, Effect, Option, pipe } from 'effect'
 export const listPlantsEffect = Effect.fn('MCP.listPlants')(function* (params: {
   filter?: PlantFilter
 }) {
-  const apiClient = yield* ApiClient
+  const apiClient = yield* clientFor('list_plants')
 
   const filter = pipe(
     Option.fromNullishOr(params.filter),

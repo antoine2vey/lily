@@ -2,20 +2,28 @@ import type { CareType, LanguageCode } from '@lily/shared'
 import {
   API_PREFIX,
   CareTasksResponse,
+  CatalogPlantListResponse,
   ExternalServiceError,
+  RoomListWithCountsResponse,
+  SubscriptionInfo,
+  VacationState,
 } from '@lily/shared'
 import {
   AuthResponse,
   RefreshTokenResponse,
   type Scope,
 } from '@lily/shared/auth'
-import { CareLogsListResponse } from '@lily/shared/care-log'
+import {
+  CareLogsListResponse,
+  RecentActivitiesListResponse,
+} from '@lily/shared/care-log'
 import {
   type EnhancedPlantCreateRequest,
   Plant,
   PlantDetail,
   PlantsListResponse,
 } from '@lily/shared/plant'
+import { UserSettings } from '@lily/shared/user'
 import {
   type Array,
   Config,
@@ -114,6 +122,42 @@ export interface IApiClient {
     plantName?: string | undefined
   ) => Effect.Effect<KnowledgeQueryResult, ExternalServiceError, CurrentJwt>
 
+  readonly getRecentActivities: (params: {
+    readonly limit: string
+  }) => Effect.Effect<
+    RecentActivitiesListResponse,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getRooms: Effect.Effect<
+    RoomListWithCountsResponse,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly searchPlantCatalog: (
+    query: string
+  ) => Effect.Effect<CatalogPlantListResponse, ExternalServiceError, CurrentJwt>
+
+  readonly getVacation: Effect.Effect<
+    VacationState,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getUserSettings: Effect.Effect<
+    UserSettings,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
+  readonly getSubscription: Effect.Effect<
+    SubscriptionInfo,
+    ExternalServiceError,
+    CurrentJwt
+  >
+
   readonly refreshToken: (
     refreshToken: string
   ) => Effect.Effect<RefreshTokenResponse, ExternalServiceError>
@@ -128,16 +172,19 @@ const API_TIMEOUT = Duration.seconds(15)
 // deadline report its own error first.
 const KNOWLEDGE_QUERY_TIMEOUT = Duration.seconds(45)
 
+export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
+
 /**
  * What an MCP client may see of a failed API call. The upstream message
- * carries the internal API URL, so it stays in the logs.
+ * carries the internal API URL, so it stays in the logs. `notFound` answers
+ * a 403 or a 404 and names what the caller looked for.
  */
-export const publicApiFailure = (error: ExternalServiceError): string =>
+export const publicApiFailure = (
+  error: ExternalServiceError,
+  notFound: string
+): string =>
   Match.value(error.statusCode).pipe(
-    Match.when(
-      Match.is(403, 404),
-      () => 'Not found, or not one of your plants.'
-    ),
+    Match.when(Match.is(403, 404), () => notFound),
     Match.when(429, () => 'Too many requests. Try again in a minute.'),
     Match.orElse(
       () => 'The Lily service could not complete this request. Try again later.'
@@ -330,6 +377,50 @@ export const ApiClientLive = Layer.unwrap(
               Effect.withSpan('ApiClient.queryKnowledge')
             )
           },
+
+          getRecentActivities: ({ limit }) =>
+            HttpClientRequest.get(
+              `${baseUrl}${API_PREFIX}/care-logs/recent?${new URLSearchParams({ limit })}`
+            ).pipe(
+              authed(RecentActivitiesListResponse),
+              Effect.withSpan('ApiClient.getRecentActivities')
+            ),
+
+          getRooms: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/rooms?includeCanopy=true`
+          ).pipe(
+            authed(RoomListWithCountsResponse),
+            Effect.withSpan('ApiClient.getRooms')
+          ),
+
+          searchPlantCatalog: (query) =>
+            HttpClientRequest.get(
+              `${baseUrl}${API_PREFIX}/plant-catalog?${new URLSearchParams({ q: query })}`
+            ).pipe(
+              authed(CatalogPlantListResponse),
+              Effect.withSpan('ApiClient.searchPlantCatalog')
+            ),
+
+          getVacation: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/vacation`
+          ).pipe(
+            authed(VacationState),
+            Effect.withSpan('ApiClient.getVacation')
+          ),
+
+          getUserSettings: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/users/settings`
+          ).pipe(
+            authed(UserSettings),
+            Effect.withSpan('ApiClient.getUserSettings')
+          ),
+
+          getSubscription: HttpClientRequest.get(
+            `${baseUrl}${API_PREFIX}/subscriptions/current`
+          ).pipe(
+            authed(SubscriptionInfo),
+            Effect.withSpan('ApiClient.getSubscription')
+          ),
 
           refreshToken: (refreshTokenValue) =>
             HttpClientRequest.post(`${baseUrl}${API_PREFIX}/auth/refresh`).pipe(

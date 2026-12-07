@@ -1,6 +1,8 @@
+import { type ApiAccess, clientFor } from '@lily/mcp/api-access'
 import {
-  type ApiClient,
+  ApiClient,
   CurrentJwt,
+  PLANT_NOT_FOUND,
   publicApiFailure,
 } from '@lily/mcp/api-client'
 import {
@@ -17,20 +19,30 @@ import {
   askPlantQuestionEffect,
   carePlantEffect,
   createPlantEffect,
+  getAccountEffect,
+  getCareHistoryEffect,
   getCareTasksEffect,
   getOverduePlantsEffect,
   getPlantDetailsEffect,
+  getVacationEffect,
   listPlantsEffect,
+  listRoomsEffect,
+  searchPlantCatalogEffect,
 } from '@lily/mcp/tools'
 import type { CreatePlantRefusedError } from '@lily/mcp/tools/create-plant'
 import {
   AskPlantQuestion,
   CarePlant,
   CreatePlant,
+  GetAccount,
+  GetCareHistory,
   GetCareTasks,
   GetOverduePlants,
   GetPlantDetails,
+  GetVacation,
   ListPlants,
+  ListRooms,
+  SearchPlantCatalog,
 } from '@lily/mcp/tools/definitions'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
@@ -116,7 +128,7 @@ const successResult = (tool: Tool.Any, { text, ...structured }: ToolOutput) =>
  * Failures are reported as a tool result with `isError: true` so the model
  * sees them; a JSON-RPC error makes clients mark the tool as unavailable.
  */
-const errorResult = (error: unknown) =>
+const errorResult = (error: unknown, notFound: string) =>
   new McpSchema.CallToolResult({
     isError: true,
     content: [
@@ -125,7 +137,7 @@ const errorResult = (error: unknown) =>
         // Tagged errors without a message field have message ''.
         text:
           error instanceof ExternalServiceError
-            ? publicApiFailure(error)
+            ? publicApiFailure(error, notFound)
             : Predicate.hasProperty(error, 'message') &&
                 Predicate.isString(error.message) &&
                 EffectString.isNonEmpty(error.message)
@@ -160,17 +172,20 @@ const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) => {
 
 type ToolFailure = ExternalServiceError | CreatePlantRefusedError
 
+// The not-found text of a failure that no lookup of the tool caused.
+const NO_LOOKUP = 'Lily could not complete this request.'
+
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
-    const deps = yield* Effect.context<ApiClient>()
+    const apiClient = yield* ApiClient
     const resourceMetadataUrl = protectedResourceMetadataUrl(
       yield* McpServerUrl
     )
 
-    const register = <P>(
+    const register = <N extends ToolName, P>(
       tool: Tool.Tool<
-        ToolName,
+        N,
         {
           readonly parameters: Schema.Decoder<P>
           readonly success: Schema.Top
@@ -179,20 +194,27 @@ export const ToolsLayer = Layer.effectDiscard(
         },
         unknown
       >,
+      notFound: string | ((params: P) => string),
       run: (
         params: P
-      ) => Effect.Effect<ToolOutput, ToolFailure, ApiClient | CurrentJwt>
+      ) => Effect.Effect<
+        ToolOutput,
+        ToolFailure,
+        ApiAccess<NoInfer<N>> | CurrentJwt
+      >
     ) => {
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
       const scope = TOOL_SCOPES[tool.name]
       const target = Target.Tool({ name: tool.name, scope })
-      const failed = (
-        error: ToolFailure | Schema.SchemaError | MalformedChallenge
-      ) =>
-        Effect.as(
-          Effect.logWarning(`tool=${tool.name} failed`, error),
-          errorResult(error)
-        )
+      const failed =
+        (notFoundText: string) =>
+        (error: ToolFailure | Schema.SchemaError | MalformedChallenge) =>
+          Effect.as(
+            Effect.logWarning(`tool=${tool.name} failed`, error),
+            errorResult(error, notFoundText)
+          )
+      const notFoundFor = (params: P) =>
+        Predicate.isString(notFound) ? notFound : notFound(params)
       return Effect.flatMap(toMcpTool(tool, scope), (mcpTool) =>
         server.addTool({
           tool: mcpTool,
@@ -216,27 +238,35 @@ export const ToolsLayer = Layer.effectDiscard(
                 Option.getOrElse(() => ({})),
                 decode
               )
-              const output = yield* run(params).pipe(
-                Effect.provideService(CurrentJwt, jwt)
+              return yield* run(params).pipe(
+                Effect.provideService(CurrentJwt, jwt),
+                Effect.provideService(clientFor(tool.name), apiClient),
+                Effect.flatMap((output) =>
+                  Effect.as(
+                    Effect.log(
+                      `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
+                    ),
+                    successResult(tool, output)
+                  )
+                ),
+                Effect.catchTag(
+                  'ExternalServiceError',
+                  failed(notFoundFor(params))
+                )
               )
-              yield* Effect.log(
-                `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
-              )
-              return successResult(tool, output)
             }).pipe(
-              Effect.provide(deps),
               Effect.catchTags({
-                ExternalServiceError: failed,
-                CreatePlantRefusedError: failed,
-                SchemaError: failed,
-                MalformedChallenge: failed,
+                ExternalServiceError: failed(NO_LOOKUP),
+                CreatePlantRefusedError: failed(NO_LOOKUP),
+                SchemaError: failed(NO_LOOKUP),
+                MalformedChallenge: failed(NO_LOOKUP),
               }),
               // A bug in a tool still answers with a result: on a JSON-RPC
               // error the client marks the tool unavailable.
               Effect.catchDefect((defect) =>
                 Effect.as(
                   Effect.logError(`tool=${tool.name} died`, defect),
-                  errorResult(undefined)
+                  errorResult(undefined, NO_LOOKUP)
                 )
               )
             ),
@@ -244,14 +274,48 @@ export const ToolsLayer = Layer.effectDiscard(
       )
     }
 
-    yield* register(ListPlants, listPlantsEffect)
-    yield* register(GetPlantDetails, getPlantDetailsEffect)
-    yield* register(GetCareTasks, () => getCareTasksEffect())
-    yield* register(GetOverduePlants, () => getOverduePlantsEffect())
-    yield* register(CarePlant, carePlantEffect)
-    yield* register(CreatePlant, createPlantEffect)
-    yield* register(AskPlantQuestion, (params) =>
-      Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
+    const yourPlants = 'Lily could not find your plants.'
+    yield* register(ListPlants, yourPlants, listPlantsEffect)
+    yield* register(GetPlantDetails, PLANT_NOT_FOUND, getPlantDetailsEffect)
+    yield* register(GetCareTasks, 'Lily could not find your care tasks.', () =>
+      getCareTasksEffect()
+    )
+    yield* register(GetOverduePlants, yourPlants, () =>
+      getOverduePlantsEffect()
+    )
+    yield* register(CarePlant, PLANT_NOT_FOUND, carePlantEffect)
+    yield* register(
+      CreatePlant,
+      'Lily could not find where to add this plant.',
+      createPlantEffect
+    )
+    yield* register(
+      AskPlantQuestion,
+      'Lily could not find the plant care knowledge base.',
+      (params) =>
+        Effect.map(askPlantQuestionEffect(params), (text) => ({ text }))
+    )
+    yield* register(ListRooms, 'Lily could not find your rooms.', () =>
+      listRoomsEffect()
+    )
+    yield* register(
+      GetCareHistory,
+      ({ plantId }) =>
+        Predicate.isUndefined(plantId)
+          ? 'Lily could not find your recent care.'
+          : PLANT_NOT_FOUND,
+      getCareHistoryEffect
+    )
+    yield* register(
+      SearchPlantCatalog,
+      'Lily could not find the plant catalog.',
+      searchPlantCatalogEffect
+    )
+    yield* register(GetVacation, 'Lily could not find your vacation.', () =>
+      getVacationEffect()
+    )
+    yield* register(GetAccount, 'Lily could not find your account.', () =>
+      getAccountEffect()
     )
   })
 )

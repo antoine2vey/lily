@@ -1210,16 +1210,16 @@ export const en = {
         {
           title: 'Scopes',
           list: [
-            'plants:read: read your plants, their care schedules and what is due or overdue',
+            'plants:read: read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog',
             'plants:write: log a care action and add a plant',
             'plants:delete: delete a plant, mark a plant as dead, and delete a care log or a photo',
             'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
             "knowledge:read: search Lily's plant care knowledge base",
-            'account:read: read your profile, your settings and your subscription plan',
+            'account:read: read your profile, your settings, your vacation and your subscription plan',
             'account:write: change your reminder settings, your username and your vacation',
           ],
         },
-        'A client that asks for no scope gets all seven. No tool needs plants:delete, photos:write, account:read or account:write yet.',
+        'A client that asks for no scope gets all seven. No tool needs plants:delete, photos:write or account:write yet.',
       ],
     },
     metadata: {
@@ -1234,7 +1234,7 @@ export const en = {
     tools: {
       heading: 'Tools',
       intro:
-        'The server offers seven tools. Each one needs the scope next to it.',
+        'The server offers twelve tools. Each one needs the scope next to it.',
       columns: { tool: 'Tool', scope: 'Scope', does: 'What it does' },
       rows: [
         {
@@ -1258,6 +1258,21 @@ export const en = {
           does: 'Lists the plants that are overdue for care and what each one needs.',
         },
         {
+          tool: 'list_rooms',
+          scope: 'plants:read',
+          does: "Lists your rooms and your Canopy's rooms, with the number of plants in each.",
+        },
+        {
+          tool: 'get_care_history',
+          scope: 'plants:read',
+          does: 'Lists the care logged on one plant, newest first, or the recent care on your own plants. A plant shared in a Canopy needs its ID.',
+        },
+        {
+          tool: 'search_plant_catalog',
+          scope: 'plants:read',
+          does: "Searches Lily's plant catalog and gives the care needs of each species.",
+        },
+        {
           tool: 'care_plant',
           scope: 'plants:write',
           does: 'Logs a watering, fertilisation, misting or repotting for a plant, with optional notes.',
@@ -1271,6 +1286,16 @@ export const en = {
           tool: 'ask_plant_question',
           scope: 'knowledge:read',
           does: 'Searches the plant care knowledge base and returns advice from community and expert sources.',
+        },
+        {
+          tool: 'get_vacation',
+          scope: 'account:read',
+          does: 'Tells you whether you have a vacation set, with its first and last day.',
+        },
+        {
+          tool: 'get_account',
+          scope: 'account:read',
+          does: 'Shows your name, timezone, reminder time and notification settings, your plan and its plant limit.',
         },
       ],
     },

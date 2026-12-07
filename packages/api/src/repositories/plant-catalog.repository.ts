@@ -2,7 +2,7 @@ import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { plantCatalog } from '@lily/db/schema'
 import type { LanguageCode, Rating } from '@lily/shared'
 import { ilike, or, sql } from 'drizzle-orm'
-import { Array, Context, Effect, Layer } from 'effect'
+import { Array, Context, Effect, Layer, pipe, String } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface CatalogPlantRow {
@@ -39,6 +39,14 @@ const descriptionQuery = (lang: LanguageCode) =>
     (SELECT t.description FROM plant_catalog_translations t WHERE t.catalog_id = "plant_catalog"."id" AND t.language = ${lang}::language_code LIMIT 1),
     (SELECT t.description FROM plant_catalog_translations t WHERE t.catalog_id = "plant_catalog"."id" AND t.language = 'en' LIMIT 1)
   )`
+
+/**
+ * The ILIKE pattern for a search that finds `query` anywhere. `%`, `_` and
+ * `\` in the query match themselves, not any text, so a query of `%` does
+ * not return the whole catalog.
+ */
+export const containsPattern = (query: string): string =>
+  `%${pipe(query, String.replaceAll(/[\\%_]/g, '\\$&'))}%`
 
 const selectCatalog = (lang: LanguageCode) => ({
   id: plantCatalog.id,
@@ -99,7 +107,7 @@ export const PlantCatalogRepositoryLive = Layer.effect(
         query: string,
         lang: LanguageCode
       ) {
-        const pattern = `%${query}%`
+        const pattern = containsPattern(query)
 
         const rows = yield* db
           .select(selectCatalog(lang))

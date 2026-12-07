@@ -1,5 +1,11 @@
+import {
+  type AccessName,
+  API_ACCESS,
+  type ApiAccess,
+  clientFor,
+} from '@lily/mcp/api-access'
 import { ApiClient, type IApiClient } from '@lily/mcp/api-client'
-import { Effect, Layer } from 'effect'
+import { Array, Effect, Layer, Record } from 'effect'
 
 const emptyPaginated = {
   items: [],
@@ -11,7 +17,7 @@ const emptyPaginated = {
 
 export const createMockApiClient = (
   overrides: Partial<IApiClient> = {}
-): Layer.Layer<ApiClient> => {
+): Layer.Layer<ApiClient | ApiAccess<AccessName>> => {
   const defaults: IApiClient = {
     sendMagicLink: () => Effect.succeed({ message: 'sent' }),
     issueServiceToken: () => Effect.die(new Error('Not mocked')),
@@ -28,7 +34,24 @@ export const createMockApiClient = (
       windowDays: [],
     }),
     queryKnowledge: () => Effect.succeed({ answer: '', sources: [] }),
+    getRecentActivities: () => Effect.succeed({ items: [] }),
+    getRooms: Effect.succeed([]),
+    searchPlantCatalog: () => Effect.succeed([]),
+    getVacation: Effect.succeed({
+      status: 'none',
+      startDate: null,
+      endDate: null,
+    }),
+    getUserSettings: Effect.die(new Error('Not mocked')),
+    getSubscription: Effect.die(new Error('Not mocked')),
     refreshToken: () => Effect.die(new Error('Not mocked')),
   }
-  return Layer.succeed(ApiClient, { ...defaults, ...overrides })
+  const client = { ...defaults, ...overrides }
+  // A tool or resource run on its own reads its narrowed client.
+  return Layer.mergeAll(
+    Layer.succeed(ApiClient, client),
+    ...Array.map(Record.keys(API_ACCESS), (name) =>
+      Layer.succeed(clientFor(name), client)
+    )
+  )
 }

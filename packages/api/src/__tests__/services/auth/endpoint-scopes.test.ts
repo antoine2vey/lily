@@ -1,9 +1,12 @@
+import { mockCareLogs } from '@lily/api/__tests__/fixtures/care-logs'
 import { mockAdminUser, mockUsers } from '@lily/api/__tests__/fixtures/users'
 import {
   endpoints,
   placeholderApi,
   requestPath,
 } from '@lily/api/__tests__/http/placeholder-api'
+import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
+import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
 import { Api } from '@lily/api/api'
 import { AdminAuthBase } from '@lily/api/services/admin/middleware.impl'
@@ -13,14 +16,21 @@ import {
   Authentication,
   type EndpointScope,
 } from '@lily/api/services/auth/middleware.types'
+import { getCareLogs } from '@lily/api/services/care-logs/endpoints/get-care-logs'
+import type { AppEvent } from '@lily/api/services/event-bus/types'
 import { ServiceAuthenticationLive } from '@lily/api/services/internal/middleware.impl'
 import {
   JWTService,
   JWTServiceLive,
   type SignAccessTokenInput,
 } from '@lily/api/services/jwt/service'
-import { PlantNotAuthorizedError } from '@lily/shared'
+import { API_PREFIX, PlantNotAuthorizedError } from '@lily/shared'
 import { SCOPES_SUPPORTED, type Scope } from '@lily/shared/auth'
+import {
+  MCP_ENDPOINTS,
+  RESOURCE_ACCESS,
+  TOOL_ACCESS,
+} from '@lily/shared/auth/tool-access'
 import { failureOf } from '@lily/shared/testing'
 import {
   Array,
@@ -31,6 +41,7 @@ import {
   Order,
   pipe,
   Record,
+  String,
 } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
@@ -211,6 +222,33 @@ describe('ENDPOINT_SCOPES', () => {
   })
 })
 
+describe('TOOL_ACCESS and RESOURCE_ACCESS', () => {
+  const toolCalls = Array.flatMap(
+    [...Record.toEntries(TOOL_ACCESS), ...Record.toEntries(RESOURCE_ACCESS)],
+    ([tool, { scope, endpoints }]) =>
+      Array.map(endpoints, (endpoint) => ({ tool, endpoint, scope }))
+  )
+
+  it.each(toolCalls)(
+    '$tool calls $endpoint, whose row opens to $scope',
+    ({ endpoint, scope }) => {
+      expect(scopesOf([endpoint])).toEqual([scope])
+    }
+  )
+
+  it.each(Record.toEntries(MCP_ENDPOINTS))('%s serves %s', (name, route) => {
+    const served = pipe(
+      rows,
+      Array.filter((row) => row.name === name),
+      Array.map(
+        (row) => `${row.method} ${String.replace(API_PREFIX, '')(row.path)}`
+      )
+    )
+
+    expect(served).toEqual([route])
+  })
+})
+
 describe('scope enforcement on the wire', () => {
   let web: ReturnType<typeof placeholderApi>
   let appToken: string
@@ -382,5 +420,51 @@ describe('scope enforcement on the wire', () => {
         required: 'plants:read',
       })
     })
+  })
+})
+
+describe('a care history read on the wire', () => {
+  const plantId = '6d1e9c2a-3b4f-4a5e-8c7d-0f1a2b3c4d5e'
+  const published: AppEvent[] = []
+  let web: ReturnType<typeof placeholderApi>
+
+  beforeAll(() => {
+    web = placeholderApi(MiddlewareLive, {
+      'careLogs.getCareLogs': getCareLogs({ plantId }).pipe(
+        Effect.provide(
+          Layer.merge(
+            createMockCareLogRepository(mockCareLogs),
+            createMockEventBus({ publishedEvents: published })
+          )
+        )
+      ),
+    })
+  })
+
+  afterAll(async () => {
+    await web.dispose()
+  })
+
+  const eventsOfARead = async (token: string) => {
+    const before = published.length
+    const response = await web.handler(
+      new Request(`http://localhost${API_PREFIX}/plants/${plantId}/logs`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    )
+    expect(response.status).toBe(200)
+    return Array.drop(published, before)
+  }
+
+  it('counts a history view for an app token', async () => {
+    expect(
+      await eventsOfARead(await sign({ ...user, scopes: Option.none() }))
+    ).toEqual([{ _tag: 'CareHistoryViewed', userId: user.userId }])
+  })
+
+  it('counts no history view for a connection token', async () => {
+    expect(
+      await eventsOfARead(await scopedTokenFor(user, ['plants:read']))
+    ).toEqual([])
   })
 })
