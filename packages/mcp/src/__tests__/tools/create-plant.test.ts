@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { catalogEntry, servedCatalog } from '@lily/mcp/__tests__/mocks/catalog'
 import { canopyPlant, makePlant } from '@lily/mcp/__tests__/mocks/plant'
 import type { IApiClient } from '@lily/mcp/api-client'
 import { Connection } from '@lily/mcp/auth/resolve-user'
@@ -7,24 +8,13 @@ import {
   API_PREFIX,
   type CatalogPlant,
   ExternalServiceError,
-  type LanguageCode,
-  Rating,
 } from '@lily/shared'
 import {
   CARE_INTERVAL_MAX_DAYS,
   type EnhancedPlantCreateRequest,
 } from '@lily/shared/plant'
 import { CATALOG } from '@lily/shared/plant-catalog'
-import {
-  Array,
-  Effect,
-  Layer,
-  Option,
-  Order,
-  pipe,
-  Result,
-  String,
-} from 'effect'
+import { Array, Effect, Layer, Option, pipe, Result, String } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
@@ -73,19 +63,16 @@ const withServer = <A, E>(
     Effect.runPromise
   )
 
-const callCreatePlant = (
-  args: Record<string, unknown>,
-  createPlant: IApiClient['createPlant'],
-  client: Partial<IApiClient> = {}
+const callTool = (
+  client: Partial<IApiClient>,
+  name: string,
+  args: Record<string, unknown>
 ) =>
   withServer(
-    { ...client, createPlant },
+    client,
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer
-      const result = yield* server.callTool({
-        name: 'create_plant',
-        arguments: args,
-      })
+      const result = yield* server.callTool({ name, arguments: args })
       return {
         isError: result.isError === true,
         text: result.content
@@ -94,6 +81,12 @@ const callCreatePlant = (
       }
     })
   )
+
+const callCreatePlant = (
+  args: Record<string, unknown>,
+  createPlant: IApiClient['createPlant'],
+  client: Partial<IApiClient> = {}
+) => callTool({ ...client, createPlant }, 'create_plant', args)
 
 describe('create_plant tool', () => {
   it('creates a Canopy plant when canopy is true and names the Canopy', async () => {
@@ -269,48 +262,6 @@ describe('create_plant tool', () => {
   })
 })
 
-const catalogEntry = (
-  entry: Partial<CatalogPlant> & Pick<CatalogPlant, 'name'>
-): CatalogPlant => ({
-  id: `catalog-${entry.name}`,
-  scientificName: null,
-  family: null,
-  description: null,
-  category: null,
-  imageUrl: null,
-  wateringFrequencyDays: 7,
-  fertilizationFrequencyDays: null,
-  mistingFrequencyDays: null,
-  repottingFrequencyDays: null,
-  humidityRating: Rating.make(50),
-  lightingRating: Rating.make(50),
-  petToxicityRating: Rating.make(50),
-  wateringRating: Rating.make(50),
-  luxNeeded: null,
-  ...entry,
-})
-
-/** The catalog as `GET /plant-catalog` serves it to a user of `language`. */
-const servedCatalog = (language: LanguageCode): ReadonlyArray<CatalogPlant> =>
-  pipe(
-    CATALOG,
-    Array.map((row) =>
-      catalogEntry({
-        ...row,
-        id: `catalog-${row.scientificName}`,
-        name: row.translations[language].name,
-        description: row.translations[language].description,
-        humidityRating: Rating.make(row.humidityRating),
-        lightingRating: Rating.make(row.lightingRating),
-        petToxicityRating: Rating.make(row.petToxicityRating),
-        wateringRating: Rating.make(row.wateringRating),
-      })
-    ),
-    Array.sort(
-      Order.mapInput(Order.String, (entry: CatalogPlant) => entry.name)
-    )
-  )
-
 const catalogAnswering = (
   entries: ReadonlyArray<CatalogPlant>,
   queries: Array<string | undefined> = []
@@ -321,26 +272,28 @@ const catalogAnswering = (
   },
 })
 
+const catalogFailure = (statusCode: number | undefined) =>
+  new ExternalServiceError({
+    service: 'lily-api',
+    method: 'GET',
+    url: `http://api-withlily.railway.internal:3000${API_PREFIX}/plant-catalog`,
+    ...(statusCode === undefined ? {} : { statusCode }),
+    message: 'StatusCode: non 2xx status code (GET)',
+  })
+
 const catalogFailing = (
   statusCode: number | undefined
 ): Partial<IApiClient> => ({
-  searchPlantCatalog: () =>
-    Effect.fail(
-      new ExternalServiceError({
-        service: 'lily-api',
-        method: 'GET',
-        url: `http://api-withlily.railway.internal:3000${API_PREFIX}/plant-catalog`,
-        ...(statusCode === undefined ? {} : { statusCode }),
-        message: 'StatusCode: non 2xx status code (GET)',
-      })
-    ),
+  searchPlantCatalog: () => Effect.fail(catalogFailure(statusCode)),
 })
+
+const ADDED_ID = '0b6a7c1e-3f4d-4e8a-9c2b-5d6e7f8a9b0c'
 
 const recording =
   (sent: EnhancedPlantCreateRequest[]) =>
   (body: EnhancedPlantCreateRequest) => {
     sent.push(body)
-    return Effect.succeed(makePlant({ name: body.name }))
+    return Effect.succeed(makePlant({ id: ADDED_ID, name: body.name }))
   }
 
 const addWithSpecies = async (
@@ -523,8 +476,9 @@ describe('create_plant with a species', () => {
     expect(result.text).toBe(
       [
         'No exact catalog match was found for "Rose", so Lily did not add the plant.',
-        'Close catalog entries: **Rosemary** (_Salvia rosmarinus_).',
-        "Ask the user which one this plant is. Then call create_plant again with that entry's exact name as species to add the plant with the entry's care, or without species to add it by its name with your values.",
+        'Close catalog entries, each with the species to send for it:',
+        '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
+        'Ask the user which one this plant is. Then call create_plant again with the species shown for that entry to add the plant with its care, or without species to add it by its name with your values.',
       ].join('\n')
     )
   })
@@ -539,49 +493,40 @@ describe('create_plant with a species', () => {
 
       expect(result.sent).toEqual([BY_NAME_ONLY])
       expect(result.text).toContain(
-        `No exact catalog match was found for "${species}", and no catalog entry is close, so Lily added the plant with your values, without catalog care.`
+        `No exact catalog match was found for "${species}", and no catalog entry is close, so Lily added the plant with your values, without catalog care.\nTo change its care, call update_plant with ID ${ADDED_ID}. Calling create_plant for it again would add a second plant.`
       )
     }
   )
 
-  it('lists entries close by name before entries close by family or category, five at most', async () => {
-    const entries = [
-      catalogEntry({ name: 'Aardvark', category: 'Ivy' }),
-      ...Array.map(['Ivy A', 'Ivy B', 'Ivy C', 'Ivy D', 'Ivy E'], (name) =>
-        catalogEntry({ name })
-      ),
-    ]
-
-    const result = await addWithSpecies('ivy', catalogAnswering(entries))
-
-    expect(result.text).toContain(
-      'Close catalog entries: **Ivy A**, **Ivy B**, **Ivy C**, **Ivy D**, **Ivy E**.'
-    )
-  })
-
-  it('lists an entry close by its family or category when no name is close', async () => {
+  it('names the common name to send for an entry without a scientific name', async () => {
     const result = await addWithSpecies(
       'ivy',
       catalogAnswering([catalogEntry({ name: 'Aardvark', family: 'Ivyaceae' })])
     )
 
-    expect(result.text).toContain('Close catalog entries: **Aardvark**.')
+    expect(result.text).toContain('- **Aardvark**: species `Aardvark`')
   })
 
   it.each([
     [
       429,
-      'The plant catalog is busy, so Lily did not check "Nephrolepis" and added the plant by its name, without catalog care. Retry the species in a moment.',
+      'The plant catalog is busy, so Lily did not check "Nephrolepis" and added the plant by its name, without catalog care.',
     ],
-    [401, 'Lily refused the catalog lookup, so it did not check "Nephrolepis"'],
-    [403, 'Lily refused the catalog lookup, so it did not check "Nephrolepis"'],
+    [
+      401,
+      'Lily refused the catalog lookup, so it did not check "Nephrolepis" and added the plant by its name, without catalog care.',
+    ],
+    [
+      403,
+      'Lily refused the catalog lookup, so it did not check "Nephrolepis" and added the plant by its name, without catalog care.',
+    ],
     [
       500,
-      'Lily could not reach its plant catalog, so it did not check "Nephrolepis"',
+      'Lily could not reach its plant catalog, so it did not check "Nephrolepis" and added the plant by its name, without catalog care.',
     ],
     [
       undefined,
-      'Lily could not reach its plant catalog, so it did not check "Nephrolepis"',
+      'Lily could not reach its plant catalog, so it did not check "Nephrolepis" and added the plant by its name, without catalog care.',
     ],
   ])(
     'adds the plant by its name when the catalog answers %s, and says why it was not checked',
@@ -593,8 +538,10 @@ describe('create_plant with a species', () => {
 
       expect(result.sent).toEqual([BY_NAME_ONLY])
       expect(result.isError).toBe(false)
-      expect(result.text).toContain(line)
-      expect(result.text).not.toContain('railway.internal')
+      expect(result.text).toContain(
+        `${line}\nTo change its care, call update_plant with ID ${ADDED_ID}. Calling create_plant for it again would add a second plant.`
+      )
+      expect(result.text).not.toMatch(/retry|railway\.internal/i)
     }
   )
 
@@ -608,7 +555,76 @@ describe('create_plant with a species', () => {
     )
 
     expect(queries).toEqual([])
-    expect(result.text).not.toContain('catalog')
+    expect(result.text).not.toMatch(/catalog care|matched|close/i)
+  })
+
+  it('adds the plant by its name when the catalog has no entries, and says so', async () => {
+    const result = await addWithSpecies('Nephrolepis', catalogAnswering([]))
+
+    expect(result.sent).toEqual([BY_NAME_ONLY])
+    expect(result.text).toContain(
+      'Lily\'s plant catalog has no entries, so it did not check "Nephrolepis" and added the plant by its name, without catalog care.'
+    )
+  })
+
+  it.each([
+    [
+      'the catalog fails',
+      catalogFailing(500),
+      'Dieffenbachia seguine',
+      true,
+      0,
+      'marked safe for cats and dogs only because you said it is',
+    ],
+    [
+      'no entry is close',
+      catalogAnswering(servedCatalog('en')),
+      'Unknownus plantus',
+      false,
+      100,
+      'not marked safe for cats and dogs, because you said it is not',
+    ],
+    [
+      'no species is given',
+      catalogAnswering(servedCatalog('en')),
+      undefined,
+      undefined,
+      100,
+      'not marked safe for cats and dogs, because you did not say it is',
+    ],
+  ] as const)(
+    'stores the pet safety the model gave when %s, and says Lily did not check it',
+    async (_, client, species, petSafe, rating, stored) => {
+      const sent: EnhancedPlantCreateRequest[] = []
+
+      const result = await callCreatePlant(
+        {
+          name: 'My plant',
+          wateringFrequencyDays: 7,
+          ...(species === undefined ? {} : { species }),
+          ...(petSafe === undefined ? {} : { petSafe }),
+        },
+        recording(sent),
+        client
+      )
+
+      expect(Array.map(sent, (body) => body.petToxicityRating)).toEqual([
+        rating,
+      ])
+      expect(result.text).toContain(
+        `Lily did not check pet safety against its catalog, so the plant is ${stored}.`
+      )
+    }
+  )
+
+  it('says nothing of unchecked pet safety when the catalog matched', async () => {
+    const result = await addWithSpecies(
+      'Dieffenbachia seguine',
+      catalogAnswering(servedCatalog('en')),
+      { petSafe: true }
+    )
+
+    expect(result.text).not.toContain('did not check pet safety')
   })
 
   it('takes every interval of every catalog species', async () => {
@@ -787,7 +803,7 @@ describe('create_plant with a species', () => {
     ).toEqual(
       Option.some([
         expect.stringMatching(
-          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*takes no image.*three outcomes.*exactly the scientific name.*entry's care.*close catalog entries exist, Lily adds nothing.*up to five.*ask the user.*exact name, or without species.*no entry is close, or Lily cannot read its catalog, Lily adds the plant/
+          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*takes no image.*three outcomes.*exactly the scientific name.*entry's care.*close catalog entries exist, Lily adds nothing.*up to five.*each with the species to send.*ask the user.*again with that species, or without species.*no entry is close, or Lily cannot read its catalog, Lily adds the plant.*update_plant.*do not call create_plant for it again/
         ),
         ['name', 'wateringFrequencyDays'],
         expect.objectContaining({
@@ -846,17 +862,118 @@ describe('create_plant after a near miss', () => {
 
       expect(plants).toEqual([BY_NAME_ONLY])
       expect(queries).toEqual([undefined])
-      expect(retry.text).not.toContain('catalog')
+      expect(retry.text).not.toMatch(/catalog care|matched|close/i)
     }
   )
 
-  it('adds the plant by its name when the catalog fails, so no retry is needed', async () => {
-    const { plants, add } = account(catalogFailing(503))
+  it('adds one plant when the catalog is busy, then answers, and the model does what the first answer says', async () => {
+    const plants: EnhancedPlantCreateRequest[] = []
+    const updates: Array<readonly [string, unknown]> = []
+    let reads = 0
+    const client: Partial<IApiClient> = {
+      searchPlantCatalog: () => {
+        reads += 1
+        return reads === 1
+          ? Effect.fail(catalogFailure(429))
+          : Effect.succeed(servedCatalog('en'))
+      },
+      createPlant: recording(plants),
+      updatePlant: (plantId, body) => {
+        updates.push([plantId, body])
+        return Effect.succeed(makePlant({ id: plantId }))
+      },
+    }
+    const first = {
+      name: 'My rosemary',
+      wateringFrequencyDays: 7,
+      species: 'Rosemary',
+    }
 
-    expect(plants).toHaveLength(0)
-    const result = await add({ species: 'Rose' })
+    const answer = await callTool(client, 'create_plant', first)
+    expect(plants).toHaveLength(1)
+    const next = callTheAnswerAsks(answer.text, first)
+    await callTool(client, next.name, next.arguments)
 
-    expect(plants).toEqual([BY_NAME_ONLY])
-    expect(result.text).toContain('Lily could not reach its plant catalog')
+    expect(next.name).toBe('update_plant')
+    expect(plants).toHaveLength(1)
+    expect(updates).toEqual([[ADDED_ID, { fertilizationFrequencyDays: 30 }]])
   })
+})
+
+/**
+ * The call a model makes after an answer: a retry when the answer invites
+ * one, else the update the answer names.
+ */
+const callTheAnswerAsks = (
+  text: string,
+  previous: Record<string, unknown>
+): { readonly name: string; readonly arguments: Record<string, unknown> } =>
+  pipe(
+    String.match(/retry/i)(text),
+    Option.map(() => ({ name: 'create_plant', arguments: previous })),
+    Option.orElse(() =>
+      Option.map(
+        String.match(/call update_plant with ID ([0-9a-f-]+)\./)(text),
+        ([, plantId]) => ({
+          name: 'update_plant',
+          arguments: { plantId, fertilizationFrequencyDays: 30 },
+        })
+      )
+    ),
+    Option.getOrThrowWith(
+      () => new Error(`The answer asks for no call: ${text}`)
+    )
+  )
+
+const CANDIDATE_LINE = /^- (\*\*(.+)\*\* \(_(.+)_\)): species `(.+)`$/m
+
+const unescaped = String.replaceAll(/\\(.)/g, '$1')
+
+describe('create_plant with a candidate it printed', () => {
+  it.each(['en', 'fr'] as const)(
+    "on a %s account, adds one plant with the entry's care for each way the model can pass back each candidate",
+    async (language) => {
+      const catalog = servedCatalog(language)
+
+      const passedBack = await Effect.runPromise(
+        Effect.forEach(catalog, (entry) =>
+          Effect.promise(async () => {
+            const nearMiss = await addWithSpecies(
+              `${entry.name} Hybrid`,
+              catalogAnswering([entry])
+            )
+            const [, markdown = '', common = '', scientific = '', exact = ''] =
+              Option.getOrElse(
+                String.match(CANDIDATE_LINE)(nearMiss.text),
+                () => []
+              )
+            const forms = [
+              exact,
+              `${unescaped(common)} (${unescaped(scientific)})`,
+              markdown,
+            ]
+            const added = await Promise.all(
+              Array.map(forms, (species) =>
+                addWithSpecies(species, catalogAnswering(catalog))
+              )
+            )
+            return [
+              nearMiss.sent.length,
+              Array.map(added, ({ sent }) =>
+                Array.map(sent, (body) => body.description)
+              ),
+            ] as const
+          })
+        )
+      )
+
+      expect(passedBack).toEqual(
+        Array.map(
+          catalog,
+          (entry) =>
+            [0, Array.replicate([entry.description ?? undefined], 3)] as const
+        )
+      )
+    }
+  )
 })

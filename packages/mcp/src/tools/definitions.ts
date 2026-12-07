@@ -148,7 +148,7 @@ export const FrequencyDays = Schema.Int.check(
 
 export const CreatePlant = Tool.make('create_plant', {
   description:
-    "Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. This tool takes no image. A species has one of three outcomes. If it is exactly the scientific name or a common name in any language of a Lily catalog entry, ignoring case, accents, surrounding punctuation and a quoted cultivar, Lily adds the plant with that entry's care. If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them: ask the user which one it is, then call create_plant again with that entry's exact name, or without species to add the plant by its name with your values. If no entry is close, or Lily cannot read its catalog, Lily adds the plant with your values and says why. Without species, Lily adds the plant with your values and does not read the catalog.",
+    "Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. This tool takes no image. A species has one of three outcomes. If it is exactly the scientific name or a common name in any language of a Lily catalog entry, ignoring case, accents and punctuation, Lily adds the plant with that entry's care. A scientific name followed by a quoted cultivar, as in \"Epipremnum aureum 'Marble Queen'\", counts as that scientific name. If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them, each with the species to send for it: ask the user which one it is, then call create_plant again with that species, or without species to add the plant by its name with your values. If no entry is close, or Lily cannot read its catalog, Lily adds the plant with your values and says why: change its care with update_plant, and do not call create_plant for it again. Without species, Lily adds the plant with your values and does not read the catalog.",
   parameters: Schema.Struct({
     name: storedText(
       `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`
@@ -165,7 +165,7 @@ export const CreatePlant = Tool.make('create_plant', {
     }),
     species: Schema.optionalKey(
       Schema.String.annotate({
-        description: `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Only an exact catalog name applies catalog care, and the result names the name that matched. A near miss adds nothing and lists close entries. Leave it out to add the plant by its name without the catalog.`,
+        description: `The species, by its scientific or common name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa" or "pothos". Only an exact catalog name applies catalog care, and the result names the name that matched. A near miss adds nothing and lists close entries with the species to send for each. Leave it out to add the plant by its name without the catalog.`,
       }).pipe(
         Schema.decodeTo(
           Schema.Trim.check(
@@ -177,7 +177,7 @@ export const CreatePlant = Tool.make('create_plant', {
     ),
     petSafe: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        "True when the plant is safe for cats and dogs. Without it, a plant matched in the catalog takes the catalog's pet safety, and any other plant is not marked safe.",
+        "True when the plant is safe for cats and dogs. A plant matched in the catalog takes the catalog's pet safety when it is left out or when the catalog rates the species toxic. Any other plant keeps the value you give, unchecked, and is not marked safe without it.",
     }),
     canopy: Schema.optionalKey(Schema.Boolean).annotate({
       description:

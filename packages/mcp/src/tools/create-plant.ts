@@ -1,6 +1,16 @@
 import { clientFor } from '@lily/mcp/api-access'
 import { FrequencyDays } from '@lily/mcp/tools/definitions'
-import { escapeInlineMarkdown, ownershipSuffix } from '@lily/mcp/tools/markdown'
+import {
+  escapeInlineMarkdown,
+  inlineCode,
+  ownershipSuffix,
+} from '@lily/mcp/tools/markdown'
+import {
+  type CatalogFailure,
+  type CatalogName,
+  matchSpecies,
+  SpeciesMatch,
+} from '@lily/mcp/tools/species-match'
 import {
   type CatalogPlant,
   type ExternalServiceError,
@@ -10,20 +20,7 @@ import {
   PET_TOXICITY_RATING,
 } from '@lily/shared'
 import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
-import { CATALOG } from '@lily/shared/plant-catalog'
-import {
-  Array,
-  Data,
-  Effect,
-  Match,
-  Option,
-  Order,
-  Predicate,
-  pipe,
-  Record,
-  Schema,
-  String,
-} from 'effect'
+import { Array, Effect, Match, Option, Predicate, pipe, Schema } from 'effect'
 
 export class CreatePlantRefusedError extends Schema.TaggedError<
   CreatePlantRefusedError,
@@ -31,170 +28,6 @@ export class CreatePlantRefusedError extends Schema.TaggedError<
 >()('CreatePlantRefusedError', { message: Schema.String }) {}
 
 const BRIGHT_INDIRECT_LUX = LUMINOSITY_LUX_VALUES[3]
-
-const MAX_CANDIDATES = 5
-
-/**
- * A name the catalog holds for an entry: its scientific name, the common name
- * the API serves in the user's language, or the common name in a language.
- */
-interface CatalogName {
-  readonly name: string
-  readonly kind: 'scientific' | 'common' | LanguageCode
-}
-
-type CatalogFailure = 'busy' | 'refused' | 'unreachable'
-
-/**
- * What the catalog says about a species. Only `Close` adds no plant: the
- * model asks the user which entry it is, then calls again.
- */
-type SpeciesMatch = Data.TaggedEnum<{
-  Found: { readonly entry: CatalogPlant; readonly by: CatalogName }
-  Close: { readonly candidates: Array.NonEmptyReadonlyArray<CatalogPlant> }
-  NotFound: {}
-  NotChecked: { readonly failure: CatalogFailure }
-}>
-
-const SpeciesMatch = Data.taggedEnum<SpeciesMatch>()
-
-const QUOTED_CULTIVAR = /\s+['‘’"“”][^'‘’"“”]*['‘’"“”]/gu
-
-/**
- * The words of a name without case, accents, punctuation or a quoted
- * cultivar: "Epipremnum aureum 'Marble Queen'" reads "epipremnum aureum".
- */
-const wordsOf = (text: string): ReadonlyArray<string> =>
-  pipe(
-    text,
-    String.normalize('NFKD'),
-    String.replaceAll(/\p{M}/gu, ''),
-    String.toLowerCase,
-    String.replaceAll('œ', 'oe'),
-    String.replaceAll('æ', 'ae'),
-    String.replaceAll(QUOTED_CULTIVAR, ' '),
-    String.split(/[^\p{L}\p{N}]+/u),
-    Array.filter(String.isNonEmpty)
-  )
-
-const normalized = (text: string): string => Array.join(wordsOf(text), ' ')
-
-/** Words of catalog names that tell no species apart. */
-const GENERIC_WORDS: ReadonlyArray<string> = ['plant', 'plante', 'of', 'de']
-
-const telling = (words: ReadonlyArray<string>): ReadonlyArray<string> =>
-  Array.filter(words, (word) => !Array.contains(GENERIC_WORDS, word))
-
-const translationsOf = (entry: CatalogPlant): ReadonlyArray<CatalogName> =>
-  pipe(
-    Array.findFirst(
-      CATALOG,
-      (row) => row.scientificName === entry.scientificName
-    ),
-    Option.map(({ translations }) =>
-      Array.map(
-        Record.toEntries(translations),
-        ([language, { name }]): CatalogName => ({ name, kind: language })
-      )
-    ),
-    Option.getOrElse((): ReadonlyArray<CatalogName> => [])
-  )
-
-/** Every name of an entry, the scientific name first. */
-const namesOf = (entry: CatalogPlant): ReadonlyArray<CatalogName> => [
-  ...Option.toArray(
-    Option.map(
-      Option.fromNullishOr(entry.scientificName),
-      (name): CatalogName => ({ name, kind: 'scientific' })
-    )
-  ),
-  { name: entry.name, kind: 'common' },
-  ...translationsOf(entry),
-]
-
-/** Two words of which one is the other, or starts it with 3 letters or more. */
-const related = (a: string, b: string): boolean =>
-  a === b ||
-  (Math.min(a.length, b.length) >= 3 &&
-    (String.startsWith(b)(a) || String.startsWith(a)(b)))
-
-/**
- * How close an entry is to the asked words: 2 for each word that relates to a
- * word of one of its names, 1 for one that relates only to its family or
- * category.
- */
-const closeness = (
-  asked: ReadonlyArray<string>,
-  entry: CatalogPlant
-): number => {
-  const nameWords = telling(
-    Array.flatMap(namesOf(entry), ({ name }) => wordsOf(name))
-  )
-  const groupWords = Array.flatMap(
-    Array.filter([entry.family, entry.category], Predicate.isNotNull),
-    wordsOf
-  )
-  const relatesTo = (words: ReadonlyArray<string>) => (word: string) =>
-    Array.some(words, (other) => related(word, other))
-  return Array.reduce(asked, 0, (total, word) =>
-    Match.value(word).pipe(
-      Match.when(relatesTo(nameWords), () => total + 2),
-      Match.when(relatesTo(groupWords), () => total + 1),
-      Match.orElse(() => total)
-    )
-  )
-}
-
-interface Scored {
-  readonly entry: CatalogPlant
-  readonly score: number
-}
-
-const byCloseness = Order.combine(
-  Order.flip(Order.mapInput(Order.Number, ({ score }: Scored) => score)),
-  Order.mapInput(Order.String, ({ entry }: Scored) => entry.name)
-)
-
-const candidatesFor = (
-  species: string,
-  entries: ReadonlyArray<CatalogPlant>
-): ReadonlyArray<CatalogPlant> =>
-  pipe(
-    entries,
-    Array.map(
-      (entry): Scored => ({
-        entry,
-        score: closeness(telling(wordsOf(species)), entry),
-      })
-    ),
-    Array.filter(({ score }) => score > 0),
-    Array.sort(byCloseness),
-    Array.take(MAX_CANDIDATES),
-    Array.map(({ entry }) => entry)
-  )
-
-/**
- * The entry one of whose names is exactly the species, once both are
- * normalized. Any other species finds no entry, at most candidates.
- */
-const matchSpecies = (
-  species: string,
-  entries: ReadonlyArray<CatalogPlant>
-): SpeciesMatch =>
-  pipe(
-    Array.findFirst(entries, (entry) =>
-      Array.findFirst(
-        namesOf(entry),
-        ({ name }) => normalized(name) === normalized(species)
-      ).pipe(Option.map((by) => SpeciesMatch.Found({ entry, by })))
-    ),
-    Option.getOrElse(() =>
-      Array.match(candidatesFor(species, entries), {
-        onEmpty: () => SpeciesMatch.NotFound(),
-        onNonEmpty: (candidates) => SpeciesMatch.Close({ candidates }),
-      })
-    )
-  )
 
 const failureOf = (error: ExternalServiceError): CatalogFailure =>
   Match.value(error.statusCode).pipe(
@@ -320,7 +153,7 @@ const notCheckedLine = (failure: CatalogFailure, asked: string): string =>
     Match.when(
       'busy',
       () =>
-        `The plant catalog is busy, so Lily did not check ${asked} and added the plant by its name, without catalog care. Retry the species in a moment.`
+        `The plant catalog is busy, so Lily did not check ${asked} and added the plant by its name, without catalog care.`
     ),
     Match.when(
       'refused',
@@ -332,32 +165,77 @@ const notCheckedLine = (failure: CatalogFailure, asked: string): string =>
       () =>
         `Lily could not reach its plant catalog, so it did not check ${asked} and added the plant by its name, without catalog care.`
     ),
+    Match.when(
+      'empty',
+      () =>
+        `Lily's plant catalog has no entries, so it did not check ${asked} and added the plant by its name, without catalog care.`
+    ),
     Match.exhaustive
   )
 
-const speciesLines = (
+const quoted = (species: string): string => `"${escapeInlineMarkdown(species)}"`
+
+const speciesToSend = (entry: CatalogPlant): string =>
+  Option.getOrElse(Option.fromNullishOr(entry.scientificName), () => entry.name)
+
+const closeLines = (
+  species: string,
+  candidates: ReadonlyArray<CatalogPlant>
+): ReadonlyArray<string> => [
+  `No exact catalog match was found for ${quoted(species)}, so Lily did not add the plant.`,
+  'Close catalog entries, each with the species to send for it:',
+  ...Array.map(
+    candidates,
+    (entry) =>
+      `- ${entryName(entry)}: species ${inlineCode(speciesToSend(entry))}`
+  ),
+  'Ask the user which one this plant is. Then call create_plant again with the species shown for that entry to add the plant with its care, or without species to add it by its name with your values.',
+]
+
+const keepThisPlant = (plantId: string): string =>
+  `To change its care, call update_plant with ID ${plantId}. Calling create_plant for it again would add a second plant.`
+
+const addedLines = (
   species: string,
   match: SpeciesMatch,
+  plantId: string,
   wateringDays: number,
   petSafe: boolean | undefined
 ): ReadonlyArray<string> => {
-  const asked = `"${escapeInlineMarkdown(species)}"`
+  const asked = quoted(species)
   return SpeciesMatch.$match(match, {
     Found: ({ entry, by }) => [
       `Matched ${entryName(entry)} in the Lily catalog by ${matchedBy(by)}.`,
       ...careLines(entry, wateringDays, petSafe),
     ],
-    Close: ({ candidates }) => [
-      `No exact catalog match was found for ${asked}, so Lily did not add the plant.`,
-      `Close catalog entries: ${Array.join(Array.map(candidates, entryName), ', ')}.`,
-      "Ask the user which one this plant is. Then call create_plant again with that entry's exact name as species to add the plant with the entry's care, or without species to add it by its name with your values.",
-    ],
+    Close: ({ candidates }) => closeLines(species, candidates),
     NotFound: () => [
       `No exact catalog match was found for ${asked}, and no catalog entry is close, so Lily added the plant with your values, without catalog care.`,
+      keepThisPlant(plantId),
     ],
-    NotChecked: ({ failure }) => [notCheckedLine(failure, asked)],
+    NotChecked: ({ failure }) => [
+      notCheckedLine(failure, asked),
+      keepThisPlant(plantId),
+    ],
   })
 }
+
+const uncheckedPetSafety = (petSafe: boolean | undefined): string =>
+  `Lily did not check pet safety against its catalog, so the plant is ${Match.value(
+    petSafe
+  ).pipe(
+    Match.when(
+      true,
+      () => 'marked safe for cats and dogs only because you said it is'
+    ),
+    Match.when(
+      false,
+      () => 'not marked safe for cats and dogs, because you said it is not'
+    ),
+    Match.orElse(
+      () => 'not marked safe for cats and dogs, because you did not say it is'
+    )
+  )}.`
 
 export const createPlantEffect = Effect.fn('MCP.createPlant')(
   function* (params: {
@@ -386,22 +264,20 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
         ),
     })
 
-    const lines = Option.match(lookup, {
-      onNone: (): ReadonlyArray<string> => [],
-      onSome: ({ species, match }) =>
-        speciesLines(
-          species,
-          match,
-          params.wateringFrequencyDays,
-          params.petSafe
-        ),
-    })
-
-    if (
-      Option.exists(lookup, ({ match }) => SpeciesMatch.$is('Close')(match))
-    ) {
-      return { text: Array.join(lines, '\n') }
+    const nearMiss = Option.flatMap(lookup, ({ species, match }) =>
+      SpeciesMatch.$is('Close')(match)
+        ? Option.some(closeLines(species, match.candidates))
+        : Option.none()
+    )
+    if (Option.isSome(nearMiss)) {
+      return { text: Array.join(nearMiss.value, '\n') }
     }
+
+    const found = Option.flatMap(lookup, ({ match }) =>
+      SpeciesMatch.$is('Found')(match)
+        ? Option.some(match.entry)
+        : Option.none()
+    )
 
     const plant = yield* apiClient
       .createPlant({
@@ -409,18 +285,10 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
         wateringFrequencyDays: params.wateringFrequencyDays,
         luxNeeded: BRIGHT_INDIRECT_LUX,
         petToxicityRating: petToxicity(params.petSafe),
-        ...pipe(
-          lookup,
-          Option.flatMap(({ match }) =>
-            SpeciesMatch.$is('Found')(match)
-              ? Option.some(match.entry)
-              : Option.none()
-          ),
-          Option.match({
-            onNone: () => ({}),
-            onSome: (entry) => careFrom(entry, params.petSafe),
-          })
-        ),
+        ...Option.match(found, {
+          onNone: () => ({}),
+          onSome: (entry) => careFrom(entry, params.petSafe),
+        }),
         owner: canopy ? 'canopy' : 'me',
       })
       .pipe(
@@ -455,7 +323,18 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
       text: Array.join(
         [
           `Added **${escapeInlineMarkdown(plant.name)}**${ownershipSuffix(plant)} (ID: ${plant.id}). Watering every ${params.wateringFrequencyDays} days, starting today.`,
-          ...lines,
+          ...Option.match(lookup, {
+            onNone: (): ReadonlyArray<string> => [],
+            onSome: ({ species, match }) =>
+              addedLines(
+                species,
+                match,
+                plant.id,
+                params.wateringFrequencyDays,
+                params.petSafe
+              ),
+          }),
+          ...(Option.isNone(found) ? [uncheckedPetSafety(params.petSafe)] : []),
         ],
         '\n'
       ),
