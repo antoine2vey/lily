@@ -466,7 +466,6 @@ describe('create_plant with a species', () => {
     ['Aster', ['String of Pearls']],
     ['Lily', ['Peace Lily']],
     ['Grass', ['Spider Plant']],
-    ['a', []],
     [
       'Tropical',
       [
@@ -494,17 +493,17 @@ describe('create_plant with a species', () => {
     ['Golden pothos', ['Pothos']],
     ["Pothos N'Joy", ['Pothos']],
   ] as const)(
-    'applies no catalog care for %s, which no catalog name is, and lists %j',
+    'adds no plant for %s, which no catalog name is, and lists %j',
     async (species, candidates) => {
       const result = await addWithSpecies(
         species,
         catalogAnswering(servedCatalog('en'))
       )
 
-      expect(result.sent).toEqual([BY_NAME_ONLY])
+      expect(result.sent).toEqual([])
       expect(result.isError).toBe(false)
       expect(result.text).toContain(
-        `No exact catalog match was found for "${species}"`
+        `No exact catalog match was found for "${species}", so Lily did not add the plant.`
       )
       expect(
         Array.map(
@@ -515,7 +514,7 @@ describe('create_plant with a species', () => {
     }
   )
 
-  it('tells the model how to give the plant a candidate care', async () => {
+  it('tells the model to ask the user, then call again with an exact name or without species', async () => {
     const result = await addWithSpecies(
       'Rose',
       catalogAnswering(servedCatalog('en'))
@@ -523,25 +522,27 @@ describe('create_plant with a species', () => {
 
     expect(result.text).toBe(
       [
-        'Added **My plant** (ID: plant-1). Watering every 7 days, starting today.',
-        'No exact catalog match was found for "Rose", so Lily added the plant with your values, without catalog care.',
+        'No exact catalog match was found for "Rose", so Lily did not add the plant.',
         'Close catalog entries: **Rosemary** (_Salvia rosmarinus_).',
-        "Ask the user whether one of them is this plant. create_plant with that entry's exact name adds the plant again with the entry's care.",
+        "Ask the user which one this plant is. Then call create_plant again with that entry's exact name as species to add the plant with the entry's care, or without species to add it by its name with your values.",
       ].join('\n')
     )
   })
 
-  it('says no entry is close when none is', async () => {
-    const result = await addWithSpecies(
-      'Unknownus plantus',
-      catalogAnswering(servedCatalog('en'))
-    )
+  it.each(['a', 'Unknownus plantus'])(
+    'adds %s by its name when no entry is close, and says so',
+    async (species) => {
+      const result = await addWithSpecies(
+        species,
+        catalogAnswering(servedCatalog('en'))
+      )
 
-    expect(result.sent).toEqual([BY_NAME_ONLY])
-    expect(result.text).toContain(
-      'No exact catalog match was found for "Unknownus plantus", and no catalog entry is close, so Lily added the plant with your values, without catalog care.'
-    )
-  })
+      expect(result.sent).toEqual([BY_NAME_ONLY])
+      expect(result.text).toContain(
+        `No exact catalog match was found for "${species}", and no catalog entry is close, so Lily added the plant with your values, without catalog care.`
+      )
+    }
+  )
 
   it('lists entries close by name before entries close by family or category, five at most', async () => {
     const entries = [
@@ -786,7 +787,7 @@ describe('create_plant with a species', () => {
     ).toEqual(
       Option.some([
         expect.stringMatching(
-          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*only when species is exactly.*up to five.*ask the user.*takes no image/
+          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*takes no image.*three outcomes.*exactly the scientific name.*entry's care.*close catalog entries exist, Lily adds nothing.*up to five.*ask the user.*exact name, or without species.*no entry is close, or Lily cannot read its catalog, Lily adds the plant/
         ),
         ['name', 'wateringFrequencyDays'],
         expect.objectContaining({
@@ -795,5 +796,67 @@ describe('create_plant with a species', () => {
         }),
       ])
     )
+  })
+})
+
+describe('create_plant after a near miss', () => {
+  const account = (client: Partial<IApiClient>) => {
+    const plants: EnhancedPlantCreateRequest[] = []
+    return {
+      plants,
+      add: (args: Record<string, unknown>) =>
+        callCreatePlant(
+          { name: 'My plant', wateringFrequencyDays: 7, ...args },
+          recording(plants),
+          client
+        ),
+    }
+  }
+
+  it.each([
+    ['Rose', 'Rosemary', 'Herb'],
+    ['Tropical', 'Calathea orbifolia', 'Tropical'],
+  ])(
+    'adds nothing for %s, then exactly one plant with catalog care for the exact name %s',
+    async (nearMiss, exact, category) => {
+      const { plants, add } = account(catalogAnswering(servedCatalog('en')))
+
+      expect(plants).toHaveLength(0)
+      await add({ species: nearMiss })
+      expect(plants).toHaveLength(0)
+      const retry = await add({ species: exact })
+
+      expect(Array.map(plants, (body) => body.category)).toEqual([category])
+      expect(retry.text).toContain('in the Lily catalog by its')
+    }
+  )
+
+  it.each(['Rose', 'Tropical'])(
+    'adds nothing for %s, then exactly one plant by its name without species',
+    async (nearMiss) => {
+      const queries: Array<string | undefined> = []
+      const { plants, add } = account(
+        catalogAnswering(servedCatalog('en'), queries)
+      )
+
+      expect(plants).toHaveLength(0)
+      await add({ species: nearMiss })
+      expect(plants).toHaveLength(0)
+      const retry = await add({})
+
+      expect(plants).toEqual([BY_NAME_ONLY])
+      expect(queries).toEqual([undefined])
+      expect(retry.text).not.toContain('catalog')
+    }
+  )
+
+  it('adds the plant by its name when the catalog fails, so no retry is needed', async () => {
+    const { plants, add } = account(catalogFailing(503))
+
+    expect(plants).toHaveLength(0)
+    const result = await add({ species: 'Rose' })
+
+    expect(plants).toEqual([BY_NAME_ONLY])
+    expect(result.text).toContain('Lily could not reach its plant catalog')
   })
 })

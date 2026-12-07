@@ -45,10 +45,14 @@ interface CatalogName {
 
 type CatalogFailure = 'busy' | 'refused' | 'unreachable'
 
-/** What the catalog says about a species. */
+/**
+ * What the catalog says about a species. Only `Close` adds no plant: the
+ * model asks the user which entry it is, then calls again.
+ */
 type SpeciesMatch = Data.TaggedEnum<{
   Found: { readonly entry: CatalogPlant; readonly by: CatalogName }
-  NotFound: { readonly candidates: ReadonlyArray<CatalogPlant> }
+  Close: { readonly candidates: Array.NonEmptyReadonlyArray<CatalogPlant> }
+  NotFound: {}
   NotChecked: { readonly failure: CatalogFailure }
 }>
 
@@ -171,7 +175,7 @@ const candidatesFor = (
 
 /**
  * The entry one of whose names is exactly the species, once both are
- * normalized. Any other species finds no entry, only candidates.
+ * normalized. Any other species finds no entry, at most candidates.
  */
 const matchSpecies = (
   species: string,
@@ -185,7 +189,10 @@ const matchSpecies = (
       ).pipe(Option.map((by) => SpeciesMatch.Found({ entry, by })))
     ),
     Option.getOrElse(() =>
-      SpeciesMatch.NotFound({ candidates: candidatesFor(species, entries) })
+      Array.match(candidatesFor(species, entries), {
+        onEmpty: () => SpeciesMatch.NotFound(),
+        onNonEmpty: (candidates) => SpeciesMatch.Close({ candidates }),
+      })
     )
   )
 
@@ -340,17 +347,14 @@ const speciesLines = (
       `Matched ${entryName(entry)} in the Lily catalog by ${matchedBy(by)}.`,
       ...careLines(entry, wateringDays, petSafe),
     ],
-    NotFound: ({ candidates }) =>
-      Array.match(candidates, {
-        onEmpty: () => [
-          `No exact catalog match was found for ${asked}, and no catalog entry is close, so Lily added the plant with your values, without catalog care.`,
-        ],
-        onNonEmpty: (close) => [
-          `No exact catalog match was found for ${asked}, so Lily added the plant with your values, without catalog care.`,
-          `Close catalog entries: ${Array.join(Array.map(close, entryName), ', ')}.`,
-          "Ask the user whether one of them is this plant. create_plant with that entry's exact name adds the plant again with the entry's care.",
-        ],
-      }),
+    Close: ({ candidates }) => [
+      `No exact catalog match was found for ${asked}, so Lily did not add the plant.`,
+      `Close catalog entries: ${Array.join(Array.map(candidates, entryName), ', ')}.`,
+      "Ask the user which one this plant is. Then call create_plant again with that entry's exact name as species to add the plant with the entry's care, or without species to add it by its name with your values.",
+    ],
+    NotFound: () => [
+      `No exact catalog match was found for ${asked}, and no catalog entry is close, so Lily added the plant with your values, without catalog care.`,
+    ],
     NotChecked: ({ failure }) => [notCheckedLine(failure, asked)],
   })
 }
@@ -381,6 +385,23 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
           Effect.map((match) => Option.some({ species, match }))
         ),
     })
+
+    const lines = Option.match(lookup, {
+      onNone: (): ReadonlyArray<string> => [],
+      onSome: ({ species, match }) =>
+        speciesLines(
+          species,
+          match,
+          params.wateringFrequencyDays,
+          params.petSafe
+        ),
+    })
+
+    if (
+      Option.exists(lookup, ({ match }) => SpeciesMatch.$is('Close')(match))
+    ) {
+      return { text: Array.join(lines, '\n') }
+    }
 
     const plant = yield* apiClient
       .createPlant({
@@ -434,16 +455,7 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
       text: Array.join(
         [
           `Added **${escapeInlineMarkdown(plant.name)}**${ownershipSuffix(plant)} (ID: ${plant.id}). Watering every ${params.wateringFrequencyDays} days, starting today.`,
-          ...Option.match(lookup, {
-            onNone: () => [],
-            onSome: ({ species, match }) =>
-              speciesLines(
-                species,
-                match,
-                params.wateringFrequencyDays,
-                params.petSafe
-              ),
-          }),
+          ...lines,
         ],
         '\n'
       ),

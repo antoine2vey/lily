@@ -1069,10 +1069,31 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
-    name: 'create_plant no longer tells the model what an inexact species does',
+    name: 'create_plant no longer tells the model what a near miss does',
     file: `${TOOLS}/definitions.ts`,
-    from: ' Otherwise Lily adds the plant with your values, says that no exact catalog match was found, and lists up to five close entries, so you can ask the user and call again with an exact name, which adds the plant again.',
+    from: " If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them: ask the user which one it is, then call create_plant again with that entry's exact name, or without species to add the plant by its name with your values.",
     to: '',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant adds the plant when it lists candidates',
+    file: `${TOOLS}/create-plant.ts`,
+    from: "      Option.exists(lookup, ({ match }) => SpeciesMatch.$is('Close')(match))\n",
+    to: '      false\n',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant drops the candidates list',
+    file: `${TOOLS}/create-plant.ts`,
+    from: "      `Close catalog entries: ${Array.join(Array.map(candidates, entryName), ', ')}.`,\n",
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant adds the plant on a near miss too, so a retry adds it twice',
+    file: `${TOOLS}/create-plant.ts`,
+    from: "      return { text: Array.join(lines, '\\n') }\n",
+    to: "      yield* apiClient.createPlant({ name: params.name, wateringFrequencyDays: params.wateringFrequencyDays, luxNeeded: BRIGHT_INDIRECT_LUX, petToxicityRating: petToxicity(params.petSafe), owner: 'me' })\n      return { text: Array.join(lines, '\\n') }\n",
     suite: MCP,
   },
   {

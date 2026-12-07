@@ -1280,7 +1280,7 @@ export const en = {
         {
           tool: 'create_plant',
           scope: 'plants:write',
-          does: "Adds a plant with a watering schedule. Given a species, such as one the assistant recognises in a photo you share, it takes the plant's other care from the plant catalog when the name matches a catalog entry exactly, and otherwise lists the closest entries so the assistant can ask you. Its first watering is due today.",
+          does: "Adds a plant with a watering schedule. Given a species, such as one the assistant recognises in a photo you share, it takes the plant's other care from the plant catalog when the name matches a catalog entry exactly. When the name only comes close, it adds nothing and lists the closest entries so the assistant can ask you which one it is. Its first watering is due today.",
         },
         {
           tool: 'update_plant',
