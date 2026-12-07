@@ -11,10 +11,11 @@ const renderWidget = (template: string, toolOutput: unknown): string => {
   const scripts = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
   const source = scripts[scripts.length - 1]?.[1] ?? ''
   const root = { innerHTML: '', addEventListener: () => undefined }
-  const window = {
+  const window: Record<string, unknown> = {
     openai: { toolOutput },
     addEventListener: () => undefined,
   }
+  window.parent = window
   runInNewContext(source, {
     window,
     document: { getElementById: () => root },

@@ -1,9 +1,9 @@
 /**
  * Shared CSS foundation for MCP widget templates.
  *
- * Dark mode detection uses window.openai.theme ("light" | "dark")
- * which is set asynchronously via the "openai:set_globals" custom event.
- * Falls back to prefers-color-scheme for non-ChatGPT MCP clients.
+ * Dark mode starts from prefers-color-scheme, then follows ChatGPT's
+ * window.openai.theme (set through the "openai:set_globals" event) or the
+ * MCP Apps host theme that `lilyBridge` reads from `hostContext`.
  *
  * Color tokens sourced from packages/app/tailwind.config.js.
  */
@@ -33,36 +33,33 @@ export const escFunction = `function esc(s) {
  * Inline script that detects dark mode and adds .dark to <html>.
  *
  * ChatGPT sets window.openai.theme asynchronously via a custom
- * "openai:set_globals" event. We listen for it and also poll,
- * since the event may fire before our listener is registered.
+ * "openai:set_globals" event. We listen for it and also poll, since the
+ * event may fire before our listener is registered. The later checks never
+ * fall back to prefers-color-scheme, so they keep the theme an MCP Apps host
+ * sent.
  */
 export const themeScript = `<script>
 (function() {
-  function apply() {
-    var isDark = false;
-    if (window.openai && window.openai.theme) {
-      isDark = window.openai.theme === 'dark';
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      isDark = true;
-    }
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+  function setDark(isDark) {
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
   }
-  apply();
-  window.addEventListener('openai:set_globals', apply);
-  setTimeout(apply, 100);
-  setTimeout(apply, 500);
-  setTimeout(apply, 1500);
+  function applyOpenAI() {
+    if (window.openai && window.openai.theme) setDark(window.openai.theme === 'dark');
+  }
+  setDark(!!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+  applyOpenAI();
+  window.addEventListener('openai:set_globals', applyOpenAI);
+  setTimeout(applyOpenAI, 100);
+  setTimeout(applyOpenAI, 500);
+  setTimeout(applyOpenAI, 1500);
 })();
 </script>`
 
 /**
  * Base CSS reset + custom properties for light/dark themes.
  * Dark mode activates via:
- * - `.dark` class on <html> (set by themeScript from window.openai.theme)
+ * - `.dark` class on <html> (set by themeScript and by lilyBridge from the host theme)
  * - `@media (prefers-color-scheme: dark)` (CSS fallback for non-ChatGPT)
  */
 export const baseStyles = `

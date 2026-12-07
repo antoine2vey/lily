@@ -1,8 +1,8 @@
 /**
  * Structured data schemas for widget tool responses.
  *
- * These define the JSON shape that each widget template reads from
- * `window.openai.toolOutput` to render rich UI in ChatGPT iframes.
+ * These define the JSON shape that each widget template renders, read from
+ * the MCP Apps tool result or ChatGPT's `window.openai.toolOutput`.
  * Non-widget clients ignore structuredContent and use markdown fallback.
  */
 

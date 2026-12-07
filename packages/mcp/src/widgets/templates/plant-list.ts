@@ -2,9 +2,10 @@
  * HTML widget template for plant-list and overdue-plants views.
  *
  * Renders a responsive card grid showing each plant with health badge,
- * room info, and ownership status. Action buttons use sendFollowUpMessage
- * to ask the model to call tools (callTool crashes ChatGPT currently).
+ * room info, and ownership status. Action buttons ask the model to call
+ * tools through `bridge.followUp` (callTool crashes ChatGPT currently).
  */
+import { bridgeFunction } from '@lily/mcp/widgets/templates/bridge'
 import {
   baseStyles,
   escFunction,
@@ -125,57 +126,14 @@ ${themeScript}
       var plantName = btn.dataset.plantName || 'this plant';
       var prompt = 'Show me the details for ' + plantName;
 
-      // callTool is broken in ChatGPT (ReactRenderingError), use sendFollowUpMessage
-      if (window.openai && window.openai.sendFollowUpMessage) {
-        window.openai.sendFollowUpMessage({ prompt: prompt });
-        return;
-      }
-
-      // Fallback: copy prompt to clipboard for the user to paste
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(prompt).then(function() {
-          btn.textContent = 'Copied!';
-          setTimeout(function() { btn.textContent = 'View Details'; }, 1500);
-        });
-      }
+      bridge.followUp(prompt);
     }
 
     ${escFunction}
 
-    // Listen for async globals (official ChatGPT data delivery)
-    window.addEventListener('openai:set_globals', function() {
-      if (window.openai && window.openai.toolOutput) {
-        render(window.openai.toolOutput);
-      }
-    });
+    ${bridgeFunction}
 
-    // postMessage fallback (non-ChatGPT MCP clients)
-    window.addEventListener('message', function(e) {
-      if (e.source !== window.parent) return;
-      var msg = e.data;
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.jsonrpc === '2.0' && msg.method === 'ui/notifications/tool-result' && msg.params) {
-        render(msg.params.structuredContent || msg.params);
-        return;
-      }
-      if (msg.plants) render(msg);
-    }, { passive: true });
-
-    // Sync check + polling fallback
-    if (window.openai && window.openai.toolOutput) {
-      render(window.openai.toolOutput);
-    }
-    if (!_rendered) {
-      var _pollCount = 0;
-      var _poll = setInterval(function() {
-        _pollCount++;
-        if (window.openai && window.openai.toolOutput) {
-          clearInterval(_poll);
-          render(window.openai.toolOutput);
-        }
-        if (_pollCount > 50) clearInterval(_poll);
-      }, 100);
-    }
+    var bridge = lilyBridge(render);
   </script>
 </body>
 </html>`
