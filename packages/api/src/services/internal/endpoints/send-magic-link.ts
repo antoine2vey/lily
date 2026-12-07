@@ -1,4 +1,6 @@
 import type { MagicLinkRepository } from '@lily/api/repositories/magic-link.repository'
+import { Alerter, logAndAlertWarning } from '@lily/api/services/alerting'
+import { MagicLinkConfig } from '@lily/api/services/auth/endpoints/send-magic-link'
 import {
   checkMagicLinkAddressLimit,
   checkMagicLinkEmailLimits,
@@ -8,11 +10,14 @@ import {
 } from '@lily/api/services/auth/helpers/create-magic-link'
 import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
-import type { InternalMagicLinkRequest } from '@lily/api/services/internal/api'
+import type {
+  InternalMagicLinkRequest,
+  InternalMagicLinkSent,
+} from '@lily/api/services/internal/api'
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import type { AuthError } from '@lily/shared'
-import { Console, Effect, Option } from 'effect'
+import { Array, Console, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
@@ -24,17 +29,26 @@ import type { SqlError } from 'effect/sql/SqlError'
  * existing account and creates a new one. The answer and the work done are
  * the same either way, so the endpoint reveals no account.
  *
+ * An address on `REVIEWER_EMAILS` gets no email. Its code goes back to the
+ * MCP server in `instantCode`, as the app's sign-in returns it, after the
+ * same limits, and every use raises an alert.
+ *
  * Security: Only callable with valid service secret — the callback URL
  * is not user-controlled since this endpoint is behind ServiceAuthentication.
  */
 export const sendInternalMagicLink = (
   input: InternalMagicLinkRequest
 ): Effect.Effect<
-  { message: string },
+  typeof InternalMagicLinkSent.Type,
   AuthError | SqlError | RateLimitExceededError,
-  MagicLinkRepository | RateLimiterService | EmailService
+  | MagicLinkRepository
+  | RateLimiterService
+  | EmailService
+  | MagicLinkConfig
+  | Alerter
 > =>
   Effect.gen(function* () {
+    const { reviewerEmails } = yield* MagicLinkConfig
     const normalized = normalizeEmail(input.email)
 
     yield* validateEmail(normalized)
@@ -46,6 +60,17 @@ export const sendInternalMagicLink = (
     yield* checkMagicLinkEmailLimits(normalized)
 
     const { token } = yield* createMagicLinkToken(normalized)
+
+    if (Array.contains(reviewerEmails, normalized)) {
+      const alerter = yield* Alerter
+      yield* logAndAlertWarning(
+        alerter,
+        'auth',
+        'Reviewer instant login used',
+        { email: normalized, via: 'mcp' }
+      )
+      return { message: 'Magic link sent', instantCode: token }
+    }
 
     const fullCallbackUrl = input.callbackUrl.includes('?')
       ? `${input.callbackUrl}&code=${token}`

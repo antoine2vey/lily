@@ -1,4 +1,7 @@
-import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
+import {
+  createMockAlerter,
+  MockAlerterLive,
+} from '@lily/api/__tests__/mocks/alerter'
 import {
   MagicLinkConfig,
   sendMagicLink,
@@ -27,7 +30,12 @@ describe('sendInternalMagicLink', () => {
   })
 
   const createTestLayer = (
-    options: { users?: typeof mockUsers; shouldExceedRateLimit?: boolean } = {}
+    options: {
+      users?: typeof mockUsers
+      shouldExceedRateLimit?: boolean
+      reviewerEmails?: ReadonlyArray<string>
+      alerter?: typeof MockAlerterLive
+    } = {}
   ) =>
     Layer.mergeAll(
       createMockMagicLinkRepository({ magicLinks: [] }),
@@ -38,10 +46,10 @@ describe('sendInternalMagicLink', () => {
           : {}
       ),
       createMockEmailService(),
-      MockAlerterLive,
+      options.alerter ?? MockAlerterLive,
       Layer.succeed(MagicLinkConfig, {
         disableVerification: false,
-        reviewerEmails: [],
+        reviewerEmails: options.reviewerEmails ?? [],
       })
     )
 
@@ -290,5 +298,151 @@ describe('sendInternalMagicLink', () => {
       'RateLimitExceededError',
     ])
     expect(unknown).toEqual(known)
+  })
+  describe('a reviewer address', () => {
+    const REVIEWER = 'reviewer@example.test'
+
+    const send = (email: string, clientIp?: string) =>
+      sendInternalMagicLink({
+        email,
+        callbackUrl: 'https://example.com/callback?pending=p1',
+        ...(clientIp === undefined ? {} : { clientIp }),
+      })
+
+    it('gets its code back instead of an email, and raises an alert', async () => {
+      const alerter = createMockAlerter()
+
+      const result = await Effect.runPromise(
+        send(REVIEWER).pipe(
+          Effect.provide(
+            createTestLayer({
+              reviewerEmails: [REVIEWER],
+              alerter: alerter.layer,
+            })
+          )
+        )
+      )
+
+      const [link] = getMagicLinkStore()
+      expect(result).toEqual({
+        message: 'Magic link sent',
+        instantCode: link?.token,
+      })
+      expect(getSentEmails()).toEqual([])
+      expect(alerter.events).toEqual([
+        {
+          _tag: 'warning',
+          source: 'auth',
+          summary: 'Reviewer instant login used',
+          context: { email: REVIEWER, via: 'mcp' },
+        },
+      ])
+    })
+
+    it('matches the list as the app does, whatever the case and spaces', async () => {
+      const result = await Effect.runPromise(
+        send('  Reviewer@Example.TEST ').pipe(
+          Effect.provide(createTestLayer({ reviewerEmails: [REVIEWER] }))
+        )
+      )
+
+      expect(result.instantCode).toBe(getMagicLinkStore()[0]?.token)
+      expect(getMagicLinkStore()).toMatchObject([{ email: REVIEWER }])
+    })
+
+    it.each([
+      ['an address off the list', 'someone@example.com', [REVIEWER]],
+      ['the reviewer address when the list is empty', REVIEWER, []],
+    ])(
+      'gets the same answer and email as before for %s',
+      async (_, email, reviewerEmails) => {
+        const alerter = createMockAlerter()
+
+        const result = await Effect.runPromise(
+          send(email).pipe(
+            Effect.provide(
+              createTestLayer({ reviewerEmails, alerter: alerter.layer })
+            )
+          )
+        )
+
+        const [link] = getMagicLinkStore()
+        expect(result).toStrictEqual({ message: 'Magic link sent' })
+        expect(getSentEmails()).toMatchObject([
+          {
+            to: email,
+            html: expect.stringContaining(
+              `https://example.com/callback?pending=p1&code=${link?.token}`
+            ),
+          },
+        ])
+        expect(alerter.events).toEqual([])
+      }
+    )
+
+    it('spends the limits of its email before it gets a code', async () => {
+      const alerter = createMockAlerter()
+
+      const outcomes = await Effect.runPromise(
+        Effect.forEach(Array.range(1, 5), () =>
+          send(REVIEWER).pipe(
+            Effect.match({
+              onSuccess: (r) =>
+                r.instantCode === undefined ? 'email' : 'code',
+              onFailure: (e) => e._tag,
+            })
+          )
+        ).pipe(
+          Effect.provide(
+            createTestLayer({
+              reviewerEmails: [REVIEWER],
+              alerter: alerter.layer,
+            })
+          )
+        )
+      )
+
+      expect(outcomes).toEqual([
+        'code',
+        'code',
+        'code',
+        'RateLimitExceededError',
+        'RateLimitExceededError',
+      ])
+      expect(getMagicLinkStore()).toHaveLength(3)
+      expect(alerter.events).toHaveLength(3)
+    })
+
+    it("spends the browser address's quota before it gets a code", async () => {
+      const outcome = await Effect.runPromise(
+        Effect.all([
+          sendFrom('203.0.113.7', 30),
+          send(REVIEWER, '203.0.113.7').pipe(
+            Effect.match({
+              onSuccess: (r) => r.instantCode,
+              onFailure: (e) => e._tag,
+            })
+          ),
+        ]).pipe(
+          Effect.map(([, reviewer]) => reviewer),
+          Effect.provide(createTestLayer({ reviewerEmails: [REVIEWER] }))
+        )
+      )
+
+      expect(outcome).toBe('RateLimitExceededError')
+    })
+
+    it('gets no code for an address that is not valid, even on the list', async () => {
+      const exit = await Effect.runPromiseExit(
+        send('not-an-email').pipe(
+          Effect.provide(createTestLayer({ reviewerEmails: ['not-an-email'] }))
+        )
+      )
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'AuthError',
+        message: 'Invalid email format',
+      })
+    })
   })
 })
