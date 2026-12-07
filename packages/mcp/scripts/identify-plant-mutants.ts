@@ -6,6 +6,7 @@ const DOWNLOAD = `${SRC}/file-download.ts`
 const CONFIG = `${SRC}/config.ts`
 const CLIENT = `${SRC}/api-client.ts`
 const IDENTIFY = `${TOOLS}/identify-plant.ts`
+const IMAGE_TYPE = 'packages/shared/src/domains/plant/image-type.ts'
 
 export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
@@ -101,9 +102,9 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   },
   {
     name: 'identify: takes any RIFF file as WebP',
-    file: DOWNLOAD,
-    from: "hasBytesAt(bytes, 0, ascii('RIFF')) &&\n      hasBytesAt(bytes, 8, ascii('WEBP')),",
-    to: "hasBytesAt(bytes, 0, ascii('RIFF')),",
+    file: IMAGE_TYPE,
+    from: "hasAsciiAt(bytes, 0, 'RIFF') && hasAsciiAt(bytes, 8, 'WEBP'),",
+    to: "hasAsciiAt(bytes, 0, 'RIFF'),",
     suite: MCP,
   },
   {

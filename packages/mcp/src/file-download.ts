@@ -11,7 +11,12 @@ import {
   type ResolvedAddress,
   type Unreachable,
 } from '@lily/mcp/pinned-https'
-import { MAX_FILE_SIZE_BYTES } from '@lily/shared'
+import {
+  IMAGE_SIGNATURE_BYTES,
+  type ImageType,
+  MAX_FILE_SIZE_BYTES,
+  sniffImageType,
+} from '@lily/shared'
 import {
   Array,
   Config,
@@ -22,49 +27,6 @@ import {
   pipe,
   Schema,
 } from 'effect'
-
-/** An image type the API identifies, told apart by its first bytes. */
-export interface ImageType {
-  readonly contentType: string
-  readonly extension: string
-  readonly matches: (bytes: Uint8Array) => boolean
-}
-
-const hasBytesAt = (
-  bytes: Uint8Array,
-  offset: number,
-  expected: ReadonlyArray<number>
-) => Array.every(expected, (byte, i) => bytes[offset + i] === byte)
-
-const ascii = (text: string) =>
-  Array.map(Array.fromIterable(text), (char) => char.charCodeAt(0))
-
-export const IMAGE_TYPES: ReadonlyArray<ImageType> = [
-  {
-    contentType: 'image/jpeg',
-    extension: 'jpg',
-    matches: (bytes) => hasBytesAt(bytes, 0, [0xff, 0xd8, 0xff]),
-  },
-  {
-    contentType: 'image/png',
-    extension: 'png',
-    matches: (bytes) =>
-      hasBytesAt(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  },
-  {
-    contentType: 'image/webp',
-    extension: 'webp',
-    matches: (bytes) =>
-      hasBytesAt(bytes, 0, ascii('RIFF')) &&
-      hasBytesAt(bytes, 8, ascii('WEBP')),
-  },
-]
-
-// The longest signature, the WebP one, ends at byte 12.
-const SIGNATURE_BYTES = 12
-
-const imageTypeOf = (bytes: Uint8Array): Option.Option<ImageType> =>
-  Array.findFirst(IMAGE_TYPES, (type) => type.matches(bytes))
 
 export interface DownloadedImage {
   readonly bytes: Uint8Array<ArrayBuffer>
@@ -144,9 +106,9 @@ const readImage = (body: ReadableStream<Uint8Array>) =>
             }
             if (
               Option.isNone(type) &&
-              (chunk.done || size >= SIGNATURE_BYTES)
+              (chunk.done || size >= IMAGE_SIGNATURE_BYTES)
             ) {
-              type = imageTypeOf(Buffer.concat(chunks))
+              type = sniffImageType(Buffer.concat(chunks))
               if (Option.isNone(type)) {
                 return { _tag: 'Refused', reason: 'not_image' }
               }
