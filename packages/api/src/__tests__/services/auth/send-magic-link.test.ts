@@ -1,6 +1,9 @@
 import { mockUsers } from '@lily/api/__tests__/fixtures/users'
 import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
-import { createMockEmailService } from '@lily/api/__tests__/mocks/email.service'
+import {
+  createMockEmailService,
+  getSentEmails,
+} from '@lily/api/__tests__/mocks/email.service'
 import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import {
   clearMagicLinkStore,
@@ -18,7 +21,7 @@ import {
 import { verifyMagicLink } from '@lily/api/services/auth/endpoints/verify-magic-link'
 import { RATE_LIMITS } from '@lily/api/services/rate-limiter/service'
 import { failureOf } from '@lily/shared/testing'
-import { Effect, Exit, Layer, Option } from 'effect'
+import { Array, Effect, Exit, Layer, Option } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 describe('sendMagicLink', () => {
@@ -346,6 +349,27 @@ describe('sendMagicLink', () => {
       expect(result.instantCode).toBeDefined()
       const store = getMagicLinkStore()
       expect(result.instantCode).toBe(store[0]?.token)
+    })
+
+    it('sends no email to an allowlisted reviewer, and one to any other address', async () => {
+      const layer = createTestLayer({
+        reviewerEmails: ['apple-reviewer@withlily.app'],
+      })
+
+      await runWithConfig(
+        sendMagicLink({ email: 'apple-reviewer@withlily.app' }, {}).pipe(
+          Effect.provide(layer)
+        )
+      )
+      await runWithConfig(
+        sendMagicLink({ email: 'random@example.com' }, {}).pipe(
+          Effect.provide(layer)
+        )
+      )
+
+      expect(Array.map(getSentEmails(), (sent) => sent.to)).toEqual([
+        'random@example.com',
+      ])
     })
 
     it('should not return instantCode for a non-allowlisted email', async () => {
