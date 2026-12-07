@@ -34,6 +34,7 @@ describe('sendInternalMagicLink', () => {
       users?: typeof mockUsers
       shouldExceedRateLimit?: boolean
       reviewerEmails?: ReadonlyArray<string>
+      disableVerification?: boolean
       alerter?: typeof MockAlerterLive
     } = {}
   ) =>
@@ -48,7 +49,7 @@ describe('sendInternalMagicLink', () => {
       createMockEmailService(),
       options.alerter ?? MockAlerterLive,
       Layer.succeed(MagicLinkConfig, {
-        disableVerification: false,
+        disableVerification: options.disableVerification ?? false,
         reviewerEmails: options.reviewerEmails ?? [],
       })
     )
@@ -351,17 +352,39 @@ describe('sendInternalMagicLink', () => {
     })
 
     it.each([
-      ['an address off the list', 'someone@example.com', [REVIEWER]],
-      ['the reviewer address when the list is empty', REVIEWER, []],
+      ['an address off the list', 'someone@example.com', [REVIEWER], false],
+      [
+        'an address that contains the listed one',
+        `x${REVIEWER}`,
+        [REVIEWER],
+        false,
+      ],
+      [
+        'another address on the domain of the listed one',
+        'someone@example.test',
+        [REVIEWER],
+        false,
+      ],
+      ['the reviewer address when the list is empty', REVIEWER, [], false],
+      [
+        'an address off the list while DISABLE_MAGIC_LINK_VERIFICATION is on',
+        'someone@example.com',
+        [REVIEWER],
+        true,
+      ],
     ])(
       'gets the same answer and email as before for %s',
-      async (_, email, reviewerEmails) => {
+      async (_, email, reviewerEmails, disableVerification) => {
         const alerter = createMockAlerter()
 
         const result = await Effect.runPromise(
           send(email).pipe(
             Effect.provide(
-              createTestLayer({ reviewerEmails, alerter: alerter.layer })
+              createTestLayer({
+                reviewerEmails,
+                disableVerification,
+                alerter: alerter.layer,
+              })
             )
           )
         )
