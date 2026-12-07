@@ -93,8 +93,7 @@ const refuse = (reason: FileDownloadError['reason']) =>
 
 /**
  * The two network calls a download makes. `get` connects only to the
- * addresses it is given and follows no redirect. Tests replace it, so they
- * never reach the network.
+ * addresses it is given and follows no redirect.
  */
 export const FileNetwork = Context.Reference<{
   readonly lookup: (
