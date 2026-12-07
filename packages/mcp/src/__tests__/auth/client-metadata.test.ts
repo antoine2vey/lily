@@ -6,7 +6,6 @@ import {
   ClientMetadataNetwork,
   ClientMetadataNetworkLive,
   type DocumentResponse,
-  type ResolvedAddress,
 } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import {
@@ -14,6 +13,7 @@ import {
   type OAuthService,
   OAuthServiceLive,
 } from '@lily/mcp/auth/oauth-service'
+import type { ResolvedAddress } from '@lily/mcp/pinned-https'
 import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { defectOf, failureOf } from '@lily/shared/testing'
 import {
