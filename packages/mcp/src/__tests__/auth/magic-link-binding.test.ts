@@ -13,12 +13,17 @@ import { FAILURES, verifyHandler } from '@lily/mcp/auth/verify'
 import { ExternalServiceError, type LanguageCode } from '@lily/shared'
 import {
   Array as Arr,
+  Cause,
   ConfigProvider,
+  Console,
   Effect,
   Layer,
   Logger,
+  LogLevel,
   Option,
   Record as Rec,
+  References,
+  Tracer,
 } from 'effect'
 import { Cookies, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { SqlError, UnknownError } from 'effect/sql/SqlError'
@@ -41,6 +46,9 @@ const authorizationParams = {
   scope: 'plants:read',
   resource: `${SERVER_URL}/mcp`,
 }
+
+const REVIEWER = 'reviewer@example.test'
+const INSTANT_CODE = 'instant-code-5b1e9d'
 
 type SendMagicLinkParams = Parameters<IApiClient['sendMagicLink']>[0]
 type IssueServiceTokenParams = Parameters<IApiClient['issueServiceToken']>[0]
@@ -74,11 +82,17 @@ const makeHarness = ({
   saveFails = Option.none<SqlError>(),
   confirmWith = confirmHandler,
   warnings = [] as Array<unknown>,
+  reviewers = [] as ReadonlyArray<string>,
 } = {}) => {
   const magicLinks: Array<SendMagicLinkParams> = []
   const serviceTokenCalls: Array<IssueServiceTokenParams> = []
   const authCodes: AuthorizationCode[] = []
   const issued: string[] = []
+  const logs: string[] = []
+  const spans: Array<Tracer.NativeSpan> = []
+  const record = (...args: ReadonlyArray<unknown>) => {
+    logs.push(JSON.stringify(args))
+  }
 
   const layer = Layer.mergeAll(
     OAuthServiceLive.pipe(
@@ -106,7 +120,9 @@ const makeHarness = ({
           onNone: () =>
             Effect.sync(() => {
               magicLinks.push(params)
-              return { message: 'sent' }
+              return Arr.contains(reviewers, params.email)
+                ? { message: 'sent', instantCode: INSTANT_CODE }
+                : { message: 'sent' }
             }),
           onSome: Effect.fail,
         }),
@@ -124,10 +140,37 @@ const makeHarness = ({
             }),
     }),
     Logger.layer([
-      Logger.make(({ logLevel, message }) => {
+      Logger.make(({ logLevel, message, cause, fiber }) => {
         if (logLevel === 'Warn') warnings.push(message)
+        record(
+          logLevel,
+          message,
+          fiber.getRef(References.CurrentLogAnnotations),
+          Cause.pretty(cause)
+        )
       }),
     ]),
+    Layer.succeed(References.MinimumLogLevel, 'All'),
+    Layer.succeed(
+      Tracer.Tracer,
+      Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+    ),
+    Layer.succeed(
+      Console.Console,
+      Object.assign(Object.create(console), {
+        log: record,
+        info: record,
+        warn: record,
+        error: record,
+        debug: record,
+      })
+    ),
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
         MCP_SERVER_URL: SERVER_URL,
@@ -200,11 +243,26 @@ const makeHarness = ({
     )
   }
 
+  const traced = () =>
+    JSON.stringify(
+      Arr.map(spans, (span) => ({
+        name: span.name,
+        attributes: [...span.attributes],
+        events: Arr.map(span.events, ([name, , attributes]) => ({
+          name,
+          attributes,
+        })),
+      }))
+    )
+
   return {
+    layer,
     magicLinks,
     serviceTokenCalls,
     authCodes,
     issued,
+    logs,
+    traced,
     confirm,
     verify,
     signIn,
@@ -318,6 +376,191 @@ describe('magic link binding', () => {
       resource: `${SERVER_URL}/mcp`,
     })
     expect(setCookieHeaders(response)[0]).toMatch(/Max-Age=0|Expires=/i)
+  })
+
+  describe('a reviewer address', () => {
+    /** Everything the browser receives in the answer to its form. */
+    const whatTheBrowserGets = async (
+      response: HttpServerResponse.HttpServerResponse
+    ) =>
+      JSON.stringify({
+        headers: response.headers,
+        cookies: setCookieHeaders(response),
+        body: await bodyText(response),
+      })
+
+    it('signs in at once and sends the browser on to the client', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER, {
+        form: { timezone: 'Europe/Paris' },
+      })
+
+      expect(response.status).toBe(200)
+      const { redirect } = JSON.parse(await bodyText(response))
+      const location = new URL(redirect)
+      expect(location.origin + location.pathname).toBe(REDIRECT_URI)
+      expect(location.searchParams.get('state')).toBe('state-1')
+      expect(location.searchParams.get('code')).toBe(
+        harness.authCodes[0]?.authorizationCode
+      )
+      expect(harness.serviceTokenCalls).toEqual([
+        {
+          magicLinkCode: INSTANT_CODE,
+          scopes: ['plants:read'],
+          timezone: 'Europe/Paris',
+          language: 'en',
+        },
+      ])
+      expect(harness.authCodes).toHaveLength(1)
+      expect(harness.authCodes[0]).toMatchObject({
+        clientId: client.client_id,
+        redirectUri: REDIRECT_URI,
+        codeChallenge: 'challenge-1',
+        scopes: ['plants:read'],
+        state: 'state-1',
+        resource: `${SERVER_URL}/mcp`,
+      })
+    })
+
+    it('spends the code on the server, so the browser never receives it', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(harness.serviceTokenCalls).toHaveLength(1)
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
+      expect(setCookieHeaders(response)).toEqual([])
+    })
+
+    it('leaves a second browser that replays the form with a code only the client can redeem', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const first = await harness.confirm(authorizationParams, REVIEWER)
+      const replay = await harness.confirm(authorizationParams, REVIEWER)
+
+      const codeOf = async (response: HttpServerResponse.HttpServerResponse) =>
+        new URL(JSON.parse(await bodyText(response)).redirect).searchParams.get(
+          'code'
+        )
+      expect(await codeOf(replay)).not.toBe(await codeOf(first))
+      expect(Arr.map(harness.authCodes, (code) => code.codeChallenge)).toEqual([
+        'challenge-1',
+        'challenge-1',
+      ])
+      expect(await whatTheBrowserGets(replay)).not.toContain(INSTANT_CODE)
+    })
+
+    it('still sets the binding cookie and sends a link to an address off the list', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams)
+
+      expect(response.status).toBe(200)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        message: 'Magic link sent',
+      })
+      expect(setCookieHeaders(response)[0]).toMatch(/^lily_mcp_pending=/)
+      expect(harness.serviceTokenCalls).toEqual([])
+      expect(harness.authCodes).toEqual([])
+    })
+
+    it('answers 500 without a code when the API session lacks the granted scopes', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        signs: () => ['account:read'],
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        error: MESSAGES.en.failed,
+      })
+      expect(harness.authCodes).toEqual([])
+    })
+
+    it('writes neither the code nor the authorization code to a log or a span', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(200)
+      const authorizationCode = harness.authCodes[0]?.authorizationCode ?? ''
+      expect(authorizationCode).not.toBe('')
+      for (const sink of [harness.logs.join('\n'), harness.traced()]) {
+        expect(sink).not.toContain(INSTANT_CODE)
+        expect(sink).not.toContain(authorizationCode)
+      }
+    })
+
+    it('records a log line at every level, a logged cause and a span attribute, so the leak check sees them', async () => {
+      const harness = makeHarness()
+      const severities = Arr.filter(
+        LogLevel.values,
+        (level): level is LogLevel.Severity =>
+          level !== 'All' && level !== 'None'
+      )
+
+      await Effect.runPromise(
+        Effect.forEach(severities, (level) =>
+          Effect.logWithLevel(level)(`probe-${level}`)
+        ).pipe(
+          Effect.andThen(Effect.logError(Cause.fail('probe-cause'))),
+          Effect.andThen(
+            Effect.annotateCurrentSpan('probe', 'probe-attribute')
+          ),
+          Effect.withSpan('probe'),
+          Effect.provide(harness.layer)
+        )
+      )
+
+      expect(severities).toEqual([
+        'Fatal',
+        'Error',
+        'Warn',
+        'Info',
+        'Debug',
+        'Trace',
+      ])
+      for (const level of severities) {
+        expect(harness.logs.join('\n')).toContain(`probe-${level}`)
+      }
+      expect(harness.logs.join('\n')).toContain('probe-cause')
+      expect(harness.traced()).toContain('probe-attribute')
+    })
+
+    it('answers 500 without the code when the authorization code cannot be saved', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        saveFails: Option.some(
+          new SqlError({
+            reason: new UnknownError({ cause: new Error('down') }),
+          })
+        ),
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        error: MESSAGES.en.failed,
+      })
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
+    })
+
+    it('answers 500 when the API refuses the code', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        issueFails: Option.some(apiFailure(401)),
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
+      expect(harness.authCodes).toEqual([])
+    })
   })
 
   describe('the API session of the connection', () => {

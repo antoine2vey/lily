@@ -384,6 +384,11 @@ const consentPage = (
         })
 
         if (res.ok) {
+          const data = await res.json().catch(() => ({}))
+          if (data.redirect) {
+            location.assign(data.redirect)
+            return
+          }
           form.style.display = 'none'
           document.getElementById('sent-message').style.display = 'block'
         } else {

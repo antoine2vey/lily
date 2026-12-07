@@ -51,6 +51,15 @@ export const InternalMagicLinkRequest = Schema.Struct({
 export type InternalMagicLinkRequest = typeof InternalMagicLinkRequest.Type
 
 /**
+ * `instantCode` comes only for an address on `REVIEWER_EMAILS`. That link is
+ * not emailed, and the MCP server signs the reviewer in with its code.
+ */
+export const InternalMagicLinkSent = Schema.Struct({
+  message: Schema.String,
+  instantCode: Schema.optionalKey(Schema.String),
+})
+
+/**
  * Internal API group — service-to-service endpoints protected by X-Service-Secret.
  *
  * These endpoints are NOT accessible to regular users. They are called by
@@ -67,7 +76,7 @@ export const InternalApi = HttpApiGroup.make('internal')
   .add(
     HttpApiEndpoint.post('sendMagicLink', '/magic-link', {
       payload: InternalMagicLinkRequest,
-      success: Schema.Struct({ message: Schema.String }),
+      success: InternalMagicLinkSent,
       error: [
         AuthError.pipe(HttpApiSchema.status(400)),
         RateLimitExceededError,

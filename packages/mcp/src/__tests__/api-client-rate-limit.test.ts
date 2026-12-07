@@ -121,3 +121,23 @@ describe('a sign-in link the API refuses because a limit is spent', () => {
     })
   })
 })
+
+describe('a sign-in link the API sends', () => {
+  it('keeps the code the API gives a reviewer address', async () => {
+    const exit = await sendMagicLinkAgainst(
+      json(200, '{"message":"Magic link sent","instantCode":"code-1"}')
+    )
+
+    expect(exit).toEqual(
+      Exit.succeed({ message: 'Magic link sent', instantCode: 'code-1' })
+    )
+  })
+
+  it('has no code for any other address', async () => {
+    const exit = await sendMagicLinkAgainst(
+      json(200, '{"message":"Magic link sent"}')
+    )
+
+    expect(exit).toEqual(Exit.succeed({ message: 'Magic link sent' }))
+  })
+})

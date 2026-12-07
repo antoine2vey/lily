@@ -751,6 +751,64 @@ describe('GET /consent', () => {
     })
   })
 
+  describe('what the form does with the answer', () => {
+    /** Submits the page's form against a stub document and a stub /confirm. */
+    const submit = async (answer: unknown) => {
+      const { html } = await consentPage(CHATGPT)
+      const script = pipe(
+        inner(html, /<script>([\s\S]*?)<\/script>/),
+        Option.getOrElse(() => '')
+      )
+      const sent = { style: { display: 'none' } }
+      const form = {
+        action: '/confirm',
+        style: { display: 'block' },
+        querySelector: () => ({ disabled: false, textContent: '' }),
+        addEventListener: (_: string, listener: (e: unknown) => unknown) => {
+          form.submitted = listener
+        },
+        submitted: (_: unknown): unknown => undefined,
+      }
+      const elements: Record<string, unknown> = {
+        'login-form': form,
+        'sent-message': sent,
+        timezone: { value: '' },
+      }
+      const document = { getElementById: (id: string) => elements[id] }
+      const assigned: Array<string> = []
+      const location = { assign: (url: string) => assigned.push(url) }
+      const fetch = async () => ({ ok: true, json: async () => answer })
+      new Function(
+        'document',
+        'Intl',
+        'fetch',
+        'location',
+        'FormData',
+        'URLSearchParams',
+        'alert',
+        script
+      )(document, Intl, fetch, location, class {}, URLSearchParams, () => {})
+      await form.submitted({ preventDefault: () => {}, target: form })
+      return { assigned, sentShown: sent.style.display === 'block' }
+    }
+
+    it('goes where the answer sends it, for a reviewer signed in at once', async () => {
+      const redirect = `${CHATGPT}?code=auth-1&state=state-1`
+
+      expect(await submit({ redirect })).toEqual({
+        assigned: [redirect],
+        sentShown: false,
+      })
+    })
+
+    it('says a link was sent when the answer names nowhere to go', async () => {
+      expect(await submit({ message: 'Magic link sent' })).toEqual({
+        assigned: [],
+        sentShown: true,
+      })
+    })
+  })
+
   describe('a page that depends on the language', () => {
     it('tells caches that it varies with Accept-Language', async () => {
       const page = await consentPage(CHATGPT)

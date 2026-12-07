@@ -1,13 +1,10 @@
-import { ApiClient } from '@lily/mcp/api-client'
-import { isScopedTo } from '@lily/mcp/auth/api-jwt'
+import { completeSignIn } from '@lily/mcp/auth/complete-sign-in'
 import { errorPage } from '@lily/mcp/auth/html'
 import { browserLanguage, variesWithLanguage } from '@lily/mcp/auth/language'
-import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import {
   cookieOptions,
   open,
   PENDING_COOKIE,
-  type PendingAuthorization,
   PendingSecret,
 } from '@lily/mcp/auth/pending-authorization'
 import { McpServerUrl } from '@lily/mcp/config'
@@ -94,13 +91,17 @@ export const verifyHandler = Effect.gen(function* () {
     return failure(failures.sameBrowser)
   }
 
-  return yield* completeSignIn(
-    pending.value,
-    code,
-    serverUrl,
-    failure(failures.unavailable)
-  ).pipe(
+  return yield* completeSignIn(pending.value, code).pipe(
+    Effect.map((redirect) =>
+      HttpServerResponse.redirect(redirect, { status: 302 }).pipe(
+        HttpServerResponse.expireCookieUnsafe(
+          PENDING_COOKIE,
+          cookieOptions(serverUrl)
+        )
+      )
+    ),
     Effect.catchTags({
+      SessionScopeMismatch: () => Effect.succeed(failure(failures.unavailable)),
       ExternalServiceError: ({ statusCode }) =>
         Effect.succeed(
           failure(
@@ -116,67 +117,3 @@ export const verifyHandler = Effect.gen(function* () {
     })
   )
 }).pipe(Effect.withSpan('MCP.verify'))
-
-const completeSignIn = (
-  pending: PendingAuthorization,
-  code: string,
-  serverUrl: string,
-  unavailable: HttpServerResponse.HttpServerResponse
-) =>
-  Effect.gen(function* () {
-    const apiClient = yield* ApiClient
-    const oauthService = yield* OAuthService
-    const {
-      clientId,
-      redirectUri,
-      codeChallenge,
-      scopes,
-      state,
-      resource,
-      timezone,
-      language,
-    } = pending
-
-    const authResponse = yield* apiClient.issueServiceToken({
-      magicLinkCode: code,
-      scopes,
-      timezone,
-      language,
-    })
-
-    if (!isScopedTo(authResponse.accessToken, scopes)) {
-      yield* Effect.logWarning(
-        'The API session does not carry the scopes of the authorization, so sign-in stops'
-      ).pipe(Effect.annotateLogs({ clientId, scopes }))
-      return unavailable
-    }
-
-    const authCode = yield* oauthService.createAuthorizationCode({
-      clientId,
-      userId: authResponse.user.id,
-      redirectUri,
-      codeChallenge,
-      scopes,
-      ...(state != null ? { state } : {}),
-      ...(resource != null ? { resource } : {}),
-      apiSession: {
-        apiJwt: authResponse.accessToken,
-        apiRefreshToken: authResponse.refreshToken,
-      },
-    })
-
-    const redirectUrl = new URL(redirectUri)
-    redirectUrl.searchParams.set('code', authCode)
-    if (state) {
-      redirectUrl.searchParams.set('state', state)
-    }
-
-    return HttpServerResponse.redirect(redirectUrl.toString(), {
-      status: 302,
-    }).pipe(
-      HttpServerResponse.expireCookieUnsafe(
-        PENDING_COOKIE,
-        cookieOptions(serverUrl)
-      )
-    )
-  })

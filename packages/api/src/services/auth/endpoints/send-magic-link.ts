@@ -8,6 +8,7 @@ import {
   normalizeEmail,
   validateEmail,
 } from '@lily/api/services/auth/helpers/create-magic-link'
+import { reviewerInstantCode } from '@lily/api/services/auth/helpers/reviewer-instant-login'
 import { sendMagicLinkEmail } from '@lily/api/services/email/send-magic-link'
 import type { EmailService } from '@lily/api/services/email/service'
 import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
@@ -113,22 +114,23 @@ export const sendMagicLink = (
     // email step and receive the token inline so they can log in without
     // accessing an external mailbox. The global disableVerification flag is
     // intentionally separate — never enable it in production.
-    const isReviewer = Array.contains(reviewerEmails, normalized)
-
-    if (disableVerification || isReviewer) {
-      if (isReviewer) {
-        const alerter = yield* Alerter
-        yield* logAndAlertWarning(
-          alerter,
-          'auth',
-          'Reviewer instant login used',
-          { email: normalized }
-        )
-      } else {
-        yield* Console.log(
-          '⚠️ Magic link verification disabled - returning instant code'
-        )
+    const reviewerCode = yield* reviewerInstantCode({
+      reviewerEmails,
+      normalized,
+      token,
+      path: 'app',
+    })
+    if (Option.isSome(reviewerCode)) {
+      return {
+        message: 'If an account exists, a magic link has been sent.',
+        instantCode: reviewerCode.value,
       }
+    }
+
+    if (disableVerification) {
+      yield* Console.log(
+        '⚠️ Magic link verification disabled - returning instant code'
+      )
       return {
         message: 'If an account exists, a magic link has been sent.',
         instantCode: token,

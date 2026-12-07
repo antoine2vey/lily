@@ -1,5 +1,6 @@
 import { ApiClient } from '@lily/mcp/api-client'
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import { completeSignIn } from '@lily/mcp/auth/complete-sign-in'
 import { browserLanguage, formLanguage } from '@lily/mcp/auth/language'
 import {
   cookieOptions,
@@ -72,7 +73,8 @@ const browserAddress = (request: HttpServerRequest.HttpServerRequest) =>
  * email sending to the API server via ApiClient.sendMagicLink(), in the
  * language of the consent page. The validated request travels in a signed
  * cookie bound to this browser, not in the emailed link, with the browser's
- * zone and language for an account the link creates.
+ * zone and language for an account the link creates. A reviewer's address
+ * signs in at once, and the answer names the redirect to the client.
  */
 export const confirmHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -108,6 +110,8 @@ export const confirmHandler = Effect.gen(function* () {
               { status: 429, headers: { 'Retry-After': `${seconds}` } }
             ),
         }),
+      SessionScopeMismatch: () =>
+        HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       SqlError: () =>
         HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       ExternalServiceError: (err) =>
@@ -169,7 +173,7 @@ const sendLink = (
       yield* warnNoAddress
     }
 
-    yield* apiClient.sendMagicLink({
+    const { instantCode } = yield* apiClient.sendMagicLink({
       email,
       callbackUrl: callbackUrl.toString(),
       language,
@@ -179,17 +183,25 @@ const sendLink = (
       }),
     })
 
-    const response = yield* HttpServerResponse.json({
-      message: 'Magic link sent',
+    return yield* Option.match(Option.fromUndefinedOr(instantCode), {
+      onNone: () =>
+        Effect.map(
+          HttpServerResponse.json({ message: 'Magic link sent' }),
+          HttpServerResponse.setCookieUnsafe(
+            PENDING_COOKIE,
+            seal(secret, pending),
+            {
+              ...cookieOptions(serverUrl),
+              maxAge: PENDING_TTL,
+            }
+          )
+        ),
+      // A reviewer's address gets the code instead of an email. It is spent
+      // here, so it never reaches the browser, which gets only the redirect
+      // that the emailed link would have led to.
+      onSome: (code) =>
+        Effect.flatMap(completeSignIn(pending, code), (redirect) =>
+          HttpServerResponse.json({ redirect })
+        ),
     })
-    return response.pipe(
-      HttpServerResponse.setCookieUnsafe(
-        PENDING_COOKIE,
-        seal(secret, pending),
-        {
-          ...cookieOptions(serverUrl),
-          maxAge: PENDING_TTL,
-        }
-      )
-    )
   })

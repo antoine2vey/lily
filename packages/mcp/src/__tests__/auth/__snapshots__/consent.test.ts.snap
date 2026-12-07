@@ -66,6 +66,11 @@ exports[`GET /consent > the words of the page > renders the English page 1`] = `
         })
 
         if (res.ok) {
+          const data = await res.json().catch(() => ({}))
+          if (data.redirect) {
+            location.assign(data.redirect)
+            return
+          }
           form.style.display = 'none'
           document.getElementById('sent-message').style.display = 'block'
         } else {
@@ -151,6 +156,11 @@ exports[`GET /consent > the words of the page > renders the French page 1`] = `
         })
 
         if (res.ok) {
+          const data = await res.json().catch(() => ({}))
+          if (data.redirect) {
+            location.assign(data.redirect)
+            return
+          }
           form.style.display = 'none'
           document.getElementById('sent-message').style.display = 'block'
         } else {

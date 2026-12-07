@@ -70,7 +70,11 @@ const KnowledgeQueryResult = Schema.Struct({
 })
 export type KnowledgeQueryResult = typeof KnowledgeQueryResult.Type
 
-const MagicLinkSent = Schema.Struct({ message: Schema.String })
+/** `instantCode` signs in an address on the API's `REVIEWER_EMAILS` at once. */
+const MagicLinkSent = Schema.Struct({
+  message: Schema.String,
+  instantCode: Schema.optionalKey(Schema.String),
+})
 
 const CareLogDeleted = Schema.Struct({ message: Schema.String })
 
