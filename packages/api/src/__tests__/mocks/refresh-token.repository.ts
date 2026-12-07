@@ -17,7 +17,7 @@ export const createMockRefreshTokenRepository = (
   tokenStore = [...data.tokens]
 
   const repo: IRefreshTokenRepository = {
-    create: (userId: string, tokenHash: string, expiresAt: Date) =>
+    create: (userId, tokenHash, expiresAt, scopes) =>
       Effect.sync(() => {
         const newToken: RefreshToken = {
           id: `refresh-token-${crypto.randomUUID()}`,
@@ -25,6 +25,7 @@ export const createMockRefreshTokenRepository = (
           tokenHash,
           expiresAt,
           revokedAt: null,
+          scopes,
           createdAt: new Date(),
         }
         tokenStore.push(newToken)

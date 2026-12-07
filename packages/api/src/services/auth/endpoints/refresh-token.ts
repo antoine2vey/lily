@@ -16,7 +16,7 @@ import type {
   RefreshTokenRequest,
   RefreshTokenResponse,
 } from '@lily/shared/auth'
-import { DateTime, Effect } from 'effect'
+import { DateTime, Effect, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /**
@@ -77,11 +77,17 @@ export const refreshToken = ({
       yield* refreshTokenRepo.revoke(storedToken.id)
     }
 
+    // The grant comes from the stored row alone, never from the request, so
+    // a refresh cannot widen it (RFC 6749 §6).
     const accessToken = yield* jwtService.signAccessToken({
       userId: user.id,
       email: user.email,
       role: user.role,
       status: user.status,
+      ...Option.match(storedToken.scopes, {
+        onNone: () => ({}),
+        onSome: (scopes) => ({ scopes }),
+      }),
     })
 
     const newRefreshToken = yield* jwtService.generateRefreshToken
@@ -94,7 +100,8 @@ export const refreshToken = ({
     yield* refreshTokenRepo.create(
       user.id,
       newRefreshTokenHash,
-      refreshTokenExpiry
+      refreshTokenExpiry,
+      storedToken.scopes
     )
 
     return {
