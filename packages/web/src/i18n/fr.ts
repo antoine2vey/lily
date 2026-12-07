@@ -1229,10 +1229,14 @@ export const fr = {
           list: [
             'plants:read : lire vos plantes, leurs calendriers de soins et ce qui est dû ou en retard',
             'plants:write : noter un soin et ajouter une plante',
+            'plants:delete : supprimer une plante, la déclarer morte, et supprimer un soin noté ou une photo',
+            'photos:write : scanner et identifier des plantes en photo et ajouter des photos de plantes, ce qui compte dans votre quota de scans',
             'knowledge:read : chercher dans la base de connaissances de Lily',
+            'account:read : lire votre profil, vos réglages et votre abonnement',
+            'account:write : modifier vos réglages de rappels, votre nom d’utilisateur et vos vacances',
           ],
         },
-        'Un client qui ne demande aucune portée reçoit les trois.',
+        'Un client qui ne demande aucune portée reçoit les sept. Aucun outil n’utilise encore plants:delete, photos:write, account:read ni account:write.',
       ],
     },
     metadata: {

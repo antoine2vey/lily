@@ -16,7 +16,7 @@ The vocabulary of the MCP server. It names what an AI client sees through the pr
 | Term | Meaning | Avoid |
 | --- | --- | --- |
 | **OAuth client** | An AI client registered through `/oauth/register`, which limits registrations per client IP. | |
-| **Scope** | `plants:read`, `plants:write` or `knowledge:read`, from `SCOPES_SUPPORTED` in `src/auth/scopes.ts`. A connection gets the scopes it asked for, or all three when it asked for none. | |
+| **Scope** | One of the seven in `SCOPES_SUPPORTED` from `@lily/shared/auth` (`packages/shared/src/domains/auth/scopes.ts`): `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` or `account:write`. A connection gets the scopes it asked for, or all seven when it asked for none. `grantScopes` in `src/auth/scopes.ts` decides. | |
 | **Access token** | The OAuth bearer an AI client sends to this server. It lasts 1 hour and its refresh token 365 days. The API never sees it. | |
 | **API credentials** | The API JWT and API refresh token stored per user in `oauth_user_api_credentials`. The server sends the API JWT to the API on the user's behalf and refreshes it when it expires. | |
 | **Pending authorization** | An OAuth request that waits for the user to open the magic link. It travels in the signed `lily_mcp_pending` cookie for 10 minutes. | |

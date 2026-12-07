@@ -4,7 +4,6 @@ import {
   mcpManifest,
   protectedResourceMetadata,
 } from '@lily/mcp/auth/oauth-routes'
-import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/mcp/auth/scopes'
 import { McpServerUrl } from '@lily/mcp/config'
 import { PROBLEM_CONTENT_TYPE, PROBLEMS } from '@lily/mcp/problem'
 import {
@@ -15,6 +14,7 @@ import {
 import { RESOURCE_SCOPE } from '@lily/mcp/resources/layers'
 import { serverCard } from '@lily/mcp/server-card'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
+import { SCOPE_DESCRIPTIONS, SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { Array, Effect, pipe, Record, Schema, String } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import registryEntry from '../server.json' with { type: 'json' }

@@ -1212,10 +1212,14 @@ export const en = {
           list: [
             'plants:read: read your plants, their care schedules and what is due or overdue',
             'plants:write: log a care action and add a plant',
+            'plants:delete: delete a plant, mark a plant as dead, and delete a care log or a photo',
+            'photos:write: scan and identify plants from photos and upload plant photos, which uses your scan quota',
             "knowledge:read: search Lily's plant care knowledge base",
+            'account:read: read your profile, your settings and your subscription plan',
+            'account:write: change your reminder settings, your username and your vacation',
           ],
         },
-        'A client that asks for no scope gets all three.',
+        'A client that asks for no scope gets all seven. No tool needs plants:delete, photos:write, account:read or account:write yet.',
       ],
     },
     metadata: {
