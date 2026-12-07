@@ -89,10 +89,41 @@ describe('matchSpecies', () => {
     ['**Rosemary** (_Salvia rosmarinus_)', 'Salvia rosmarinus'],
     ['Rosemary \\(Salvia rosmarinus\\)', 'Salvia rosmarinus'],
     ['Salvia rosmarinus (Rosemary)', 'Salvia rosmarinus'],
+    ['Rosemary (Salvia rosmarinus) **', 'Salvia rosmarinus'],
+    ['Rosemary (Salvia rosmarinus).', 'Salvia rosmarinus'],
   ])(
     'finds the entry that both names of %s belong to',
     (species, scientificName) => {
       expect(outcome(species)).toMatchObject({ found: scientificName })
+    }
+  )
+
+  it('finds no entry for two names of one entry followed by a word', () => {
+    expect(outcome('Rosemary (Salvia rosmarinus) not Mint')).toEqual({
+      close: ['Rosemary', 'Mint'],
+    })
+  })
+
+  it.each([
+    '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
+    '**Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
+    'species `Salvia rosmarinus`',
+  ])('finds the entry a candidate line printed as %s', (species) => {
+    expect(outcome(species)).toEqual({
+      found: 'Salvia rosmarinus',
+      by: 'scientific',
+    })
+  })
+
+  it.each([
+    '- **Rosemary** (_Salvia rosmarinus_): species `Mentha spicata`',
+    'Rose: species `Salvia rosmarinus`',
+  ])(
+    'finds no entry for a candidate line whose names are not all of one entry, %s',
+    (species) => {
+      expect(outcome(species)).toEqual({
+        close: expect.arrayContaining(['Rosemary']),
+      })
     }
   )
 

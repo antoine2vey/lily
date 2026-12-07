@@ -109,18 +109,15 @@ const CULTIVAR_OF_BINOMIAL = /^\s*(\S+\s+\S+)\s+['‘’"“”][^'‘’"“”
 /** "Rosemary (Salvia rosmarinus)", as a candidate line prints an entry. */
 const NAME_WITH_ANOTHER = /^([^()]+)\(([^()]+)\)[^\p{L}\p{N}]*$/u
 
+const CANDIDATE_LINE = /^([\s\S]*?)\bspecies\s+`([^`]+)`\s*$/u
+
 const groups = (
   pattern: RegExp,
   species: string
 ): Option.Option<ReadonlyArray<string>> =>
   Option.map(String.match(pattern)(species), Array.drop(1))
 
-/**
- * The name by which the species is exactly this entry: one of its names, its
- * scientific name followed by a quoted cultivar, or two of its names written
- * as "one (other)".
- */
-const exactName = (
+const writtenName = (
   species: string,
   entry: CatalogPlant
 ): Option.Option<CatalogName> =>
@@ -135,6 +132,27 @@ const exactName = (
     ),
     Option.flatMap(groups(CULTIVAR_OF_BINOMIAL, species), ([binomial = '']) =>
       named(scientificNameOf(entry), binomial)
+    ),
+  ])
+
+/**
+ * The name by which the species is exactly this entry: one of its names, its
+ * scientific name followed by a quoted cultivar, two of its names written as
+ * "one (other)", or a candidate line printed for it.
+ */
+const exactName = (
+  species: string,
+  entry: CatalogPlant
+): Option.Option<CatalogName> =>
+  Option.firstSomeOf([
+    writtenName(species, entry),
+    Option.flatMap(
+      groups(CANDIDATE_LINE, species),
+      ([printed = '', sent = '']) =>
+        String.isEmpty(normalized(printed)) ||
+        Option.isSome(writtenName(printed, entry))
+          ? named(namesOf(entry), sent)
+          : Option.none()
     ),
   ])
 

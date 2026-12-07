@@ -925,7 +925,7 @@ const callTheAnswerAsks = (
     )
   )
 
-const CANDIDATE_LINE = /^- (\*\*(.+)\*\* \(_(.+)_\)): species `(.+)`$/m
+const CANDIDATE_LINE = /^- ((\*\*(.+)\*\* \(_(.+)_\)): species `(.+)`)$/m
 
 const unescaped = String.replaceAll(/\\(.)/g, '$1')
 
@@ -942,15 +942,23 @@ describe('create_plant with a candidate it printed', () => {
               `${entry.name} Hybrid`,
               catalogAnswering([entry])
             )
-            const [, markdown = '', common = '', scientific = '', exact = ''] =
-              Option.getOrElse(
-                String.match(CANDIDATE_LINE)(nearMiss.text),
-                () => []
-              )
+            const [
+              line = '',
+              withoutDash = '',
+              markdown = '',
+              common = '',
+              scientific = '',
+              exact = '',
+            ] = Option.getOrElse(
+              String.match(CANDIDATE_LINE)(nearMiss.text),
+              () => []
+            )
             const forms = [
               exact,
               `${unescaped(common)} (${unescaped(scientific)})`,
               markdown,
+              line,
+              withoutDash,
             ]
             const added = await Promise.all(
               Array.map(forms, (species) =>
@@ -971,7 +979,7 @@ describe('create_plant with a candidate it printed', () => {
         Array.map(
           catalog,
           (entry) =>
-            [0, Array.replicate([entry.description ?? undefined], 3)] as const
+            [0, Array.replicate([entry.description ?? undefined], 5)] as const
         )
       )
     },
