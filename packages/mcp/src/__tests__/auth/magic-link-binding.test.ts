@@ -13,6 +13,7 @@ import { FAILURES, verifyHandler } from '@lily/mcp/auth/verify'
 import { ExternalServiceError, type LanguageCode } from '@lily/shared'
 import {
   Array as Arr,
+  Cause,
   ConfigProvider,
   Console,
   Effect,
@@ -139,12 +140,13 @@ const makeHarness = ({
             }),
     }),
     Logger.layer([
-      Logger.make(({ logLevel, message, fiber }) => {
+      Logger.make(({ logLevel, message, cause, fiber }) => {
         if (logLevel === 'Warn') warnings.push(message)
         record(
           logLevel,
           message,
-          fiber.getRef(References.CurrentLogAnnotations)
+          fiber.getRef(References.CurrentLogAnnotations),
+          Cause.pretty(cause)
         )
       }),
     ]),
@@ -492,7 +494,7 @@ describe('magic link binding', () => {
       }
     })
 
-    it('records a log line at every level and a span attribute, so the leak check sees them', async () => {
+    it('records a log line at every level, a logged cause and a span attribute, so the leak check sees them', async () => {
       const harness = makeHarness()
       const severities = Arr.filter(
         LogLevel.values,
@@ -504,6 +506,7 @@ describe('magic link binding', () => {
         Effect.forEach(severities, (level) =>
           Effect.logWithLevel(level)(`probe-${level}`)
         ).pipe(
+          Effect.andThen(Effect.logError(Cause.fail('probe-cause'))),
           Effect.andThen(
             Effect.annotateCurrentSpan('probe', 'probe-attribute')
           ),
@@ -523,6 +526,7 @@ describe('magic link binding', () => {
       for (const level of severities) {
         expect(harness.logs.join('\n')).toContain(`probe-${level}`)
       }
+      expect(harness.logs.join('\n')).toContain('probe-cause')
       expect(harness.traced()).toContain('probe-attribute')
     })
 
