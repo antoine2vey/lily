@@ -136,7 +136,19 @@ describe.each([
     initialize(host, theme)
 
     expect(host.classes.has('dark')).toBe(theme === 'dark')
+    expect(host.classes.has('light')).toBe(theme === 'light')
   })
+
+  it.each(['ui/resource-teardown', 'ping'])(
+    'answers the host request %s',
+    (method) => {
+      const host = mountInHost(template)
+      initialize(host)
+      host.fromHost({ jsonrpc: '2.0', id: 7, method, params: {} })
+
+      expect(host.sent.at(-1)).toEqual({ jsonrpc: '2.0', id: 7, result: {} })
+    }
+  )
 })
 
 describe('the plant list widget', () => {
@@ -169,7 +181,7 @@ describe('the plant list widget', () => {
       method: 'ui/message',
       params: {
         role: 'user',
-        content: { type: 'text', text: 'Show me the details for Bonsai' },
+        content: [{ type: 'text', text: 'Show me the details for Bonsai' }],
       },
     })
   })

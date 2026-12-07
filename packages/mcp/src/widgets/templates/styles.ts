@@ -42,6 +42,7 @@ export const themeScript = `<script>
 (function() {
   function setDark(isDark) {
     document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
   }
   function applyOpenAI() {
     if (window.openai && window.openai.theme) setDark(window.openai.theme === 'dark');
