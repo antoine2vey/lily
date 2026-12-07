@@ -103,38 +103,110 @@ describe('MCP config', () => {
       )
     })
 
-    it.each([
-      ['an IPv4 address', '127.0.0.1'],
-      ['an IPv6 address', '[::1]'],
-      ['an IPv4 address with a port', '10.0.0.1:8443'],
-      ['a number that a URL reads as an address', '2130706433'],
-      ['upper case', 'Files.Example'],
-      ['the default port', 'files.example:443'],
-      ['a scheme', 'https://files.example'],
-      ['a path', 'files.example/photos'],
-      ['credentials', 'user@files.example'],
-      ['a wildcard', '*.files.example'],
-      ['a leading dot', '.example'],
-      ['an empty label', 'a..b'],
-      ['a trailing dot', 'files.example.'],
-      ['a lone hyphen', '-'],
-      ['a label that starts with a hyphen', '-files.example'],
-      ['a label that ends with a hyphen', 'files-.example'],
-      ['a 64-character label', `${'a'.repeat(64)}.example`],
-      ['port 0', 'files.example:0'],
-      ['a port past 65535', 'files.example:65536'],
-      ['a port with a leading zero', 'files.example:08443'],
-      ['an empty port', 'files.example:'],
-    ])('refuses %s, naming the entry', async (_, entry) => {
-      const error = failureOf(
-        await allowlist({ MCP_FILE_HOST_ALLOWLIST: `files.example,${entry}` })
-      )
+    const NOT_A_HOST =
+      'is not lower-case letters, digits, hyphens and dots with an optional :port'
+    const AN_IP = 'is an IP address, and Lily downloads only from a DNS name'
+    const EMPTY_LABEL =
+      'has an empty label, from a leading, trailing or doubled dot'
+    const writtenAs = (host: string) =>
+      `can never match a download URL, which writes this host as "${host}"`
 
-      expect(error).toBeInstanceOf(Config.ConfigError)
-      expect(`${error}`).toContain(
-        `MCP_FILE_HOST_ALLOWLIST entry "${entry}" can never match a download URL.`
-      )
-    })
+    it.each([
+      ['an IPv4 address', '127.0.0.1', AN_IP],
+      ['an IPv6 address', '[::1]', NOT_A_HOST],
+      ['an IPv4 address with a port', '10.0.0.1:8443', AN_IP],
+      [
+        'a number that a URL reads as an address',
+        '2130706433',
+        writtenAs('127.0.0.1'),
+      ],
+      [
+        'a last label that a URL reads as a number',
+        'files.123',
+        'is not a host a URL can have',
+      ],
+      ['upper case', 'Files.Example', NOT_A_HOST],
+      [
+        'an underscore, which a URL host can have',
+        'files_host.example',
+        NOT_A_HOST,
+      ],
+      ['the default port', 'files.example:443', writtenAs('files.example')],
+      ['a scheme', 'https://files.example', NOT_A_HOST],
+      ['a path', 'files.example/photos', NOT_A_HOST],
+      ['credentials', 'user@files.example', NOT_A_HOST],
+      ['a wildcard', '*.files.example', NOT_A_HOST],
+      ['a leading dot', '.example', EMPTY_LABEL],
+      ['an empty label', 'a..b', EMPTY_LABEL],
+      ['a trailing dot', 'files.example.', EMPTY_LABEL],
+      [
+        'a lone hyphen',
+        '-',
+        'has the label "-", which starts or ends with a hyphen',
+      ],
+      [
+        'a label that starts with a hyphen',
+        '-files.example',
+        'has the label "-files", which starts or ends with a hyphen',
+      ],
+      [
+        'a label that ends with a hyphen',
+        'files-.example',
+        'has the label "files-", which starts or ends with a hyphen',
+      ],
+      [
+        'a 64-character label',
+        `${'a'.repeat(64)}.example`,
+        'has a label of 64 characters, over the 63 a DNS label can have',
+      ],
+      [
+        'port 0',
+        'files.example:0',
+        'has port 0, and a download uses a port from 1 to 65535',
+      ],
+      [
+        'a port past 65535',
+        'files.example:65536',
+        'has port 65536, and a download uses a port from 1 to 65535',
+      ],
+      [
+        'a port with a leading zero',
+        'files.example:08443',
+        writtenAs('files.example:8443'),
+      ],
+      ['an empty port', 'files.example:', NOT_A_HOST],
+    ])(
+      'refuses %s, naming the entry and what is wrong',
+      async (_, entry, why) => {
+        const error = failureOf(
+          await allowlist({ MCP_FILE_HOST_ALLOWLIST: `files.example,${entry}` })
+        )
+
+        expect(error).toBeInstanceOf(Config.ConfigError)
+        expect(`${error}`).toContain(
+          `MCP_FILE_HOST_ALLOWLIST entry "${entry}" ${why}. Write a lower-case DNS name such as files.example, with a port from 1 to 65535 only when it is not 443, and no IP address, wildcard, scheme or path.`
+        )
+      }
+    )
+
+    it.each([
+      ['an underscore', 'files_host.example'],
+      ['a trailing dot', 'files.example.'],
+      ['a hyphen-edged label', '-files.example'],
+      ['a 64-character label', `${'a'.repeat(64)}.example`],
+      ['an IP address', '127.0.0.1'],
+    ])(
+      'never says an entry with %s, which a URL host can equal, can never match',
+      async (_, entry) => {
+        expect(new URL(`https://${entry}/`).host).toBe(entry)
+        const error = failureOf(
+          await allowlist({ MCP_FILE_HOST_ALLOWLIST: entry })
+        )
+
+        expect(`${error}`).toContain(`entry "${entry}"`)
+        expect(`${error}`).not.toContain('never match')
+      }
+    )
   })
 
   describe('McpFileAllowPrivateAddresses', () => {

@@ -2,6 +2,7 @@ import net from 'node:net'
 import {
   Array,
   Config,
+  Match,
   Option,
   pipe,
   Schema,
@@ -31,34 +32,99 @@ const FILE_HOST = /^(?<name>[a-z0-9.-]+)(?::(?<port>[0-9]+))?$/
 // A DNS label: 1 to 63 letters, digits or hyphens, with no hyphen at either end.
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
-/**
- * An entry is a DNS name as `URL.host` writes it: lower case, and with a
- * port only when it is not 443. `files.example` admits port 443 alone,
- * `localhost:8443` admits port 8443 alone, and neither admits a subdomain.
- * An entry no download URL could reach, such as `.example` or
- * `files.example:0`, is refused too.
- */
-const isFileHost = (entry: string) =>
-  pipe(
-    String.match(FILE_HOST)(entry),
-    Option.flatMap((match) => Option.fromNullishOr(match.groups)),
-    Option.exists(
-      ({ name = '', port }) =>
-        Array.every(String.split(name, '.'), (label) =>
-          String.match(LABEL)(label).pipe(Option.isSome)
-        ) &&
-        port !== '0' &&
-        URL.canParse(`https://${entry}/`) &&
-        new URL(`https://${entry}/`).host === entry &&
-        net.isIP(name) === 0
+interface FileHostParts {
+  readonly entry: string
+  readonly name: string
+  readonly port: Option.Option<string>
+}
+
+const refusedIf = (refused: boolean, why: string) =>
+  refused ? Option.some(why) : Option.none()
+
+const labelRefusal = (label: string) =>
+  Match.value(label).pipe(
+    Match.when(
+      String.isEmpty,
+      () => 'has an empty label, from a leading, trailing or doubled dot'
+    ),
+    Match.when(
+      (text) => text.length > 63,
+      (text) =>
+        `has a label of ${text.length} characters, over the 63 a DNS label can have`
+    ),
+    Match.orElse(
+      (text) => `has the label "${text}", which starts or ends with a hyphen`
     )
   )
 
+// Each check names what is wrong with the entry, so only an entry that no
+// URL host can equal is told it can never match.
+const FILE_HOST_CHECKS: ReadonlyArray<
+  (parts: FileHostParts) => Option.Option<string>
+> = [
+  ({ name }) =>
+    refusedIf(
+      net.isIP(name) !== 0,
+      'is an IP address, and Lily downloads only from a DNS name'
+    ),
+  ({ name }) =>
+    Option.map(
+      Array.findFirst(String.split(name, '.'), (label) =>
+        Option.isNone(String.match(LABEL)(label))
+      ),
+      labelRefusal
+    ),
+  ({ port }) =>
+    Option.flatMap(port, (text) =>
+      refusedIf(
+        text === '0' || Number(text) > 65535,
+        `has port ${text}, and a download uses a port from 1 to 65535`
+      )
+    ),
+  ({ entry }) =>
+    refusedIf(
+      !URL.canParse(`https://${entry}/`),
+      'is not a host a URL can have'
+    ),
+  ({ entry }) => {
+    const { host } = new URL(`https://${entry}/`)
+    return refusedIf(
+      host !== entry,
+      `can never match a download URL, which writes this host as "${host}"`
+    )
+  },
+]
+
+/**
+ * Why `entry` is refused, or none when it is a DNS name as `URL.host` writes
+ * it: lower case, and with a port only when it is not 443. `files.example`
+ * admits port 443 alone, `localhost:8443` admits port 8443 alone, and
+ * neither admits a subdomain.
+ */
+const fileHostRefusal = (entry: string): Option.Option<string> =>
+  Option.match(
+    Option.flatMap(String.match(FILE_HOST)(entry), (match) =>
+      Option.fromNullishOr(match.groups)
+    ),
+    {
+      onNone: () =>
+        Option.some(
+          'is not lower-case letters, digits, hyphens and dots with an optional :port'
+        ),
+      onSome: ({ name = '', port }) =>
+        Array.findFirst(FILE_HOST_CHECKS, (check) =>
+          check({ entry, name, port: Option.fromNullishOr(port) })
+        ),
+    }
+  )
+
 const FileHost = Schema.String.check(
-  Schema.makeFilter(
-    (entry) =>
-      isFileHost(entry) ||
-      `MCP_FILE_HOST_ALLOWLIST entry "${entry}" can never match a download URL. Write a lower-case DNS name such as files.example, with a port from 1 to 65535 only when it is not 443, and no IP address, wildcard, scheme or path.`
+  Schema.makeFilter((entry) =>
+    Option.match(fileHostRefusal(entry), {
+      onNone: () => true,
+      onSome: (why) =>
+        `MCP_FILE_HOST_ALLOWLIST entry "${entry}" ${why}. Write a lower-case DNS name such as files.example, with a port from 1 to 65535 only when it is not 443, and no IP address, wildcard, scheme or path.`,
+    })
   )
 )
 
