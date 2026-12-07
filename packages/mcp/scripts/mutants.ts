@@ -584,6 +584,13 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: shared(REQUEST_BOUNDS_TEST),
   },
   {
+    name: 'care_plant passes a NUL note on to the API',
+    file: `${TOOLS}/definitions.ts`,
+    from: "notes: Schema.optionalKey(storedText('Optional notes about the care')),",
+    to: 'notes: Schema.optionalKey(Schema.String),',
+    suite: MCP,
+  },
+  {
     name: 'a care interval has no ceiling for any caller',
     file: 'packages/shared/src/domains/plant/schema.ts',
     from: '  Schema.isLessThanOrEqualTo(CARE_FREQUENCY_MAX_DAYS, {',

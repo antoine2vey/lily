@@ -1,5 +1,5 @@
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
-import { CareDay, PlantFilter, TimeString } from '@lily/shared'
+import { CareDay, PlantFilter, StoredText, TimeString } from '@lily/shared'
 import {
   CARE_INTERVAL_MAX_DAYS,
   PLANT_DEATH_NOTE_MAX_LENGTH,
@@ -13,6 +13,15 @@ export const PlantId = Schema.String.check(Schema.isGUID())
 const RoomId = Schema.String.check(Schema.isGUID())
 
 const CareLogId = Schema.String.check(Schema.isGUID())
+
+/**
+ * Free text the API stores, so a NUL is refused here with the field's name
+ * instead of reaching the API's empty 400. The description sits on the
+ * string before the check, because the JSON schema drops the annotations
+ * of a check it cannot express.
+ */
+const storedText = (description: string) =>
+  Schema.String.annotate({ description }).pipe(Schema.decodeTo(StoredText))
 
 /**
  * Every tool states all four hints, because the library defaults are
@@ -118,9 +127,7 @@ export const CarePlant = Tool.make('care_plant', {
     ]).annotate({
       description: 'Type of care action',
     }),
-    notes: Schema.optionalKey(Schema.String).annotate({
-      description: 'Optional notes about the care',
-    }),
+    notes: Schema.optionalKey(storedText('Optional notes about the care')),
   }),
 })
   .annotateMerge(hints({ title: 'Log plant care', ...ADDS }))
@@ -129,9 +136,7 @@ export const CarePlant = Tool.make('care_plant', {
 const PLANT_NAME_MAX_LENGTH = 100
 
 const trimmedName = (maxLength: number, example: string) =>
-  Schema.String.annotate({
-    description: `Up to ${maxLength} characters, e.g. "${example}"`,
-  }).pipe(
+  storedText(`Up to ${maxLength} characters, e.g. "${example}"`).pipe(
     Schema.decodeTo(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(maxLength))
     )
@@ -145,9 +150,9 @@ export const CreatePlant = Tool.make('create_plant', {
   description:
     'Add a plant to Lily with a watering schedule. Its first watering is due today.',
   parameters: Schema.Struct({
-    name: Schema.String.annotate({
-      description: `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`,
-    }).pipe(
+    name: storedText(
+      `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`
+    ).pipe(
       Schema.decodeTo(
         Schema.Trim.check(
           Schema.isNonEmpty(),
@@ -376,7 +381,7 @@ export const MarkPlantDead = Tool.make('mark_plant_dead', {
       description: 'Why the plant died. Defaults to unknown.',
     }),
     note: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(PLANT_DEATH_NOTE_MAX_LENGTH))
+      StoredText.check(Schema.isMaxLength(PLANT_DEATH_NOTE_MAX_LENGTH))
     ).annotate({
       description: `A note about what happened, up to ${PLANT_DEATH_NOTE_MAX_LENGTH} characters`,
     }),
