@@ -6,7 +6,8 @@ import type { Scope } from '@lily/shared/auth'
 import { Array, Effect, Layer, Option, Result } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 
-const clientInfo = { name: 'tool-test', version: '1.0.0' }
+/** A client with every client feature, so each tool is listed to it. */
+export const EVERY_FEATURE_CLIENT = { name: 'openai-mcp', version: '1.0.0' }
 
 /** A connection that passed the endpoint guard with these scopes. */
 export const connectionWith = (scopes: readonly Scope[]) =>
@@ -27,19 +28,30 @@ export const callTool = (
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>,
   api: Partial<IApiClient> = {},
-  environment: Layer.Layer<never> = Layer.empty
-) => callToolOn(createMockApiClient(api), name, args, connection, environment)
+  environment: Layer.Layer<never> = Layer.empty,
+  clientInfo: McpSchema.Implementation = EVERY_FEATURE_CLIENT
+) =>
+  callToolOn(
+    createMockApiClient(api),
+    name,
+    args,
+    connection,
+    environment,
+    clientInfo
+  )
 
 /**
  * `environment` replaces what the tools read besides the API, such as the
- * configuration or the file network.
+ * configuration or the file network. `clientInfo` is what the client sent at
+ * `initialize`.
  */
 export const callToolOn = <E>(
   apiClient: Layer.Layer<ApiClient, E>,
   name: string,
   args: Record<string, unknown>,
   connection: Option.Option<Connection['Service']>,
-  environment: Layer.Layer<never> = Layer.empty
+  environment: Layer.Layer<never> = Layer.empty,
+  clientInfo: McpSchema.Implementation = EVERY_FEATURE_CLIENT
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer

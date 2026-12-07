@@ -46,7 +46,9 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |
 | `set_vacation` | Sets the user's vacation from its first and last day, or cancels it. Text only. |
 | `update_reminders` | Changes the reminder time, the care reminders switch and the quiet hours. Text only. |
-| `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. When the download or the API fails, the text says that no identification was used and that the model can identify the plant itself. When the API answers but the server cannot read the answer, the text says the identification may have counted. Text only. |
+| `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. Only a client with the `fileLinks` client feature sees it, and today that is only ChatGPT. Other clients identify the plant from the photo themselves and pass its species to `create_plant`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. When the download or the API fails, the text says that no identification was used and that the model can identify the plant itself. When the API answers but the server cannot read the answer, the text says the identification may have counted. Text only. |
+
+`tools/list` shows a tool only to a client that has every client feature the tool needs. `src/client-features.ts` reads the features from what the client sent at `initialize`, and a client it does not recognize gets none. Every tool but `identify_plant` needs no feature, so every client sees it.
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 
@@ -66,6 +68,7 @@ Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPOR
 - `GET /mcp` with a bearer answers 200, because ChatGPT probes it before calling a tool.
 - An error outside `/oauth/*` and the browser sign-in pages has an RFC 9457 problem body (`application/problem+json`), a missing route included. The OAuth routes answer RFC 6749 errors, and a JSON-RPC error stays JSON-RPC.
 - CORS fails closed. With `MCP_ALLOWED_ORIGINS` empty, the server denies every cross-origin browser request. Clients outside a browser use their bearer and are unaffected.
+- A call to a tool that `tools/list` did not show the session answers the JSON-RPC error `Tool '<name>' not found`, once the token holds the tool's scope. A token without that scope gets the scope challenge first, because the endpoint guard runs before the transport. Either way the tool does not run.
 - `identify_plant` downloads fail closed. With `MCP_FILE_HOST_ALLOWLIST` empty, the default, it refuses every file before any request.
 
 ## Commands

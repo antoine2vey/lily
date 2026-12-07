@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { EVERY_FEATURE_CLIENT } from '@lily/mcp/__tests__/mocks/call-tool'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
@@ -51,7 +52,7 @@ const listTools = async () => {
     params: {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'annotations-test', version: '1.0.0' },
+      clientInfo: EVERY_FEATURE_CLIENT,
     },
   })
   expect(init.status).toBe(200)

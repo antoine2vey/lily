@@ -15,6 +15,11 @@ import {
   wwwAuthenticate,
 } from '@lily/mcp/auth/challenge'
 import { authorizeCall } from '@lily/mcp/auth/resolve-user'
+import {
+  clientForLog,
+  hasFeatures,
+  RequiresFeatures,
+} from '@lily/mcp/client-features'
 import { McpServerUrl } from '@lily/mcp/config'
 import { imageDownloader } from '@lily/mcp/file-download'
 import {
@@ -167,6 +172,21 @@ const toMcpTool = (tool: Tool.Any, scope: Scope) =>
   )
 
 /**
+ * Effect lists a tool only to a session whose `EnabledWhen` passes, and
+ * answers a call to a tool it does not list as an unknown tool.
+ */
+const annotationsOf = (tool: Tool.Any) =>
+  Option.match(Context.getOption(tool.annotations, RequiresFeatures), {
+    onNone: () => tool.annotations,
+    onSome: (required) =>
+      Context.add(
+        tool.annotations,
+        McpSchema.EnabledWhen,
+        hasFeatures(required)
+      ),
+  })
+
+/**
  * ChatGPT needs the widget `_meta` on the result as well as on the tool
  * descriptor to bind `structuredContent` to the widget iframe.
  */
@@ -313,11 +333,17 @@ export const ToolsLayer = Layer.effectDiscard(
       const target = Target.Tool({ name: tool.name, scope })
       const refused = Option.getOrUndefined(refusedText(tool.name))
       const logged = argsForLog(tool)
+      const caller = McpSchema.McpRequestContext.useSync(
+        ({ clientInfo, clientCapabilities }) =>
+          `tool=${tool.name} ${clientForLog({ clientInfo, capabilities: clientCapabilities })}`
+      )
       const failed =
         (notFoundText: string) =>
         (error: ToolFailure | Schema.SchemaError | MalformedChallenge) =>
           Effect.as(
-            Effect.logWarning(`tool=${tool.name} failed`, error),
+            Effect.flatMap(caller, (who) =>
+              Effect.logWarning(`${who} failed`, error)
+            ),
             errorResult(error, notFoundText, refused)
           )
       const notFoundFor = (params: P) =>
@@ -325,7 +351,7 @@ export const ToolsLayer = Layer.effectDiscard(
       return Effect.flatMap(toMcpTool(tool, scope), (mcpTool) =>
         server.addTool({
           tool: mcpTool,
-          annotations: tool.annotations,
+          annotations: annotationsOf(tool),
           // The scope is settled before the arguments are decoded, so a
           // connection that lacks it gets the challenge, not a schema error.
           handle: (payload: unknown) =>
@@ -333,7 +359,7 @@ export const ToolsLayer = Layer.effectDiscard(
               const access = yield* authorizeCall(target)
               if (Result.isFailure(access)) {
                 yield* Effect.logWarning(
-                  `tool=${tool.name} refused=${access.failure._tag}`
+                  `${yield* caller} refused=${access.failure._tag}`
                 )
                 return yield* Effect.fromResult(
                   refusalResult(access.failure, resourceMetadataUrl)
@@ -350,8 +376,10 @@ export const ToolsLayer = Layer.effectDiscard(
                 Effect.provideService(clientFor(tool.name), apiClient),
                 Effect.flatMap((output) =>
                   Effect.as(
-                    Effect.log(
-                      `tool=${tool.name} userId=${userId} args=${logged(params)}`
+                    Effect.flatMap(caller, (who) =>
+                      Effect.log(
+                        `${who} userId=${userId} args=${logged(params)}`
+                      )
                     ),
                     successResult(tool, output)
                   )
@@ -374,7 +402,9 @@ export const ToolsLayer = Layer.effectDiscard(
               // error the client marks the tool unavailable.
               Effect.catchDefect((defect) =>
                 Effect.as(
-                  Effect.logError(`tool=${tool.name} died`, defect),
+                  Effect.flatMap(caller, (who) =>
+                    Effect.logError(`${who} died`, defect)
+                  ),
                   errorResult(undefined, NO_LOOKUP)
                 )
               )

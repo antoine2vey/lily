@@ -8,6 +8,7 @@ The vocabulary of the MCP server. It names what an AI client sees through the pr
 | --- | --- | --- |
 | **Tool** | A function the AI client can call, declared with `Tool.make` in `src/tools/definitions.ts`. Each one needs one scope. | |
 | **File parameter** | A tool parameter that ChatGPT fills with a file the user attached in the chat, an object with its `download_url` and `file_id`. `identify_plant` takes one, `image`. | Attachment |
+| **Client feature** | Something an AI client can do beyond the protocol, read from what it sent at `initialize` by `FEATURE_DETECTORS` in `src/client-features.ts`. The only one is `fileLinks`: the client turns a file the user attached into an https `download_url` that it passes in a file parameter. A tool that needs a feature is listed only to a client that has it. | Host, provider |
 | **Widget tool** | A tool whose result ChatGPT renders as an HTML widget, linked by `widgetMeta()` to a `ui://widget/...` template. The other tools, such as `create_plant` and `ask_plant_question`, are text-only tools, which return text alone. | |
 | **Resource** | Read-only data the client fetches by URI, `plant://{plantId}` or `care-schedule://today`. Both need the `plants:read` scope. | |
 | **Session** | The `Mcp-Session-Id` that `initialize` returns and every later request sends. It lives in the process memory. | |

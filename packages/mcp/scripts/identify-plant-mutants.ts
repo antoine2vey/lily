@@ -16,6 +16,7 @@ const CLIENT = `${SRC}/api-client.ts`
 const IDENTIFY = `${TOOLS}/identify-plant.ts`
 const HANDLERS = `${TOOLS}/handlers.ts`
 const PINNED = `${SRC}/pinned-https.ts`
+const CLIENT_FEATURES = `${SRC}/client-features.ts`
 const IMAGE_TYPE = 'packages/shared/src/domains/plant/image-type.ts'
 const IMAGE_TYPE_TEST = 'src/__tests__/image-type.test.ts'
 
@@ -562,6 +563,27 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     file: HANDLERS,
     from: 'Option.map((url) => new URL(url).host),',
     to: 'Option.map((url) => new URL(url).href),',
+    suite: MCP,
+  },
+  {
+    name: 'identify: listed to a client without fileLinks',
+    file: HANDLERS,
+    from: 'annotations: annotationsOf(tool),',
+    to: 'annotations: tool.annotations,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: every client has fileLinks',
+    file: CLIENT_FEATURES,
+    from: 'fileLinks: nameMatches(/openai|chatgpt/i),',
+    to: 'fileLinks: () => true,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the log writes the client name unsanitized',
+    file: CLIENT_FEATURES,
+    from: "EffectString.replaceAll(/[^A-Za-z0-9._-]/g, ''),\n    EffectString.slice(0, MAX_LOGGED_LENGTH)",
+    to: 'EffectString.trim',
     suite: MCP,
   },
 ]

@@ -1,3 +1,4 @@
+import { RequiresFeatures } from '@lily/mcp/client-features'
 import { WidgetUri, widgetMeta } from '@lily/mcp/widgets/constants'
 import {
   CareDay,
@@ -456,3 +457,4 @@ export const IdentifyPlant = Tool.make('identify_plant', {
 })
   .annotateMerge(hints({ title: 'Identify a plant from a photo', ...ADDS }))
   .annotate(FileParams, ['image'])
+  .annotate(RequiresFeatures, ['fileLinks'])
