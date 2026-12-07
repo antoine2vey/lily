@@ -26,12 +26,27 @@ export const PROBLEMS = {
     hint: (serverUrl) =>
       `Read ${serverUrl}/.well-known/oauth-protected-resource, then get a token as https://withlily.app/auth.md describes.`,
   },
+  invalid_token: {
+    status: 401,
+    title: 'Unauthorized',
+    detail:
+      'The access token is unknown, expired or revoked, or the Lily session behind it ended.',
+    hint: () =>
+      'Refresh the token once. If the server still answers 401, send the user through the OAuth flow again. The error_description of WWW-Authenticate names the cause.',
+  },
   forbidden: {
     status: 403,
     title: 'Forbidden',
     detail: 'The server does not accept requests from this Origin.',
     hint: () =>
       'The server refuses browser requests from origins outside its allowlist. Clients outside a browser are not affected.',
+  },
+  insufficient_scope: {
+    status: 403,
+    title: 'Forbidden',
+    detail: 'The access token lacks a scope that the call needs.',
+    hint: () =>
+      'Authorize again with every scope in the scope parameter of WWW-Authenticate, then send the call again.',
   },
   not_found: {
     status: 404,

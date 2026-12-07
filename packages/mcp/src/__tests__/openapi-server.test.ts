@@ -60,6 +60,15 @@ describe('the OpenAPI document on the running server', () => {
     )
   })
 
+  it('refuses a bearer with a 500 problem while it cannot reach the token store', async () => {
+    const response = await fetch(`${baseUrl}/mcp`, {
+      headers: { authorization: 'Bearer any-token' },
+    })
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({ code: 'server_error' })
+  })
+
   it('answers an undocumented path with 404', async () => {
     const response = await fetch(`${baseUrl}/openapi.yaml`)
 

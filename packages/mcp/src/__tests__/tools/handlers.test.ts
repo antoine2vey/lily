@@ -1,6 +1,4 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
-import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
-import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { Array, Effect, Layer, Record } from 'effect'
 import { McpServer } from 'effect/ai'
@@ -13,37 +11,36 @@ const registeredTools = Effect.gen(function* () {
   Effect.provide(
     ToolsLayer.pipe(
       Layer.provideMerge(McpServer.McpServer.layer),
-      Layer.provide(
-        Layer.mergeAll(
-          createMockApiClient(),
-          Layer.mock(OAuthService)({}),
-          Layer.mock(OAuthRepository)({})
-        )
-      )
+      Layer.provide(createMockApiClient())
     )
   )
 )
 
-const widgetMeta = (uri: string) => ({
+const needs = (scope: string) => ({
+  securitySchemes: [{ type: 'oauth2', scopes: [scope] }],
+})
+
+const widgetMeta = (uri: string, scope: string) => ({
   ui: { resourceUri: uri },
   'openai/outputTemplate': uri,
+  ...needs(scope),
 })
 
 describe('ToolsLayer', () => {
-  it('lists widget tools with the _meta ChatGPT needs to render them', async () => {
+  it('lists every tool with its scope, and widget tools with the _meta ChatGPT needs to render them', async () => {
     const tools = await Effect.runPromise(registeredTools)
     const metaByName = Record.fromEntries(
       Array.map(tools, (tool) => [tool.name, tool._meta])
     )
 
     expect(metaByName).toEqual({
-      list_plants: widgetMeta('ui://widget/plant-list'),
-      get_plant_details: widgetMeta('ui://widget/plant-details'),
-      get_care_tasks: widgetMeta('ui://widget/care-tasks'),
-      get_overdue_plants: widgetMeta('ui://widget/care-tasks'),
-      care_plant: widgetMeta('ui://widget/care-feedback'),
-      create_plant: undefined,
-      ask_plant_question: undefined,
+      list_plants: widgetMeta('ui://widget/plant-list', 'plants:read'),
+      get_plant_details: widgetMeta('ui://widget/plant-details', 'plants:read'),
+      get_care_tasks: widgetMeta('ui://widget/care-tasks', 'plants:read'),
+      get_overdue_plants: widgetMeta('ui://widget/care-tasks', 'plants:read'),
+      care_plant: widgetMeta('ui://widget/care-feedback', 'plants:write'),
+      create_plant: needs('plants:write'),
+      ask_plant_question: needs('knowledge:read'),
     })
   })
 

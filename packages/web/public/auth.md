@@ -231,13 +231,43 @@ What each scope allows:
 | `account:read` | None yet |
 | `account:write` | None yet |
 
-The server checks the token and its scopes when a tool runs. A failed check does not come back as an HTTP error: the `tools/call` result has `"isError": true`, and its text names the OAuth error code.
+The server checks the token and its scopes before a tool runs, and answers a failed check over HTTP.
+
+Every request needs a valid token, `initialize` and `tools/list` included. If the token is unknown, expired or revoked, or the user's Lily session ended, the server answers 401:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="invalid_token", error_description="The access token expired.", resource_metadata="https://mcp.withlily.app/.well-known/oauth-protected-resource"
+```
+
+Refresh once (Step 5). If the next call still answers 401, start again at Step 4.
+
+### Step-up: ask for more scopes
+
+`tools/list` returns every tool, whatever your scopes. Each tool names its scope in `_meta.securitySchemes`. If you call a tool or read a resource that your token's scopes do not cover, the server answers 403 and the tool does not run:
+
+```http
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which this connection was not granted.", scope="plants:read plants:write", resource_metadata="https://mcp.withlily.app/.well-known/oauth-protected-resource"
+```
+
+`scope` lists every scope the connection needs: the ones it holds and the missing one. Start again at Step 4 with exactly that `scope`, then send the same call with the new token. In a JSON-RPC batch, one call refused with a 401 or 403 refuses the whole batch, and no call in it runs.
+
+A client whose registered redirect URI is on `chatgpt.com` gets the same challenge for a tool inside a 200 result instead, because that is the form ChatGPT acts on:
+
+```json
+{
+  "isError": true,
+  "content": [{"type": "text", "text": "The care_plant tool needs the plants:write scope, which this connection was not granted. Reconnect Lily to grant it."}],
+  "_meta": {"mcp/www_authenticate": ["Bearer error=\"insufficient_scope\", error_description=\"...\", scope=\"plants:read plants:write\", resource_metadata=\"https://mcp.withlily.app/.well-known/oauth-protected-resource\""]}
+}
+```
 
 ## Errors
 
 Errors from `/oauth/register`, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke` are OAuth 2.0 errors (RFC 6749): `{"error": "<code>", "error_description": "<text>"}`.
 
-Every other error that an agent receives from `https://mcp.withlily.app` is a problem details object (RFC 9457) with `Content-Type: application/problem+json`. That includes the 401 of `/mcp` and the 404 of a path that does not exist. The sign-in pages that the user's browser opens, `/consent`, `/confirm` and `/verify`, are not for agents and answer in their own format. `code` names the problem and `hint` says what to do next:
+Every other error that an agent receives from `https://mcp.withlily.app` is a problem details object (RFC 9457) with `Content-Type: application/problem+json`. That includes the 401 and 403 of `/mcp` and the 404 of a path that does not exist. The sign-in pages that the user's browser opens, `/consent`, `/confirm` and `/verify`, are not for agents and answer in their own format. `code` names the problem and `hint` says what to do next:
 
 ```json
 {
@@ -267,11 +297,12 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `invalid_request` | `/oauth/revoke` | The `token` field is missing, or the server could not read the body. |
 | `server_error` (500) | any | Retry later with backoff. |
 | `unauthorized` (401) | `/mcp` | No bearer token. Do Steps 3 to 5. |
+| `invalid_token` (401) | `/mcp` | The access token is unknown, expired or revoked, or the user's Lily session ended. `error_description` in `WWW-Authenticate` names the cause. Refresh once. If the next call still answers 401, start again at Step 4. |
+| `insufficient_scope` (403) | `/mcp` | The token lacks the scope a `tools/call` or `resources/read` needs. Start again at Step 4 with the `scope` of `WWW-Authenticate`, then send the call again. |
+| `forbidden` (403) | `/mcp` | The request carries an `Origin` header the server does not allow. It has no `WWW-Authenticate`. |
 | `session_not_found` (404) | `/mcp` | The `Mcp-Session-Id` is unknown, for example after a server restart. Send `initialize` again without that header. |
 | `not_found` (404) | any other path | No route matches the method and path. https://mcp.withlily.app/openapi.json lists every route. |
-| `invalid_token` | `tools/call` result | The access token is unknown or expired, or the user's session ended. Refresh once. If that fails with `invalid_grant`, start again at Step 4. |
-| `api_refresh_failed` | `tools/call` result | Lily could not renew the user's session. Start again at Step 4. |
-| `insufficient_scope` | `tools/call` result | The token lacks the scope the tool needs. Start again at Step 4 with that scope. |
+| `insufficient_scope` | `tools/call` result, `chatgpt.com` clients only | The token lacks the scope the tool needs. `_meta["mcp/www_authenticate"]` holds the challenge. Start again at Step 4 with its `scope`. |
 
 Do not retry a 4xx with the same request, except a 429 after `Retry-After`. Retry a 5xx with exponential backoff.
 
