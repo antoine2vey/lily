@@ -1,5 +1,4 @@
 import net from 'node:net'
-import { bareHostname } from '@lily/mcp/pinned-https'
 import {
   Array,
   Config,
@@ -27,29 +26,40 @@ export const McpAllowedOrigins = Config.String('MCP_ALLOWED_ORIGINS').pipe(
   Config.withDefault([] as readonly string[])
 )
 
-const HOST_CHARACTERS = /^[a-z0-9.-]+(:[0-9]+)?$/
+const FILE_HOST = /^(?<name>[a-z0-9.-]+)(?::(?<port>[0-9]+))?$/
+
+// A DNS label: 1 to 63 letters, digits or hyphens, with no hyphen at either end.
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
 /**
  * An entry is a DNS name as `URL.host` writes it: lower case, and with a
  * port only when it is not 443. `files.example` admits port 443 alone,
  * `localhost:8443` admits port 8443 alone, and neither admits a subdomain.
+ * An entry no download URL could reach, such as `.example` or
+ * `files.example:0`, is refused too.
  */
-const isFileHost = (entry: string) => {
-  if (
-    !String.match(HOST_CHARACTERS)(entry).pipe(Option.isSome) ||
-    !URL.canParse(`https://${entry}/`)
-  ) {
-    return false
-  }
-  const url = new URL(`https://${entry}/`)
-  return url.host === entry && net.isIP(bareHostname(url)) === 0
-}
+const isFileHost = (entry: string) =>
+  pipe(
+    String.match(FILE_HOST)(entry),
+    Option.flatMap((match) => Option.fromNullishOr(match.groups)),
+    Option.exists(
+      ({ name = '', port }) =>
+        Array.every(String.split(name, '.'), (label) =>
+          String.match(LABEL)(label).pipe(Option.isSome)
+        ) &&
+        port !== '0' &&
+        URL.canParse(`https://${entry}/`) &&
+        new URL(`https://${entry}/`).host === entry &&
+        net.isIP(name) === 0
+    )
+  )
 
 const FileHost = Schema.String.check(
-  Schema.makeFilter(isFileHost, {
-    message:
-      'Expected a lower-case host name, with a port only when it is not 443, and no IP address',
-  })
+  Schema.makeFilter(
+    (entry) =>
+      isFileHost(entry) ||
+      `MCP_FILE_HOST_ALLOWLIST entry "${entry}" can never match a download URL. Write a lower-case DNS name such as files.example, with a port from 1 to 65535 only when it is not 443, and no IP address, wildcard, scheme or path.`
+  )
 )
 
 const HostList = Schema.String.pipe(

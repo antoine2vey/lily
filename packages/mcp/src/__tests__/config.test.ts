@@ -92,6 +92,18 @@ describe('MCP config', () => {
     })
 
     it.each([
+      ['a single label', 'example'],
+      ['a punycode label', 'xn--bcher-kva.example'],
+      ['a hyphen inside a label', 'my-files.example'],
+      ['a 63-character label', `${'a'.repeat(63)}.example`],
+      ['the highest port', 'files.example:65535'],
+    ])('reads %s', async (_, entry) => {
+      expect(await allowlist({ MCP_FILE_HOST_ALLOWLIST: entry })).toEqual(
+        Exit.succeed([entry])
+      )
+    })
+
+    it.each([
       ['an IPv4 address', '127.0.0.1'],
       ['an IPv6 address', '[::1]'],
       ['an IPv4 address with a port', '10.0.0.1:8443'],
@@ -102,10 +114,26 @@ describe('MCP config', () => {
       ['a path', 'files.example/photos'],
       ['credentials', 'user@files.example'],
       ['a wildcard', '*.files.example'],
-    ])('refuses %s', async (_, entry) => {
-      expect(
-        failureOf(await allowlist({ MCP_FILE_HOST_ALLOWLIST: entry }))
-      ).toBeInstanceOf(Config.ConfigError)
+      ['a leading dot', '.example'],
+      ['an empty label', 'a..b'],
+      ['a trailing dot', 'files.example.'],
+      ['a lone hyphen', '-'],
+      ['a label that starts with a hyphen', '-files.example'],
+      ['a label that ends with a hyphen', 'files-.example'],
+      ['a 64-character label', `${'a'.repeat(64)}.example`],
+      ['port 0', 'files.example:0'],
+      ['a port past 65535', 'files.example:65536'],
+      ['a port with a leading zero', 'files.example:08443'],
+      ['an empty port', 'files.example:'],
+    ])('refuses %s, naming the entry', async (_, entry) => {
+      const error = failureOf(
+        await allowlist({ MCP_FILE_HOST_ALLOWLIST: `files.example,${entry}` })
+      )
+
+      expect(error).toBeInstanceOf(Config.ConfigError)
+      expect(`${error}`).toContain(
+        `MCP_FILE_HOST_ALLOWLIST entry "${entry}" can never match a download URL.`
+      )
     })
   })
 
