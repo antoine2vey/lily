@@ -12,7 +12,7 @@ import {
 } from '@lily/mcp/auth/pending-authorization'
 import { McpServerUrl } from '@lily/mcp/config'
 import type { LanguageCode } from '@lily/shared'
-import { DateTime, Effect, identity, Match, Option } from 'effect'
+import { DateTime, Effect, identity, Match, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /** What the emailed link's page says when the sign-in stops, in its language. */
@@ -94,13 +94,17 @@ export const verifyHandler = Effect.gen(function* () {
     return failure(failures.sameBrowser)
   }
 
-  return yield* completeSignIn(
-    pending.value,
-    code,
-    serverUrl,
-    failure(failures.unavailable)
-  ).pipe(
+  return yield* completeSignIn(pending.value, code).pipe(
+    Effect.map((redirect) =>
+      HttpServerResponse.redirect(redirect, { status: 302 }).pipe(
+        HttpServerResponse.expireCookieUnsafe(
+          PENDING_COOKIE,
+          cookieOptions(serverUrl)
+        )
+      )
+    ),
     Effect.catchTags({
+      SessionScopeMismatch: () => Effect.succeed(failure(failures.unavailable)),
       ExternalServiceError: ({ statusCode }) =>
         Effect.succeed(
           failure(
@@ -117,12 +121,18 @@ export const verifyHandler = Effect.gen(function* () {
   )
 }).pipe(Effect.withSpan('MCP.verify'))
 
-const completeSignIn = (
-  pending: PendingAuthorization,
-  code: string,
-  serverUrl: string,
-  unavailable: HttpServerResponse.HttpServerResponse
-) =>
+/** The API session does not carry the scopes the user granted. */
+export class SessionScopeMismatch extends Schema.TaggedError<
+  SessionScopeMismatch,
+  { readonly brand: unique symbol }
+>()('SessionScopeMismatch', {}) {}
+
+/**
+ * Trades a magic link code for an API session and returns where the browser
+ * goes next: the client's redirect URI with an authorization code that keeps
+ * that session.
+ */
+export const completeSignIn = (pending: PendingAuthorization, code: string) =>
   Effect.gen(function* () {
     const apiClient = yield* ApiClient
     const oauthService = yield* OAuthService
@@ -148,7 +158,7 @@ const completeSignIn = (
       yield* Effect.logWarning(
         'The API session does not carry the scopes of the authorization, so sign-in stops'
       ).pipe(Effect.annotateLogs({ clientId, scopes }))
-      return unavailable
+      return yield* new SessionScopeMismatch()
     }
 
     const authCode = yield* oauthService.createAuthorizationCode({
@@ -171,12 +181,5 @@ const completeSignIn = (
       redirectUrl.searchParams.set('state', state)
     }
 
-    return HttpServerResponse.redirect(redirectUrl.toString(), {
-      status: 302,
-    }).pipe(
-      HttpServerResponse.expireCookieUnsafe(
-        PENDING_COOKIE,
-        cookieOptions(serverUrl)
-      )
-    )
+    return redirectUrl.toString()
   })

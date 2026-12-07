@@ -10,6 +10,7 @@ import {
   seal,
 } from '@lily/mcp/auth/pending-authorization'
 import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
+import { completeSignIn } from '@lily/mcp/auth/verify'
 import { McpServerUrl } from '@lily/mcp/config'
 import { type LanguageCode, ZoneName } from '@lily/shared'
 import { clientAddress } from '@lily/shared/services/http/client-ip'
@@ -108,6 +109,8 @@ export const confirmHandler = Effect.gen(function* () {
               { status: 429, headers: { 'Retry-After': `${seconds}` } }
             ),
         }),
+      SessionScopeMismatch: () =>
+        HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       SqlError: () =>
         HttpServerResponse.json({ error: messages.failed }, { status: 500 }),
       ExternalServiceError: (err) =>
@@ -169,7 +172,7 @@ const sendLink = (
       yield* warnNoAddress
     }
 
-    yield* apiClient.sendMagicLink({
+    const { instantCode } = yield* apiClient.sendMagicLink({
       email,
       callbackUrl: callbackUrl.toString(),
       language,
@@ -179,17 +182,25 @@ const sendLink = (
       }),
     })
 
-    const response = yield* HttpServerResponse.json({
-      message: 'Magic link sent',
+    return yield* Option.match(Option.fromUndefinedOr(instantCode), {
+      onNone: () =>
+        Effect.map(
+          HttpServerResponse.json({ message: 'Magic link sent' }),
+          HttpServerResponse.setCookieUnsafe(
+            PENDING_COOKIE,
+            seal(secret, pending),
+            {
+              ...cookieOptions(serverUrl),
+              maxAge: PENDING_TTL,
+            }
+          )
+        ),
+      // A reviewer's address gets the code instead of an email. It is spent
+      // here, so it never reaches the browser, which gets only the redirect
+      // that the emailed link would have led to.
+      onSome: (code) =>
+        Effect.flatMap(completeSignIn(pending, code), (redirect) =>
+          HttpServerResponse.json({ redirect })
+        ),
     })
-    return response.pipe(
-      HttpServerResponse.setCookieUnsafe(
-        PENDING_COOKIE,
-        seal(secret, pending),
-        {
-          ...cookieOptions(serverUrl),
-          maxAge: PENDING_TTL,
-        }
-      )
-    )
   })

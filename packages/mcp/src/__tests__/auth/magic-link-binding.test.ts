@@ -42,6 +42,9 @@ const authorizationParams = {
   resource: `${SERVER_URL}/mcp`,
 }
 
+const REVIEWER = 'reviewer@example.test'
+const INSTANT_CODE = 'instant-code-5b1e9d'
+
 type SendMagicLinkParams = Parameters<IApiClient['sendMagicLink']>[0]
 type IssueServiceTokenParams = Parameters<IApiClient['issueServiceToken']>[0]
 
@@ -74,6 +77,7 @@ const makeHarness = ({
   saveFails = Option.none<SqlError>(),
   confirmWith = confirmHandler,
   warnings = [] as Array<unknown>,
+  reviewers = [] as ReadonlyArray<string>,
 } = {}) => {
   const magicLinks: Array<SendMagicLinkParams> = []
   const serviceTokenCalls: Array<IssueServiceTokenParams> = []
@@ -106,7 +110,9 @@ const makeHarness = ({
           onNone: () =>
             Effect.sync(() => {
               magicLinks.push(params)
-              return { message: 'sent' }
+              return Arr.contains(reviewers, params.email)
+                ? { message: 'sent', instantCode: INSTANT_CODE }
+                : { message: 'sent' }
             }),
           onSome: Effect.fail,
         }),
@@ -318,6 +324,121 @@ describe('magic link binding', () => {
       resource: `${SERVER_URL}/mcp`,
     })
     expect(setCookieHeaders(response)[0]).toMatch(/Max-Age=0|Expires=/i)
+  })
+
+  describe('a reviewer address', () => {
+    /** Everything the browser receives in the answer to its form. */
+    const whatTheBrowserGets = async (
+      response: HttpServerResponse.HttpServerResponse
+    ) =>
+      JSON.stringify({
+        headers: response.headers,
+        cookies: setCookieHeaders(response),
+        body: await bodyText(response),
+      })
+
+    it('signs in at once and sends the browser on to the client', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER, {
+        form: { timezone: 'Europe/Paris' },
+      })
+
+      expect(response.status).toBe(200)
+      const { redirect } = JSON.parse(await bodyText(response))
+      const location = new URL(redirect)
+      expect(location.origin + location.pathname).toBe(REDIRECT_URI)
+      expect(location.searchParams.get('state')).toBe('state-1')
+      expect(location.searchParams.get('code')).toBe(
+        harness.authCodes[0]?.authorizationCode
+      )
+      expect(harness.serviceTokenCalls).toEqual([
+        {
+          magicLinkCode: INSTANT_CODE,
+          scopes: ['plants:read'],
+          timezone: 'Europe/Paris',
+          language: 'en',
+        },
+      ])
+      expect(harness.authCodes).toHaveLength(1)
+      expect(harness.authCodes[0]).toMatchObject({
+        clientId: client.client_id,
+        redirectUri: REDIRECT_URI,
+        codeChallenge: 'challenge-1',
+        scopes: ['plants:read'],
+        state: 'state-1',
+      })
+    })
+
+    it('spends the code on the server, so the browser never receives it', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(harness.serviceTokenCalls).toHaveLength(1)
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
+      expect(setCookieHeaders(response)).toEqual([])
+    })
+
+    it('leaves a second browser that replays the form with a code only the client can redeem', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const first = await harness.confirm(authorizationParams, REVIEWER)
+      const replay = await harness.confirm(authorizationParams, REVIEWER)
+
+      const codeOf = async (response: HttpServerResponse.HttpServerResponse) =>
+        new URL(JSON.parse(await bodyText(response)).redirect).searchParams.get(
+          'code'
+        )
+      expect(await codeOf(replay)).not.toBe(await codeOf(first))
+      expect(Arr.map(harness.authCodes, (code) => code.codeChallenge)).toEqual([
+        'challenge-1',
+        'challenge-1',
+      ])
+      expect(await whatTheBrowserGets(replay)).not.toContain(INSTANT_CODE)
+    })
+
+    it('still sets the binding cookie and sends a link to an address off the list', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(authorizationParams)
+
+      expect(response.status).toBe(200)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        message: 'Magic link sent',
+      })
+      expect(setCookieHeaders(response)[0]).toMatch(/^lily_mcp_pending=/)
+      expect(harness.serviceTokenCalls).toEqual([])
+      expect(harness.authCodes).toEqual([])
+    })
+
+    it('answers 500 without a code when the API session lacks the granted scopes', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        signs: () => ['account:read'],
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(JSON.parse(await bodyText(response))).toEqual({
+        error: MESSAGES.en.failed,
+      })
+      expect(harness.authCodes).toEqual([])
+    })
+
+    it('answers 500 when the API refuses the code', async () => {
+      const harness = makeHarness({
+        reviewers: [REVIEWER],
+        issueFails: Option.some(apiFailure(401)),
+      })
+
+      const response = await harness.confirm(authorizationParams, REVIEWER)
+
+      expect(response.status).toBe(500)
+      expect(await whatTheBrowserGets(response)).not.toContain(INSTANT_CODE)
+      expect(harness.authCodes).toEqual([])
+    })
   })
 
   describe('the API session of the connection', () => {
