@@ -233,7 +233,7 @@ const CATALOG_QUERY_MAX_LENGTH = 100
 
 export const SearchPlantCatalog = Tool.make('search_plant_catalog', {
   description:
-    "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs.",
+    "Searches Lily's plant catalog by common name, scientific name, family or category, and returns each species with its care needs. To name a plant from a photo when identify_plant is not among your tools, identify it yourself from the photo and search for your guess here.",
   parameters: Schema.Struct({
     query: storedText(
       `What to search for, up to ${CATALOG_QUERY_MAX_LENGTH} characters, e.g. "monstera" or "succulent"`,

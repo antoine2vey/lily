@@ -3,6 +3,7 @@ import { consentHandler } from '@lily/mcp/auth/consent'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { verifyHandler } from '@lily/mcp/auth/verify'
 import { McpAllowedOrigins } from '@lily/mcp/config'
+import { SERVER_INSTRUCTIONS } from '@lily/mcp/instructions'
 import { MCP_PATH, MiddlewareLayer } from '@lily/mcp/middleware'
 import { OpenApiRoute } from '@lily/mcp/openapi'
 import {
@@ -33,6 +34,7 @@ const McpHttpLayer = Layer.unwrap(
     McpServer.layerHttp({
       name: 'lily-plant-care',
       version: '1.0.0',
+      instructions: SERVER_INSTRUCTIONS,
       path: MCP_PATH,
       protocols: [
         McpProtocol.v2025_06_18,
