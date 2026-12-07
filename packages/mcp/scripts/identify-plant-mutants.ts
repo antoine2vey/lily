@@ -102,8 +102,8 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: takes any RIFF file as WebP',
     file: DOWNLOAD,
-    from: "hasBytesAt(bytes, 0, ascii('RIFF')) && hasBytesAt(bytes, 8, ascii('WEBP'))",
-    to: "hasBytesAt(bytes, 0, ascii('RIFF'))",
+    from: "hasBytesAt(bytes, 0, ascii('RIFF')) &&\n      hasBytesAt(bytes, 8, ascii('WEBP')),",
+    to: "hasBytesAt(bytes, 0, ascii('RIFF')),",
     suite: MCP,
   },
   {
