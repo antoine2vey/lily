@@ -109,7 +109,7 @@ const CULTIVAR_OF_BINOMIAL = /^\s*(\S+\s+\S+)\s+['‘’"“”][^'‘’"“”
 /** "Rosemary (Salvia rosmarinus)", as a candidate line prints an entry. */
 const NAME_WITH_ANOTHER = /^([^()]+)\(([^()]+)\)[^\p{L}\p{N}]*$/u
 
-const CANDIDATE_LINE = /^([\s\S]*?)\bspecies\s+`([^`]+)`\s*$/u
+const CANDIDATE_LINE = /^([\s\S]*?)\bspecies\s+`([^`]+)`[^\p{L}\p{N}]*$/iu
 
 const groups = (
   pattern: RegExp,

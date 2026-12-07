@@ -108,6 +108,10 @@ describe('matchSpecies', () => {
     '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
     '**Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
     'species `Salvia rosmarinus`',
+    '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`.',
+    '- **Rosemary** (_Salvia rosmarinus_): Species `Salvia rosmarinus`',
+    'Species `Salvia rosmarinus`.',
+    'SPECIES `Salvia rosmarinus` **',
   ])('finds the entry a candidate line printed as %s', (species) => {
     expect(outcome(species)).toEqual({
       found: 'Salvia rosmarinus',
@@ -118,6 +122,8 @@ describe('matchSpecies', () => {
   it.each([
     '- **Rosemary** (_Salvia rosmarinus_): species `Mentha spicata`',
     'Rose: species `Salvia rosmarinus`',
+    '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus` or Mint',
+    '- **Rosemary** (_Salvia rosmarinus_): subspecies `Salvia rosmarinus`.',
   ])(
     'finds no entry for a candidate line whose names are not all of one entry, %s',
     (species) => {

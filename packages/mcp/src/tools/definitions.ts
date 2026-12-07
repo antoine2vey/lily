@@ -177,7 +177,7 @@ export const CreatePlant = Tool.make('create_plant', {
     ),
     petSafe: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        "True when the plant is safe for cats and dogs. A plant matched in the catalog takes the catalog's pet safety when it is left out or when the catalog rates the species toxic. Any other plant keeps the value you give, unchecked, and is not marked safe without it.",
+        "True when the plant is safe for cats and dogs. A plant matched in the catalog takes the catalog's pet safety, unless the catalog rates it pet safe and you pass false, which stores it as not pet safe. Any other plant keeps the value you give, unchecked, and is not marked safe without it.",
     }),
     canopy: Schema.optionalKey(Schema.Boolean).annotate({
       description:

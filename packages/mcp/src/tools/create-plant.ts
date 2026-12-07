@@ -20,7 +20,7 @@ import {
   PET_TOXICITY_RATING,
 } from '@lily/shared'
 import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
-import { Array, Effect, Match, Option, Predicate, pipe, Schema } from 'effect'
+import { Array, Effect, Match, Option, pipe, Schema } from 'effect'
 
 export class CreatePlantRefusedError extends Schema.TaggedError<
   CreatePlantRefusedError,
@@ -54,11 +54,21 @@ const petToxicity = (petSafe: boolean | undefined) =>
     ? PET_TOXICITY_RATING.petSafe
     : PET_TOXICITY_RATING.notMarkedSafe
 
-/** The catalog rates the species toxic, while the model said it is safe. */
-const overrulesPetSafe = (
+/**
+ * Where a matched plant's pet safety comes from: the catalog, unless the
+ * model's petSafe is the more cautious of the two.
+ */
+type PetSafety = 'catalog' | 'catalogToxic' | 'modelCaution'
+
+const petSafetyOf = (
   entry: CatalogPlant,
   petSafe: boolean | undefined
-): boolean => petSafe === true && !isPetSafe(entry.petToxicityRating)
+): PetSafety => {
+  const catalogSafe = isPetSafe(entry.petToxicityRating)
+  if (catalogSafe && petSafe === false) return 'modelCaution'
+  if (!catalogSafe && petSafe === true) return 'catalogToxic'
+  return 'catalog'
+}
 
 const careFrom = (entry: CatalogPlant, petSafe: boolean | undefined) => ({
   description: Option.getOrUndefined(Option.fromNullishOr(entry.description)),
@@ -74,9 +84,9 @@ const careFrom = (entry: CatalogPlant, petSafe: boolean | undefined) => ({
   humidityRating: entry.humidityRating,
   wateringRating: entry.wateringRating,
   petToxicityRating:
-    Predicate.isUndefined(petSafe) || overrulesPetSafe(entry, petSafe)
-      ? entry.petToxicityRating
-      : petToxicity(petSafe),
+    petSafetyOf(entry, petSafe) === 'modelCaution'
+      ? PET_TOXICITY_RATING.notMarkedSafe
+      : entry.petToxicityRating,
 })
 
 const intervals = (entry: CatalogPlant) =>
@@ -122,11 +132,14 @@ const careLines = (
   const all = intervals(entry)
   const kept = Array.filter(all, ({ days }) => isFrequency(days))
   const beyond = Array.filter(all, ({ days }) => !isFrequency(days))
+  const petSafety = petSafetyOf(entry, petSafe)
   return [
     `Lily set its care from that entry: ${Array.join(
       [
         ...Array.map(kept, ({ care, days }) => `${care} every ${days} days`),
-        'its description, category, light and humidity needs and pet safety',
+        petSafety === 'modelCaution'
+          ? 'its description, category, light and humidity needs'
+          : 'its description, category, light and humidity needs and pet safety',
       ],
       ', '
     )}.`,
@@ -140,11 +153,16 @@ const careLines = (
       : [
           `The catalog waters this species every ${entry.wateringFrequencyDays} days. update_plant changes the schedule.`,
         ]),
-    ...(overrulesPetSafe(entry, petSafe)
-      ? [
-          'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.',
-        ]
-      : []),
+    ...Match.value(petSafety).pipe(
+      Match.when('catalog', (): ReadonlyArray<string> => []),
+      Match.when('catalogToxic', () => [
+        'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.',
+      ]),
+      Match.when('modelCaution', () => [
+        'The catalog rates this species pet safe, but you said it is not, so Lily stored it as not pet safe.',
+      ]),
+      Match.exhaustive
+    ),
   ]
 }
 

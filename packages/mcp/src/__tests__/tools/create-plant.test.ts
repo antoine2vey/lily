@@ -704,17 +704,24 @@ describe('create_plant with a species', () => {
     expect(Array.map(result.sent, (body) => body.luxNeeded)).toEqual([2000])
   })
 
+  const FROM_CATALOG = 'light and humidity needs and pet safety.'
+  const CATALOG_TOXIC =
+    'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.'
+  const MODEL_CAUTION =
+    'The catalog rates this species pet safe, but you said it is not, so Lily stored it as not pet safe.'
+
   it.each([
-    ['Dieffenbachia', true, 80, true],
-    ['Monstera deliciosa', true, 60, true],
-    ['Calathea', true, 0, false],
-    ['Dieffenbachia', false, 100, false],
-    ['Calathea', false, 100, false],
-    ['Dieffenbachia', undefined, 80, false],
-    ['Calathea', undefined, 10, false],
+    ['Dieffenbachia', true, 80, [FROM_CATALOG, CATALOG_TOXIC]],
+    ['Monstera deliciosa', true, 60, [FROM_CATALOG, CATALOG_TOXIC]],
+    ['Calathea', true, 10, [FROM_CATALOG]],
+    ['Dieffenbachia', false, 80, [FROM_CATALOG]],
+    ['Calathea', false, 100, [MODEL_CAUTION]],
+    ['Chlorophytum comosum', false, 100, [MODEL_CAUTION]],
+    ['Dieffenbachia', undefined, 80, [FROM_CATALOG]],
+    ['Calathea', undefined, 10, [FROM_CATALOG]],
   ] as const)(
-    '%s with petSafe %s stores pet toxicity %s',
-    async (species, petSafe, rating, overruled) => {
+    '%s with petSafe %s stores pet toxicity %s, the more cautious, and says where it came from',
+    async (species, petSafe, rating, lines) => {
       const result = await addWithSpecies(
         species,
         catalogAnswering(servedCatalog('en')),
@@ -725,10 +732,10 @@ describe('create_plant with a species', () => {
         rating,
       ])
       expect(
-        result.text.includes(
-          'The catalog rates this species toxic to cats and dogs, so Lily kept it marked toxic and did not apply the statement that it is pet safe.'
+        Array.filter([FROM_CATALOG, CATALOG_TOXIC, MODEL_CAUTION], (line) =>
+          result.text.includes(line)
         )
-      ).toBe(overruled)
+      ).toEqual(lines)
     }
   )
 
