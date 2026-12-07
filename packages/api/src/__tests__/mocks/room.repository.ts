@@ -101,9 +101,11 @@ export const createMockRoomRepository = (
       )
     },
 
-    countByUserId: (userId: string) =>
+    countByOwner: (owner) =>
       Effect.succeed(
-        Array.length(Array.filter(roomsData, (r) => r.userId === userId))
+        Array.length(
+          Array.filter(roomsData, (r) => sameOwner(withOwner(r).owner, owner))
+        )
       ),
   }
 

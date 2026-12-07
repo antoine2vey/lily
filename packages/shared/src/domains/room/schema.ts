@@ -1,5 +1,19 @@
 import { Effect, Schema } from 'effect'
 import { OrientationSchema } from '../common/orientation'
+import { StoredText } from '../common/string'
+
+export const ROOMS_PER_OWNER_MAX = 100
+
+/**
+ * A number Postgres rounds into an `integer` column, inside its range so the
+ * write cannot fail with a 500.
+ */
+const IntegerColumn = Schema.Finite.check(
+  Schema.isBetween(
+    { minimum: -2_147_483_647, maximum: 2_147_483_646 },
+    { message: 'A number here fits a 32-bit integer' }
+  )
+)
 
 export const Room = Schema.Struct({
   id: Schema.String,
@@ -25,12 +39,12 @@ export const RoomRef = Schema.Struct({
 })
 
 export const RoomCreateRequest = Schema.Struct({
-  name: Schema.String,
-  icon: Schema.String.pipe(
+  name: StoredText,
+  icon: StoredText.pipe(
     Schema.withDecodingDefaultType(Effect.succeed('🏠')),
     Schema.withConstructorDefault(Effect.succeed('🏠'))
   ),
-  luminosity: Schema.optional(Schema.Finite),
+  luminosity: Schema.optional(IntegerColumn),
   orientation: Schema.optional(OrientationSchema),
   isOutdoor: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.succeed(false)),
@@ -40,10 +54,10 @@ export const RoomCreateRequest = Schema.Struct({
 })
 
 export const RoomUpdateRequest = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  icon: Schema.optional(Schema.String),
-  order: Schema.optional(Schema.Finite),
-  luminosity: Schema.optional(Schema.NullOr(Schema.Finite)),
+  name: Schema.optional(StoredText),
+  icon: Schema.optional(StoredText),
+  order: Schema.optional(IntegerColumn),
+  luminosity: Schema.optional(Schema.NullOr(IntegerColumn)),
   orientation: Schema.optional(Schema.NullOr(OrientationSchema)),
   isOutdoor: Schema.optional(Schema.Boolean),
 })

@@ -13,6 +13,7 @@ import {
   type Held,
   RULES,
   request,
+  type StartsFrom,
   type StoredVacation,
   Vacation,
   VacationRefusal,
@@ -43,8 +44,13 @@ const today = DateTime.makeUnsafe('2026-08-17T00:00:00Z')
 const daysFromNow = (days: number) => DateTime.add(today, { days })
 
 const ahead: Away = { start: daysFromNow(2), end: daysFromNow(9) }
+const fromToday: Away = { start: today, end: daysFromNow(7) }
 const startedAlready: Away = { start: daysFromNow(-3), end: daysFromNow(4) }
 const over: Away = { start: daysFromNow(-9), end: daysFromNow(-2) }
+
+/** A request at `now`, by default a connection's, which starts today or later. */
+const requested = (held: Held, away: Away, startsFrom: StartsFrom = 'Today') =>
+  request(held, { ...away, startsFrom }, now)
 
 const storedAs = (vacation: Vacation): StoredVacation =>
   storedVacationOf(vacationColumnsOf(vacation))
@@ -72,6 +78,7 @@ interface Case {
   readonly when: string
   readonly held: Held
   readonly asked?: Away
+  readonly startsFrom?: StartsFrom
   readonly sees: Seen
 }
 
@@ -142,9 +149,22 @@ const EXPECTED = {
         sees: SCHEDULED,
       },
       {
-        when: 'asked for a start that passed',
+        when: 'asked for a start of today',
+        held: nothing,
+        asked: fromToday,
+        sees: STARTED,
+      },
+      {
+        when: 'asked by a connection for a start before today',
         held: nothing,
         asked: startedAlready,
+        sees: { refused: 'BadRange' },
+      },
+      {
+        when: 'asked by the app for a start that passed',
+        held: nothing,
+        asked: startedAlready,
+        startsFrom: 'AnyDay',
         sees: STARTED,
       },
     ],
@@ -156,8 +176,27 @@ const EXPECTED = {
         sees: SCHEDULED,
       },
       {
-        when: 'asked for a start that passed',
+        when: 'asked for a start of today',
         held: scheduledAhead,
+        asked: fromToday,
+        sees: STARTED,
+      },
+      {
+        when: 'asked by a connection for a start before today',
+        held: scheduledAhead,
+        asked: startedAlready,
+        sees: { refused: 'BadRange' },
+      },
+      {
+        when: 'asked by the app for a start that passed',
+        held: scheduledAhead,
+        asked: startedAlready,
+        startsFrom: 'AnyDay',
+        sees: STARTED,
+      },
+      {
+        when: 'asked for the start it has, which passed before the scheduler started it',
+        held: scheduledDue,
         asked: startedAlready,
         sees: STARTED,
       },
@@ -249,7 +288,8 @@ const EXPECTED = {
 }
 
 const DECIDED_BY = {
-  Set: ({ held, asked }) => request(held, asked ?? ahead, now),
+  Set: ({ held, asked, startsFrom }) =>
+    requested(held, asked ?? ahead, startsFrom),
   Cancel: ({ held }) => callOff(held, now),
   Advance: ({ held }) => Result.succeed(advance(held, now)),
   DiscardForDeletedAccount: ({ held }) =>
@@ -298,26 +338,26 @@ describe('the vacation rules', () => {
 
 describe('what a vacation decision writes', () => {
   it('starts with the range asked for, against the row it read', () => {
-    const decided = Result.getOrThrow(request(nothing, startedAlready, now))
+    const decided = Result.getOrThrow(requested(nothing, fromToday))
 
     expect(decided.writes).toEqual([
       VacationWrite.SetVacation({
         userId: 'alex',
         expected: nothing.stored,
-        next: Vacation.Active(startedAlready),
+        next: Vacation.Active(fromToday),
       }),
       VacationWrite.SweepMuted({ userId: 'alex' }),
     ])
     expect(decided.events).toEqual([
       { _tag: 'VacationStarted', userId: 'alex' },
     ])
-    expect(decided.outcome.vacation).toEqual(Vacation.Active(startedAlready))
+    expect(decided.outcome.vacation).toEqual(Vacation.Active(fromToday))
   })
 
   it('starts at once a vacation asked to start at this instant', () => {
     const asked = { start: now, end: daysFromNow(7) }
 
-    expect(seen(request(nothing, asked, now))).toEqual(STARTED)
+    expect(seen(requested(nothing, asked))).toEqual(STARTED)
     expect(
       seen(Result.succeed(advance(holding(Vacation.Scheduled(asked)), now)))
     ).toEqual(STARTED)
@@ -345,7 +385,7 @@ describe('what a vacation decision writes', () => {
     const newEnd = daysFromNow(20)
 
     const decided = Result.getOrThrow(
-      request(running, { start: startedAlready.start, end: newEnd }, now)
+      requested(running, { start: startedAlready.start, end: newEnd })
     )
 
     expect(decided.outcome.vacation).toEqual(
@@ -463,7 +503,7 @@ describe('a range asked for', () => {
       'TooLong',
     ],
   ])('is refused for %s', (_what, asked, why) => {
-    expect(request(nothing, asked, now)).toEqual(
+    expect(requested(nothing, asked)).toEqual(
       Result.fail(VacationRefusal.BadRange({ why }))
     )
   })
@@ -474,7 +514,7 @@ describe('a range asked for', () => {
       end: DateTime.add(daysFromNow(1), longest),
     }
 
-    expect(seen(request(nothing, asked, now))).toEqual(SCHEDULED)
+    expect(seen(requested(nothing, asked))).toEqual(SCHEDULED)
   })
 
   it('is refused for its length before its start is compared with a running vacation', () => {
@@ -483,16 +523,55 @@ describe('a range asked for', () => {
       end: DateTime.add(daysFromNow(1), longest),
     }
 
-    expect(request(running, asked, now)).toEqual(
+    expect(requested(running, asked)).toEqual(
       Result.fail(VacationRefusal.BadRange({ why: 'TooLong' }))
     )
   })
 
   it('is refused on a running vacation for another start', () => {
     expect(
-      request(running, { start: daysFromNow(-1), end: daysFromNow(20) }, now)
+      requested(running, { start: daysFromNow(-1), end: daysFromNow(20) })
     ).toEqual(
       Result.fail(VacationRefusal.BadRange({ why: 'StartOfActiveChanged' }))
+    )
+  })
+
+  it.each<readonly [string, Away]>([
+    ['the day before today', { start: daysFromNow(-1), end: daysFromNow(6) }],
+    [
+      'a year ago, ending after today',
+      {
+        start: DateTime.subtract(today, { days: 360 }),
+        end: daysFromNow(2),
+      },
+    ],
+  ])('is refused for a connection whose start is on %s', (_what, asked) => {
+    expect(requested(nothing, asked)).toEqual(
+      Result.fail(VacationRefusal.BadRange({ why: 'StartInPast' }))
+    )
+  })
+
+  it("lets the app start on a day the account's zone has left, as its device zone may be behind", () => {
+    const pickedInParis = { start: daysFromNow(-1), end: daysFromNow(6) }
+    const tokyo = ZoneName.make('Asia/Tokyo')
+
+    expect(
+      seen(requested(holding(Vacation.None(), tokyo), pickedInParis, 'AnyDay'))
+    ).toEqual(STARTED)
+    expect(
+      requested(holding(Vacation.None(), tokyo), pickedInParis, 'Today')
+    ).toEqual(Result.fail(VacationRefusal.BadRange({ why: 'StartInPast' })))
+  })
+
+  it("counts today in the account's zone, so a day that is over in UTC is still today in Los Angeles", () => {
+    const yesterdayInUtc = { start: daysFromNow(-1), end: daysFromNow(6) }
+    const losAngeles = ZoneName.make('America/Los_Angeles')
+
+    expect(
+      seen(requested(holding(Vacation.None(), losAngeles), yesterdayInUtc))
+    ).toEqual(STARTED)
+    expect(requested(nothing, yesterdayInUtc)).toEqual(
+      Result.fail(VacationRefusal.BadRange({ why: 'StartInPast' }))
     )
   })
 })
@@ -712,6 +791,7 @@ describe('the errors a vacation refusal answers with', () => {
     EndNotAfterStart: 'End date must be after start date',
     EndInPast: 'End date must be in the future',
     TooLong: 'Vacation cannot be longer than 365 days',
+    StartInPast: 'Start date must be today or later',
     StartOfActiveChanged: 'Cannot change the start date of an active vacation',
   } satisfies Record<BadRange, string>
 

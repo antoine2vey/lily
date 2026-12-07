@@ -18,7 +18,7 @@ import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import type { plants } from '@lily/db/schema'
-import { API_PREFIX } from '@lily/shared'
+import { API_PREFIX, CARE_FREQUENCY_MAX_DAYS } from '@lily/shared'
 import { Layer } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
@@ -136,4 +136,48 @@ describe('plant ratings over HTTP', () => {
 
     expect(res.status, res.text).toBe(400)
   })
+})
+
+describe('the plant request bounds every caller meets over HTTP', () => {
+  let web: ReturnType<typeof makeHandler>
+
+  const update = async (data: object) => {
+    const form = new FormData()
+    form.append('data', JSON.stringify(data))
+    const res = await web.handler(
+      new Request(
+        `http://lily.test${API_PREFIX}/plants/${crypto.randomUUID()}`,
+        {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${alex}` },
+          body: form,
+        }
+      )
+    )
+    return { status: res.status, text: await res.text() }
+  }
+
+  beforeAll(() => {
+    web = makeHandler()
+  })
+
+  afterAll(async () => {
+    await web.dispose()
+  })
+
+  it.each([
+    ['a misting interval of 1e12 days', { mistingFrequencyDays: 1e12 }],
+    [
+      'a watering interval one day past the ceiling',
+      { wateringFrequencyDays: CARE_FREQUENCY_MAX_DAYS + 1 },
+    ],
+    ['a room ID that is not a UUID', { roomId: 'not-a-uuid' }],
+  ])(
+    'answers 400 to an update with %s, before any plant is read',
+    async (_, data) => {
+      const res = await update(data)
+
+      expect(res.status, res.text).toBe(400)
+    }
+  )
 })

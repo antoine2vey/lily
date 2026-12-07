@@ -5,6 +5,7 @@ import { CareStatus } from '../care/status'
 import { CareType } from '../care/types'
 import { StoredZoneName } from '../common/date/zone-name'
 import { PaginatedResponse } from '../common/pagination'
+import { StoredText } from '../common/string'
 import { RoomRef } from '../room/schema'
 
 const RATING_RANGE = 'A rating is a whole number from 0 to 100'
@@ -14,6 +15,25 @@ export const Rating = Schema.Number.check(
   Schema.isBetween({ minimum: 0, maximum: 100 }, { message: RATING_RANGE })
 ).pipe(Schema.brand('Rating'))
 export type Rating = typeof Rating.Type
+
+export const CARE_FREQUENCY_MAX_DAYS = 1_000_000
+
+/**
+ * Days between two cares, as any caller may send them. The API truncates the
+ * number to whole days, at least one, so a fraction from an AI scan is kept.
+ * Past the ceiling the next due day would fall after the year 4700, and far
+ * enough past it the database refused the row with a 500.
+ */
+export const CareFrequencyDays = Schema.Finite.check(
+  Schema.isLessThanOrEqualTo(CARE_FREQUENCY_MAX_DAYS, {
+    message: `A care interval is at most ${CARE_FREQUENCY_MAX_DAYS} days`,
+  })
+)
+
+/** A room ID, which the database refused with a 500 when it was not a UUID. */
+const RoomIdField = Schema.String.check(
+  Schema.isGUID({ message: 'A room ID is a UUID' })
+)
 
 export const PET_TOXICITY_RATING = {
   petSafe: Rating.make(0),
@@ -58,10 +78,18 @@ export const PLANT_DEATH_CAUSES: ReadonlyArray<PlantDeathCause> =
 
 export const PLANT_DEATH_NOTE_MAX_LENGTH = 500
 
+/**
+ * The longest care interval a connected client may set, for every care type:
+ * three years, the repotting interval Lily's AI suggests for slow growers.
+ * The AI's output schema has the same bound, so a connection can send back
+ * every interval an identify or a card scan stored.
+ */
+export const CARE_INTERVAL_MAX_DAYS = 1095
+
 export const PlantDeathRequest = Schema.Struct({
   cause: PlantDeathCause,
   note: Schema.optional(
-    Schema.String.pipe(
+    StoredText.pipe(
       Schema.check(Schema.isMaxLength(PLANT_DEATH_NOTE_MAX_LENGTH))
     )
   ),
@@ -152,13 +180,13 @@ export const Plant = Schema.Struct(plantFields).check(
 )
 
 export const PlantUpdateRequest = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  wateringFrequencyDays: Schema.optional(Schema.Finite),
-  fertilizationFrequencyDays: Schema.optional(Schema.NullOr(Schema.Finite)),
-  mistingFrequencyDays: Schema.optional(Schema.NullOr(Schema.Finite)),
-  repottingFrequencyDays: Schema.optional(Schema.NullOr(Schema.Finite)),
+  name: Schema.optional(StoredText),
+  description: Schema.optional(StoredText),
+  category: Schema.optional(StoredText),
+  wateringFrequencyDays: Schema.optional(CareFrequencyDays),
+  fertilizationFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
+  mistingFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
+  repottingFrequencyDays: Schema.optional(Schema.NullOr(CareFrequencyDays)),
   humidityRating: Schema.optional(Rating),
   lightingRating: Schema.optional(Rating),
   petToxicityRating: Schema.optional(Rating),
@@ -167,18 +195,18 @@ export const PlantUpdateRequest = Schema.Struct({
   remindersEnabled: Schema.optional(Schema.Boolean),
   potWidthCm: Schema.optional(Schema.NullOr(Schema.Finite)),
   potHeightCm: Schema.optional(Schema.NullOr(Schema.Finite)),
-  roomId: Schema.optional(Schema.NullOr(Schema.String)),
+  roomId: Schema.optional(Schema.NullOr(RoomIdField)),
 })
 
 export const EnhancedPlantCreateRequest = Schema.Struct({
-  name: Schema.String,
-  description: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  imageUrl: Schema.optional(Schema.String),
-  wateringFrequencyDays: Schema.Finite,
-  fertilizationFrequencyDays: Schema.optional(Schema.Finite),
-  mistingFrequencyDays: Schema.optional(Schema.Finite),
-  repottingFrequencyDays: Schema.optional(Schema.Finite),
+  name: StoredText,
+  description: Schema.optional(StoredText),
+  category: Schema.optional(StoredText),
+  imageUrl: Schema.optional(StoredText),
+  wateringFrequencyDays: CareFrequencyDays,
+  fertilizationFrequencyDays: Schema.optional(CareFrequencyDays),
+  mistingFrequencyDays: Schema.optional(CareFrequencyDays),
+  repottingFrequencyDays: Schema.optional(CareFrequencyDays),
   luxNeeded: Schema.Finite,
   lightingRating: Schema.optional(Rating),
   humidityRating: Schema.optional(Rating),
@@ -187,7 +215,7 @@ export const EnhancedPlantCreateRequest = Schema.Struct({
   remindersEnabled: Schema.optional(Schema.Boolean),
   potWidthCm: Schema.optional(Schema.NullOr(Schema.Finite)),
   potHeightCm: Schema.optional(Schema.NullOr(Schema.Finite)),
-  roomId: Schema.optional(Schema.String),
+  roomId: Schema.optional(RoomIdField),
   owner: Schema.optional(Schema.Literals(['me', 'canopy'])),
 })
 
@@ -257,7 +285,7 @@ export const PlantDetail = Schema.Struct({
 // Generic care request (for POST /plants/:id/care)
 export const PlantCareRequest = Schema.Struct({
   careType: CareType,
-  notes: Schema.optional(Schema.String),
+  notes: Schema.optional(StoredText),
   date: Schema.optional(Schema.DateFromString),
 })
 

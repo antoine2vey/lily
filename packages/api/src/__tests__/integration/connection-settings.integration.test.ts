@@ -273,13 +273,35 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         REMINDER_SETTINGS
       )
 
-      expect(result).toMatchObject({ status: 200, challenge: null })
+      expect(result).toEqual({
+        status: 200,
+        challenge: null,
+        body: REMINDER_SETTINGS,
+      })
       expect(await storedUser()).toMatchObject({
         careReminders: false,
         doNotDisturb: true,
         doNotDisturbStart: '21:00',
         doNotDisturbEnd: '08:00',
         preferredNotificationTime: '08:30',
+      })
+    })
+
+    it('answers an empty request from a connection with no setting, so account:write reads no email', async () => {
+      const result = await putSettings(await tokenFor(['account:write']), {})
+
+      expect(result).toEqual({ status: 200, challenge: null, body: {} })
+    })
+
+    it('answers the app with every setting', async () => {
+      const result = await putSettings(await tokenFor(), {})
+
+      expect(result).toMatchObject({
+        status: 200,
+        body: {
+          email: 'settings@example.com',
+          preferredNotificationTime: '09:00',
+        },
       })
     })
 

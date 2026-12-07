@@ -54,7 +54,7 @@ export const getUserOverview = (
         achievementRepo.countPlants(userId),
         achievementRepo.countByUserId(userId),
         deviceTokenRepo.countActiveByUserId(userId),
-        roomRepo.countByUserId(userId),
+        roomRepo.countByOwner({ _tag: 'User', userId }),
         // Recent care actions across the user's plants (the app's "recent
         // activity" feed) — same source the mobile home screen uses.
         careLogRepo.findRecentByUserId({ userId, limit: 15 }),

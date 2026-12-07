@@ -1,13 +1,23 @@
-import { Array, type DateTime, Match, Option, pipe, String } from 'effect'
+import {
+  Array,
+  type DateTime,
+  Match,
+  Option,
+  pipe,
+  Schema,
+  String,
+} from 'effect'
 
 /**
  * Who an object is erased with. A user's objects go when the account is
  * purged. A plant's objects go with the plant, so they outlive the uploader
  * when the plant stays in a canopy.
  */
-export type ObjectScope =
-  | { readonly _tag: 'User'; readonly userId: string }
-  | { readonly _tag: 'Plant'; readonly plantId: string }
+export const ObjectScope = Schema.TaggedUnion({
+  User: { userId: Schema.String },
+  Plant: { plantId: Schema.String },
+})
+export type ObjectScope = typeof ObjectScope.Type
 
 export const scopePrefix = (scope: ObjectScope): string =>
   Match.value(scope).pipe(
@@ -30,12 +40,14 @@ export const plantFolder = (plantId: string): string => `plants/${plantId}`
 export const publicUrlOf = (bucketName: string, key: string): string =>
   `https://storage.googleapis.com/${bucketName}/${key}`
 
-export type BucketRole = 'plant' | 'ai'
+export const BucketRole = Schema.Literals(['plant', 'ai'])
+export type BucketRole = typeof BucketRole.Type
 
-export interface StoredObject {
-  readonly bucket: BucketRole
-  readonly key: string
-}
+export const StoredObject = Schema.Struct({
+  bucket: BucketRole,
+  key: Schema.String,
+})
+export type StoredObject = typeof StoredObject.Type
 
 export const sameObject = (a: StoredObject, b: StoredObject): boolean =>
   a.bucket === b.bucket && a.key === b.key
@@ -76,6 +88,14 @@ const hostOf = (authority: string): string =>
     String.toLowerCase,
     String.replace(TRAILING_DOTS, '')
   )
+
+/**
+ * Whether a spelling may be the key of an object of ours. A key holding
+ * U+0000 is not: the API stores each key it writes in a text column, which
+ * cannot hold the character, and the jsonb of an outbox event refuses it.
+ */
+const mayBeOurKey = (key: string): boolean =>
+  String.isNonEmpty(key) && !String.includes('\u0000')(key)
 
 const unescapings = (key: string): ReadonlyArray<string> =>
   Array.unfold(key, (current) => {
@@ -127,7 +147,7 @@ export const namedObjects = (bucketNames: Record<BucketRole, string>) => {
         String.normalize('NFC')(k),
         String.normalize('NFD')(k),
       ]),
-      Array.filter(String.isNonEmpty),
+      Array.filter(mayBeOurKey),
       Array.dedupe
     )
 

@@ -24,7 +24,7 @@ export const listRoomsEffect = Effect.fn('MCP.listRooms')(function* () {
   return {
     text: Array.match(rooms, {
       onEmpty: () =>
-        'You have no rooms yet. Add rooms in the Lily app to group your plants.',
+        'You have no rooms yet. Create one with create_room to group your plants.',
       onNonEmpty: (all) =>
         `## Your Rooms (${Array.length(all)})\n\n${Array.join(Array.map(all, roomLine), '\n')}`,
     }),

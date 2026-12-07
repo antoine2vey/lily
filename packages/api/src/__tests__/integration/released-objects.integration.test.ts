@@ -1,4 +1,7 @@
-import { delivered } from '@lily/api/__tests__/integration/canopy-layers'
+import {
+  CanopyOnPostgresLive,
+  delivered,
+} from '@lily/api/__tests__/integration/canopy-layers'
 import { removeAsCurrentUser } from '@lily/api/__tests__/integration/care-layers'
 import {
   carePermit,
@@ -127,25 +130,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let alex: string
     let sam: string
 
+    const servicesOf = (userId: string) =>
+      Layer.mergeAll(
+        gcs.layer,
+        createMockCurrentUser({ id: userId }),
+        createMockFileService,
+        createMockFileSystem(),
+        createMockEventBus(),
+        createMockLimitChecker(),
+        createMockMessageQueue(),
+        createMockRateLimiterService(),
+        createMockWeatherProvider(),
+        createMockWeatherCache(),
+        createMockWeatherRepository()
+      ).pipe(Layer.provideMerge(ReposLive))
+
+    /** Runs `effect` as `userId`, then lets the relay deliver what it appended. */
     const as = <A, E>(userId: string, effect: Effect.Effect<A, E, App>) =>
       Effect.runPromiseExit(
         effect.pipe(
           delivered,
-          Effect.provide(
-            Layer.mergeAll(
-              gcs.layer,
-              createMockCurrentUser({ id: userId }),
-              createMockFileService,
-              createMockFileSystem(),
-              createMockEventBus(),
-              createMockLimitChecker(),
-              createMockMessageQueue(),
-              createMockRateLimiterService(),
-              createMockWeatherProvider(),
-              createMockWeatherCache(),
-              createMockWeatherRepository()
-            ).pipe(Layer.provideMerge(ReposLive))
-          ),
+          Effect.provide(servicesOf(userId)),
           Effect.provideService(References.MinimumLogLevel, 'None')
         )
       )
@@ -161,6 +166,19 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     const stored = (bucket: BucketRole, ...keys: string[]) =>
       keys.forEach((key) => gcs.objects[bucket].add(key))
+
+    /** The storage events of the outbox, as the relay left them. */
+    const storageRows = async () =>
+      (
+        await db
+          .select()
+          .from(schema.outbox)
+          .where(eq(schema.outbox.topic, 'storage'))
+      ).map((row) => ({
+        attempts: row.attempts,
+        processed: row.processedAt !== null,
+        lastError: row.lastError,
+      }))
 
     const userNamed = async (name: string, image?: string) => {
       const [row] = await db
@@ -455,24 +473,139 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
       })
 
-      it('still removes the plant when storage is down', async () => {
+      it('answers before storage, and the relay deletes the folder after the commit', async () => {
+        const fern = await plantOf(alex)
+        await photoOf(fern, `plants/${fern}/photo.jpg`)
+        stored('plant', `plants/${fern}/photo.jpg`, `plants/${fern}/scan.jpg`)
+
+        const answered = await Effect.runPromiseExit(
+          removeAsCurrentUser(fern).pipe(
+            Effect.provide(
+              Layer.fresh(CanopyOnPostgresLive).pipe(
+                Layer.provideMerge(servicesOf(alex))
+              )
+            ),
+            Effect.provideService(References.MinimumLogLevel, 'None')
+          )
+        )
+        const beforeTheRelay = {
+          succeeded: Exit.isSuccess(answered),
+          plants: (await db.select().from(schema.plants)).length,
+          objects: [...gcs.objects.plant].sort(),
+          pending: await storageRows(),
+        }
+
+        await done(alex, Effect.void)
+
+        expect({
+          beforeTheRelay,
+          afterTheRelay: {
+            objects: [...gcs.objects.plant],
+            pending: await storageRows(),
+          },
+        }).toEqual({
+          beforeTheRelay: {
+            succeeded: true,
+            plants: 0,
+            objects: [`plants/${fern}/photo.jpg`, `plants/${fern}/scan.jpg`],
+            pending: [{ attempts: 0, processed: false, lastError: null }],
+          },
+          afterTheRelay: {
+            objects: [],
+            pending: [{ attempts: 1, processed: true, lastError: null }],
+          },
+        })
+      })
+
+      it('still removes the plant when storage is down, and deletes its folder on a later pass', async () => {
         const fern = await plantOf(alex)
         await photoOf(fern, `plants/${fern}/photo.jpg`)
         stored('plant', `plants/${fern}/photo.jpg`)
         gcs.outage.deletes = true
 
         const exit = await as(alex, removeAsCurrentUser(fern))
-
-        expect({
+        const whileDown = {
           succeeded: Exit.isSuccess(exit),
           plants: await db.select().from(schema.plants),
           objects: [...gcs.objects.plant],
+          pending: await storageRows(),
+        }
+
+        gcs.outage.deletes = false
+        await db
+          .update(schema.outbox)
+          .set({ availableAt: new Date() })
+          .where(eq(schema.outbox.topic, 'storage'))
+        await done(alex, Effect.void)
+
+        expect({
+          whileDown,
+          afterTheRetry: {
+            objects: [...gcs.objects.plant],
+            pending: await storageRows(),
+          },
         }).toEqual({
-          succeeded: true,
-          plants: [],
-          objects: [`plants/${fern}/photo.jpg`],
+          whileDown: {
+            succeeded: true,
+            plants: [],
+            objects: [`plants/${fern}/photo.jpg`],
+            pending: [
+              {
+                attempts: 1,
+                processed: false,
+                lastError: expect.stringContaining('bucket unreachable'),
+              },
+            ],
+          },
+          afterTheRetry: {
+            objects: [],
+            pending: [
+              {
+                attempts: 2,
+                processed: true,
+                lastError: expect.stringContaining('bucket unreachable'),
+              },
+            ],
+          },
         })
       })
+
+      it.each([
+        [
+          'its older key (B1)',
+          'plant',
+          (fern: string) => `1700000000000-plants/${fern}/a%00.jpg`,
+          (fern: string, key: string) => photoOf(fern, key),
+        ],
+        [
+          "another member's chat image of it (B2)",
+          'ai',
+          () => `users/${sam}/chat/c1/a%00.jpg`,
+          (fern: string, key: string) => conversationOf(sam, fern, [key]),
+        ],
+      ] as const)(
+        'removes a plant when %s escapes a NUL, and deletes the key as stored',
+        async (_case, bucket, keyOf, refer) => {
+          const fern = await plantOf(alex)
+          const key = keyOf(fern)
+          await refer(fern, key)
+          stored(bucket, key)
+
+          const exit = await as(alex, removeAsCurrentUser(fern))
+
+          expect({
+            succeeded: Exit.isSuccess(exit),
+            plants: await db.select().from(schema.plants),
+            objects: [...gcs.objects[bucket]],
+            pending: await storageRows(),
+          }).toEqual({
+            succeeded: true,
+            plants: [],
+            objects: [],
+            pending: [{ attempts: 1, processed: true, lastError: null }],
+          })
+        }
+      )
 
       it('still removes the plant when the storage client has a bug', async () => {
         const fern = await plantOf(alex)
@@ -837,6 +970,16 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           conversations: await db.select().from(schema.chatConversations),
           diagnosisImages: await diagnosisImages(),
         }).toEqual({ conversations: [], diagnosisImages: ['none'] })
+      })
+
+      it('deletes a chat image whose reference escapes a NUL', async () => {
+        const leaf = `users/${alex}/chat/c1/a%00.jpg`
+        const conversation = await conversationOf(alex, null, [leaf])
+        stored('ai', leaf)
+
+        await done(alex, deleteConversation(conversation))
+
+        expect([...gcs.objects.ai]).toEqual([])
       })
 
       it('leaves the images of a conversation the caller does not own', async () => {

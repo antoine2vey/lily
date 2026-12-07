@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import { CareDay } from '../care/care-day'
 import { CareType } from '../care/types'
 import { PaginatedResponse } from '../common/pagination'
+import { StoredText } from '../common/string'
 
 export { CareLogNotFoundError } from './errors'
 
@@ -20,12 +21,12 @@ export const CareLog = Schema.Struct({
 
 export const CareLogCreateRequest = Schema.Struct({
   type: CareType,
-  notes: Schema.optional(Schema.String),
+  notes: Schema.optional(StoredText),
   date: Schema.optional(Schema.DateFromString),
 })
 
 export const CareLogUpdateRequest = Schema.Struct({
-  notes: Schema.optional(Schema.String),
+  notes: Schema.optional(StoredText),
   date: Schema.optional(Schema.DateFromString),
 })
 

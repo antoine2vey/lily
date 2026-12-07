@@ -511,14 +511,17 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     })
 
     describe('removing a plant', () => {
-      it('deletes the plant with its schedules and says so once, on the Care topic alone', async () => {
+      it('deletes the plant with its schedules, says so once on the Care topic, and hands its photo folder to the Storage topic', async () => {
         const plantId = await plantOf({ userId: alex })
 
         await done(alex, removeAsCurrentUser(plantId))
 
         expect(await lifeOf(plantId)).toBeUndefined()
         expect(await schedulesOf(plantId)).toEqual([])
-        expect(await published()).toEqual(['care:PlantLifeChanged:Removed'])
+        expect(await published()).toEqual([
+          'care:PlantLifeChanged:Removed',
+          'storage:ObjectsReleased',
+        ])
       })
     })
 

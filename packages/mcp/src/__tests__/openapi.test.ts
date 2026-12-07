@@ -145,6 +145,13 @@ describe('GET /openapi.json', () => {
       search_plant_catalog: 'plants:read',
       get_vacation: 'account:read',
       get_account: 'account:read',
+      update_plant: 'plants:write',
+      create_room: 'plants:write',
+      set_vacation: 'account:write',
+      update_reminders: 'account:write',
+      mark_plant_dead: 'plants:delete',
+      undo_care_log: 'plants:delete',
+      delete_plant: 'plants:delete',
     })
     expect(Record.keys(post['x-mcp-tool-scopes']).sort()).toEqual(
       (await registeredToolNames).sort()

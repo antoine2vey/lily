@@ -1,5 +1,6 @@
 import { careDayOf } from '@lily/api/__tests__/integration/care-rows'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
+import { createInMemoryGCS } from '@lily/api/__tests__/mocks/gcs.service'
 import { transactInMemory } from '@lily/api/__tests__/mocks/transaction'
 import { CareReadsLive, CareTopic } from '@lily/api/contexts/care'
 import {
@@ -59,7 +60,11 @@ const appLayer = (relay: Partial<RelayConfig>) =>
       const { service } = yield* makeOutbox(appConsumers(context), relay)
       return service
     })
-  ).pipe(Layer.provideMerge(Layer.mergeAll(StoreLive, createMockEventBus())))
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(StoreLive, createMockEventBus(), createInMemoryGCS().layer)
+    )
+  )
 
 const run = <A, E>(
   effect: Effect.Effect<

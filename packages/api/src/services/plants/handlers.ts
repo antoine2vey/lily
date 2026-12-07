@@ -1,4 +1,5 @@
 import type { Api } from '@lily/api/api'
+import { withinConnectionLimits } from '@lily/api/services/auth/connection-limits'
 import { withInfraErrorsAsDefect } from '@lily/api/services/helpers/error-handling'
 import { aiIdentify } from '@lily/api/services/plants/endpoints/ai-identify'
 import { careMultiplePlants } from '@lily/api/services/plants/endpoints/care-multiple-plants'
@@ -25,6 +26,7 @@ import { sharePlantWithCanopy } from '@lily/api/services/plants/endpoints/share-
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
 import { updatePlant } from '@lily/api/services/plants/endpoints/update-plant'
 import { uploadPlantPhoto } from '@lily/api/services/plants/endpoints/upload-plant-photo'
+import { imageWithinGrant } from '@lily/api/services/plants/helpers/image-within-grant'
 import { awardRareIdentification } from '@lily/api/services/plants/helpers/rare-identification'
 import { withScanPhoto } from '@lily/api/services/plants/helpers/scan-photo'
 import {
@@ -63,7 +65,8 @@ export const PlantsApiLive = (api: Api) =>
         }).pipe(withInfraErrorsAsDefect)
       )
       .handle('createPlant', ({ payload }) =>
-        withScanPhoto(payload, createPlant).pipe(
+        withinConnectionLimits('createPlant')(payload).pipe(
+          Effect.andThen(withScanPhoto(payload, createPlant)),
           Effect.tap((plant) =>
             awardRareIdentification(plant.id, payload.imageUrl)
           ),
@@ -90,7 +93,9 @@ export const PlantsApiLive = (api: Api) =>
         )
       )
       .handle('updatePlant', ({ params: { id }, payload: { data, image } }) =>
-        withPermittedPlant(id, 'edit').pipe(
+        imageWithinGrant(image).pipe(
+          Effect.andThen(withinConnectionLimits('updatePlant')(data)),
+          Effect.andThen(withPermittedPlant(id, 'edit')),
           Effect.flatMap(({ plant, permit }) =>
             updatePlant(plant, permit, { ...data, id }, image)
           ),
@@ -141,7 +146,8 @@ export const PlantsApiLive = (api: Api) =>
         )
       )
       .handle('carePlant', ({ params: { id }, payload }) =>
-        withPlantPermit(id, 'care').pipe(
+        withinConnectionLimits('carePlant')(payload).pipe(
+          Effect.andThen(withPlantPermit(id, 'care')),
           Effect.flatMap((permit) => carePlant(permit, payload)),
           withInfraErrorsAsDefect
         )

@@ -1,3 +1,4 @@
+import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
 import z from 'zod'
 
 /**
@@ -30,6 +31,7 @@ export const plantSchema = z.object({
     .describe('The alternatives of the plant'),
   wateringFrequencyDays: z
     .number()
+    .max(CARE_INTERVAL_MAX_DAYS)
     .describe('How often to water in days')
     .nullable(),
   luxNeeded: z
@@ -50,14 +52,17 @@ export const plantSchema = z.object({
     .nullable(),
   fertilizationFrequencyDays: z
     .number()
+    .max(CARE_INTERVAL_MAX_DAYS)
     .describe('How often to fertilize in days')
     .nullable(),
   mistingFrequencyDays: z
     .number()
+    .max(CARE_INTERVAL_MAX_DAYS)
     .describe('How often to mist in days')
     .nullable(),
   repottingFrequencyDays: z
     .number()
+    .max(CARE_INTERVAL_MAX_DAYS)
     .describe('How often to repot in days')
     .nullable(),
   category: z

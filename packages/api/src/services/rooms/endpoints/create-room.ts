@@ -8,11 +8,13 @@ import {
   canopyOwnerOf,
   withOwnerLock,
 } from '@lily/api/services/plants/helpers/owner-lock'
-import type {
-  CanopyNotFoundError,
-  PlantOwner,
-  Room,
-  RoomCreateRequest,
+import {
+  type CanopyNotFoundError,
+  type PlantOwner,
+  ROOMS_PER_OWNER_MAX,
+  type Room,
+  type RoomCreateRequest,
+  RoomLimitReachedError,
 } from '@lily/shared'
 import { Effect } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
@@ -22,7 +24,7 @@ export const createRoom = (
   request: RoomCreateRequest
 ): Effect.Effect<
   Room,
-  SqlError | CanopyNotFoundError,
+  SqlError | CanopyNotFoundError | RoomLimitReachedError,
   | RoomRepository
   | CurrentUser
   | CanopyRepository
@@ -41,6 +43,12 @@ export const createRoom = (
 
     const room = yield* withOwnerLock(owner)(() =>
       Effect.gen(function* () {
+        if ((yield* repo.countByOwner(owner)) >= ROOMS_PER_OWNER_MAX) {
+          return yield* new RoomLimitReachedError({
+            limit: ROOMS_PER_OWNER_MAX,
+            message: `You already have ${ROOMS_PER_OWNER_MAX} rooms, the most Lily keeps. Delete a room before you create another.`,
+          })
+        }
         const maxOrder = yield* repo.getMaxOrder(owner)
         return yield* repo.create({
           name: request.name,

@@ -1,6 +1,7 @@
 import { type ApiAccess, clientFor } from '@lily/mcp/api-access'
 import {
   ApiClient,
+  type ApiRefusedError,
   CurrentJwt,
   PLANT_NOT_FOUND,
   publicApiFailure,
@@ -19,6 +20,8 @@ import {
   askPlantQuestionEffect,
   carePlantEffect,
   createPlantEffect,
+  createRoomEffect,
+  deletePlantEffect,
   getAccountEffect,
   getCareHistoryEffect,
   getCareTasksEffect,
@@ -27,13 +30,20 @@ import {
   getVacationEffect,
   listPlantsEffect,
   listRoomsEffect,
+  markPlantDeadEffect,
   searchPlantCatalogEffect,
+  setVacationEffect,
+  undoCareLogEffect,
+  updatePlantEffect,
+  updateRemindersEffect,
 } from '@lily/mcp/tools'
 import type { CreatePlantRefusedError } from '@lily/mcp/tools/create-plant'
 import {
   AskPlantQuestion,
   CarePlant,
   CreatePlant,
+  CreateRoom,
+  DeletePlant,
   GetAccount,
   GetCareHistory,
   GetCareTasks,
@@ -42,11 +52,18 @@ import {
   GetVacation,
   ListPlants,
   ListRooms,
+  MarkPlantDead,
   SearchPlantCatalog,
+  SetVacation,
+  UndoCareLog,
+  UpdatePlant,
+  UpdateReminders,
 } from '@lily/mcp/tools/definitions'
+import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
 import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
+import type { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
 import {
   Context,
   Effect,
@@ -128,7 +145,7 @@ const successResult = (tool: Tool.Any, { text, ...structured }: ToolOutput) =>
  * Failures are reported as a tool result with `isError: true` so the model
  * sees them; a JSON-RPC error makes clients mark the tool as unavailable.
  */
-const errorResult = (error: unknown, notFound: string) =>
+const errorResult = (error: unknown, notFound: string, refused?: string) =>
   new McpSchema.CallToolResult({
     isError: true,
     content: [
@@ -137,12 +154,16 @@ const errorResult = (error: unknown, notFound: string) =>
         // Tagged errors without a message field have message ''.
         text:
           error instanceof ExternalServiceError
-            ? publicApiFailure(error, notFound)
-            : Predicate.hasProperty(error, 'message') &&
-                Predicate.isString(error.message) &&
-                EffectString.isNonEmpty(error.message)
-              ? error.message
-              : 'Lily could not complete this request.',
+            ? publicApiFailure(error, notFound, refused)
+            : Predicate.isTagged(error, 'ApiRefusedError') &&
+                Predicate.hasProperty(error, 'message') &&
+                Predicate.isString(error.message)
+              ? escapeInlineMarkdown(error.message)
+              : Predicate.hasProperty(error, 'message') &&
+                  Predicate.isString(error.message) &&
+                  EffectString.isNonEmpty(error.message)
+                ? error.message
+                : 'Lily could not complete this request.',
       },
     ],
   })
@@ -170,10 +191,50 @@ const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) => {
     : Result.succeed(result(Option.none()))
 }
 
-type ToolFailure = ExternalServiceError | CreatePlantRefusedError
+type ToolFailure =
+  | ExternalServiceError
+  | ApiRefusedError
+  | CreatePlantRefusedError
 
 // The not-found text of a failure that no lookup of the tool caused.
 const NO_LOOKUP = 'Lily could not complete this request.'
+
+type WriteTool = {
+  [N in ToolName]: (typeof TOOL_ACCESS)[N]['scope'] extends `${string}:read`
+    ? never
+    : N
+}[ToolName]
+
+/**
+ * What a write tool answers when the API refuses the change with a 403. The
+ * API answers 403 for a record the caller can see but may not change, such
+ * as a Canopy plant another member added, so a write tool never answers it
+ * with its not-found text. Who may do what follows `allowedRoles` in the
+ * API's `plant-access.ts`. `create_plant` reads its 403 itself: the API
+ * answers it for a full plant limit, which the tool names.
+ */
+export const WRITE_REFUSED: Record<
+  Exclude<WriteTool, 'create_plant'>,
+  string
+> = {
+  care_plant: 'Lily refused to log this care, so nothing was recorded.',
+  update_plant: 'Lily refused this change to the plant, so nothing was saved.',
+  create_room: 'Lily refused to create this room, so nothing was created.',
+  set_vacation: 'Lily refused to change your vacation, so it stays as it was.',
+  update_reminders:
+    'Lily refused to change your reminders, so they stay as they were.',
+  mark_plant_dead:
+    "Lily refused to mark this plant as dead, so it stays as it was. Only the plant's owner and the members of its Canopy can, not someone who looks after it for its owner.",
+  undo_care_log:
+    "Lily refused to undo this care log, so it stays. On a plant you share or look after, you can undo only the care you logged yourself. The plant's owner, the member who added it to the Canopy and the Canopy owner can undo any care.",
+  delete_plant:
+    'Lily refused to delete this plant, so it stays. A plant shared in a Canopy can be deleted only by the member who added it or by the Canopy owner, and a plant you look after for someone else only by its owner.',
+}
+
+const refusedText = (name: ToolName): Option.Option<string> => {
+  const texts: Readonly<Record<string, string>> = WRITE_REFUSED
+  return Record.get(texts, name)
+}
 
 export const ToolsLayer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -206,12 +267,13 @@ export const ToolsLayer = Layer.effectDiscard(
       const decode = Schema.decodeUnknownEffect(tool.parametersSchema)
       const scope = TOOL_SCOPES[tool.name]
       const target = Target.Tool({ name: tool.name, scope })
+      const refused = Option.getOrUndefined(refusedText(tool.name))
       const failed =
         (notFoundText: string) =>
         (error: ToolFailure | Schema.SchemaError | MalformedChallenge) =>
           Effect.as(
             Effect.logWarning(`tool=${tool.name} failed`, error),
-            errorResult(error, notFoundText)
+            errorResult(error, notFoundText, refused)
           )
       const notFoundFor = (params: P) =>
         Predicate.isString(notFound) ? notFound : notFound(params)
@@ -257,6 +319,7 @@ export const ToolsLayer = Layer.effectDiscard(
             }).pipe(
               Effect.catchTags({
                 ExternalServiceError: failed(NO_LOOKUP),
+                ApiRefusedError: failed(NO_LOOKUP),
                 CreatePlantRefusedError: failed(NO_LOOKUP),
                 SchemaError: failed(NO_LOOKUP),
                 MalformedChallenge: failed(NO_LOOKUP),
@@ -317,5 +380,32 @@ export const ToolsLayer = Layer.effectDiscard(
     yield* register(GetAccount, 'Lily could not find your account.', () =>
       getAccountEffect()
     )
+    yield* register(
+      UpdatePlant,
+      'Not found, or not one of your plants or rooms.',
+      updatePlantEffect
+    )
+    yield* register(
+      CreateRoom,
+      'Lily could not find where to create this room. A Canopy room needs a Canopy you belong to.',
+      createRoomEffect
+    )
+    yield* register(
+      SetVacation,
+      'Lily could not find your vacation.',
+      setVacationEffect
+    )
+    yield* register(
+      UpdateReminders,
+      'Lily could not find your account.',
+      updateRemindersEffect
+    )
+    yield* register(MarkPlantDead, PLANT_NOT_FOUND, markPlantDeadEffect)
+    yield* register(
+      UndoCareLog,
+      'Not found, or not one of your plants or care logs.',
+      undoCareLogEffect
+    )
+    yield* register(DeletePlant, PLANT_NOT_FOUND, deletePlantEffect)
   })
 )

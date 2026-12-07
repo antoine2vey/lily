@@ -16,3 +16,19 @@ export class AuthError extends Schema.TaggedError<
   },
   { httpApiStatus: 400 }
 ) {}
+
+/**
+ * A connected client's write outside a product limit, such as a care
+ * interval past a year. The message names the field and the limit. The app
+ * is never refused this way.
+ */
+export class ConnectionLimitError extends Schema.TaggedError<
+  ConnectionLimitError,
+  { readonly brand: unique symbol }
+>()(
+  'ConnectionLimitError',
+  {
+    message: Schema.String,
+  },
+  { httpApiStatus: 400 }
+) {}

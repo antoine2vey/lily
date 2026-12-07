@@ -49,23 +49,49 @@ describe('setVacation', () => {
       const user = createTestUser({ id: 'user-1' })
 
       const error = await run(
-        setVacation({
-          startDate: daysFromNow(10),
-          endDate: daysFromNow(5),
-        }).pipe(Effect.flip, Effect.provide(createLayer([user])))
+        setVacation(
+          {
+            startDate: daysFromNow(10),
+            endDate: daysFromNow(5),
+          },
+          'AnyDay'
+        ).pipe(Effect.flip, Effect.provide(createLayer([user])))
       )
 
       expect(error._tag).toBe('VacationDateError')
+    })
+
+    it('refuses a connection a new vacation that starts before today, and writes nothing', async () => {
+      const users = [createTestUser({ id: 'user-1' })]
+      const world = worldOf(users)
+
+      const error = await run(
+        setVacation(
+          { startDate: daysFromNow(-300), endDate: daysFromNow(2) },
+          'Today'
+        ).pipe(Effect.flip, Effect.provide(world.layer))
+      )
+
+      expect(error).toMatchObject({
+        _tag: 'VacationDateError',
+        message: 'Start date must be today or later',
+      })
+      expect(users[0]?.vacationStatus).toBe('none')
+      expect(world.writes).toEqual([])
+      expect(world.events).toEqual([])
     })
 
     it('should reject end date in the past', async () => {
       const user = createTestUser({ id: 'user-1' })
 
       const error = await run(
-        setVacation({
-          startDate: daysFromNow(-10),
-          endDate: daysFromNow(-5),
-        }).pipe(Effect.flip, Effect.provide(createLayer([user])))
+        setVacation(
+          {
+            startDate: daysFromNow(-10),
+            endDate: daysFromNow(-5),
+          },
+          'AnyDay'
+        ).pipe(Effect.flip, Effect.provide(createLayer([user])))
       )
 
       expect(error._tag).toBe('VacationDateError')
@@ -75,10 +101,13 @@ describe('setVacation', () => {
       const user = createTestUser({ id: 'user-1' })
 
       const error = await run(
-        setVacation({
-          startDate: daysFromNow(1),
-          endDate: daysFromNow(400),
-        }).pipe(Effect.flip, Effect.provide(createLayer([user])))
+        setVacation(
+          {
+            startDate: daysFromNow(1),
+            endDate: daysFromNow(400),
+          },
+          'AnyDay'
+        ).pipe(Effect.flip, Effect.provide(createLayer([user])))
       )
 
       expect(error._tag).toBe('VacationDateError')
@@ -86,13 +115,13 @@ describe('setVacation', () => {
 
     it('should fail with UserNotFoundError for unknown user', async () => {
       const error = await run(
-        setVacation({
-          startDate: daysFromNow(1),
-          endDate: daysFromNow(7),
-        }).pipe(
-          Effect.flip,
-          Effect.provide(createLayer([], [], 'non-existent'))
-        )
+        setVacation(
+          {
+            startDate: daysFromNow(1),
+            endDate: daysFromNow(7),
+          },
+          'AnyDay'
+        ).pipe(Effect.flip, Effect.provide(createLayer([], [], 'non-existent')))
       )
 
       expect(error._tag).toBe('UserNotFoundError')
@@ -106,7 +135,7 @@ describe('setVacation', () => {
       const end = daysFromNow(12)
 
       const state = await run(
-        setVacation({ startDate: start, endDate: end }).pipe(
+        setVacation({ startDate: start, endDate: end }, 'AnyDay').pipe(
           Effect.provide(createLayer([user]))
         )
       )
@@ -120,10 +149,13 @@ describe('setVacation', () => {
       const user = createTestUser({ id: 'user-1' })
 
       const state = await run(
-        setVacation({
-          startDate: daysFromNow(-1),
-          endDate: daysFromNow(7),
-        }).pipe(Effect.provide(createLayer([user])))
+        setVacation(
+          {
+            startDate: daysFromNow(-1),
+            endDate: daysFromNow(7),
+          },
+          'AnyDay'
+        ).pipe(Effect.provide(createLayer([user])))
       )
 
       expect(state.status).toBe('active')
@@ -160,10 +192,13 @@ describe('setVacation', () => {
       ]
 
       await run(
-        setVacation({
-          startDate: daysFromNow(-1),
-          endDate: daysFromNow(7),
-        }).pipe(Effect.provide(createLayer([user], notifications)))
+        setVacation(
+          {
+            startDate: daysFromNow(-1),
+            endDate: daysFromNow(7),
+          },
+          'AnyDay'
+        ).pipe(Effect.provide(createLayer([user], notifications)))
       )
 
       const remainingIds = pipe(
@@ -189,7 +224,7 @@ describe('setVacation', () => {
       const newEnd = daysFromNow(10)
 
       const state = await run(
-        setVacation({ startDate: start, endDate: newEnd }).pipe(
+        setVacation({ startDate: start, endDate: newEnd }, 'AnyDay').pipe(
           Effect.provide(createLayer([user]))
         )
       )
@@ -221,7 +256,7 @@ describe('setVacation', () => {
       }))
 
       const state = await run(
-        setVacation({ startDate: start, endDate: newEnd }).pipe(
+        setVacation({ startDate: start, endDate: newEnd }, 'AnyDay').pipe(
           Effect.provide(world.layer)
         )
       )
@@ -235,14 +270,52 @@ describe('setVacation', () => {
       expect(users[0]?.vacationEnd).toEqual(newEnd)
     })
 
+    it('refuses a connection the start of a vacation the scheduler ended just before the extend takes the account', async () => {
+      const start = daysFromNow(-2)
+      const user = activeUser(start, daysFromNow(5))
+      const users = [user]
+      const endOnce = Effect.sync(() => {
+        if (users[0]?.vacationStatus === 'active') {
+          users[0] = {
+            ...user,
+            vacationStatus: 'none',
+            vacationStart: null,
+            vacationEnd: null,
+          }
+        }
+      })
+      const world = worldOf(users, [], 'user-1', (store) => ({
+        ...store,
+        lockVacation: (userId, now) =>
+          Effect.andThen(endOnce, store.lockVacation(userId, now)),
+      }))
+
+      const error = await run(
+        setVacation(
+          { startDate: start, endDate: daysFromNow(10) },
+          'Today'
+        ).pipe(Effect.flip, Effect.provide(world.layer))
+      )
+
+      expect(error).toMatchObject({
+        _tag: 'VacationDateError',
+        message: 'Start date must be today or later',
+      })
+      expect(users[0]?.vacationStatus).toBe('none')
+      expect(world.events).toEqual([])
+    })
+
     it('should reject changing the start date of an active vacation', async () => {
       const user = activeUser(daysFromNow(-2), daysFromNow(5))
 
       const error = await run(
-        setVacation({
-          startDate: daysFromNow(-1),
-          endDate: daysFromNow(10),
-        }).pipe(Effect.flip, Effect.provide(createLayer([user])))
+        setVacation(
+          {
+            startDate: daysFromNow(-1),
+            endDate: daysFromNow(10),
+          },
+          'AnyDay'
+        ).pipe(Effect.flip, Effect.provide(createLayer([user])))
       )
 
       expect(error._tag).toBe('VacationDateError')
@@ -257,10 +330,13 @@ describe('setVacation', () => {
         const world = worldOf(users)
 
         const error = await run(
-          setVacation({
-            startDate: daysFromNow(-1),
-            endDate: daysFromNow(7),
-          }).pipe(Effect.flip, Effect.provide(world.layer))
+          setVacation(
+            {
+              startDate: daysFromNow(-1),
+              endDate: daysFromNow(7),
+            },
+            'AnyDay'
+          ).pipe(Effect.flip, Effect.provide(world.layer))
         )
 
         expect(error._tag).toBe('UserNotFoundError')
@@ -276,10 +352,13 @@ describe('setVacation', () => {
       const world = worldOf([createTestUser({ id: 'user-1' })])
 
       await run(
-        setVacation({
-          startDate: daysFromNow(-1),
-          endDate: daysFromNow(7),
-        }).pipe(Effect.provide(world.layer))
+        setVacation(
+          {
+            startDate: daysFromNow(-1),
+            endDate: daysFromNow(7),
+          },
+          'AnyDay'
+        ).pipe(Effect.provide(world.layer))
       )
 
       expect(world.events).toEqual([
@@ -291,10 +370,13 @@ describe('setVacation', () => {
       const world = worldOf([createTestUser({ id: 'user-1' })])
 
       await run(
-        setVacation({
-          startDate: daysFromNow(2),
-          endDate: daysFromNow(7),
-        }).pipe(Effect.provide(world.layer))
+        setVacation(
+          {
+            startDate: daysFromNow(2),
+            endDate: daysFromNow(7),
+          },
+          'AnyDay'
+        ).pipe(Effect.provide(world.layer))
       )
 
       expect(world.events).toEqual([])
@@ -312,9 +394,10 @@ describe('setVacation', () => {
       ])
 
       await run(
-        setVacation({ startDate: start, endDate: daysFromNow(9) }).pipe(
-          Effect.provide(world.layer)
-        )
+        setVacation(
+          { startDate: start, endDate: daysFromNow(9) },
+          'AnyDay'
+        ).pipe(Effect.provide(world.layer))
       )
 
       expect(world.events).toEqual([])
@@ -335,7 +418,7 @@ describe('setVacation', () => {
     const world = worldOf(users)
 
     const state = await run(
-      setVacation({ startDate: start, endDate: end }).pipe(
+      setVacation({ startDate: start, endDate: end }, 'AnyDay').pipe(
         Effect.provide(world.layer)
       )
     )
