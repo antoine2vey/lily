@@ -46,7 +46,7 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |
 | `set_vacation` | Sets the user's vacation from its first and last day, or cancels it. Text only. |
 | `update_reminders` | Changes the reminder time, the care reminders switch and the quiet hours. Text only. |
-| `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. Text only. |
+| `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. When the download or the API fails, the text says that no identification was used and that the model can identify the plant itself. Text only. |
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 

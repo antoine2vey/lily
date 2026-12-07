@@ -1,12 +1,68 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: each snippet is source text with its own ${}, not a template.
-import { api, ENDPOINT_SCOPES_TEST, MCP, type Mutant, TOOLS } from './mutant'
+import { Array, Option } from 'effect'
+import {
+  api,
+  ENDPOINT_SCOPES_TEST,
+  MCP,
+  type Mutant,
+  shared,
+  TOOLS,
+} from './mutant'
 
 const SRC = 'packages/mcp/src'
 const DOWNLOAD = `${SRC}/file-download.ts`
 const CONFIG = `${SRC}/config.ts`
 const CLIENT = `${SRC}/api-client.ts`
 const IDENTIFY = `${TOOLS}/identify-plant.ts`
+const PINNED = `${SRC}/pinned-https.ts`
 const IMAGE_TYPE = 'packages/shared/src/domains/plant/image-type.ts'
+const IMAGE_TYPE_TEST = 'src/__tests__/image-type.test.ts'
+
+// The ranges isPublicAddress refuses, in the order of SPECIAL_PURPOSE. Each
+// mutant drops one row, so a range without a test row survives.
+const SPECIAL_PURPOSE_ROWS: ReadonlyArray<readonly [string, number, string]> = [
+  ['0.0.0.0', 8, 'ipv4'],
+  ['10.0.0.0', 8, 'ipv4'],
+  ['100.64.0.0', 10, 'ipv4'],
+  ['127.0.0.0', 8, 'ipv4'],
+  ['169.254.0.0', 16, 'ipv4'],
+  ['172.16.0.0', 12, 'ipv4'],
+  ['192.0.0.0', 24, 'ipv4'],
+  ['192.0.2.0', 24, 'ipv4'],
+  ['192.88.99.0', 24, 'ipv4'],
+  ['192.168.0.0', 16, 'ipv4'],
+  ['198.18.0.0', 15, 'ipv4'],
+  ['198.51.100.0', 24, 'ipv4'],
+  ['203.0.113.0', 24, 'ipv4'],
+  ['224.0.0.0', 4, 'ipv4'],
+  ['240.0.0.0', 4, 'ipv4'],
+  ['2001::', 23, 'ipv6'],
+  ['2001:db8::', 32, 'ipv6'],
+  ['2002::', 16, 'ipv6'],
+  ['3fff::', 20, 'ipv6'],
+]
+
+const rowText = ([network, prefix, type]: readonly [string, number, string]) =>
+  `  ['${network}', ${prefix}, '${type}'],`
+
+// A row alone is not unique (127.0.0.0/8 is also in LOOPBACK), so each
+// snippet starts with the line before it.
+const ROW_MUTANTS: ReadonlyArray<Mutant> = Array.map(
+  SPECIAL_PURPOSE_ROWS,
+  (row, i) => {
+    const before = Option.match(Array.get(SPECIAL_PURPOSE_ROWS, i - 1), {
+      onNone: () => 'const SPECIAL_PURPOSE = subnets([',
+      onSome: rowText,
+    })
+    return {
+      name: `identify: ${row[0]}/${row[1]} reads as public`,
+      file: PINNED,
+      from: `${before}\n${rowText(row)}\n`,
+      to: `${before}\n`,
+      suite: MCP,
+    }
+  }
+)
 
 export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
@@ -82,21 +138,21 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: reads twice the cap',
     file: DOWNLOAD,
-    from: 'if (size > MAX_FILE_SIZE_BYTES) {',
-    to: 'if (size > MAX_FILE_SIZE_BYTES * 2) {',
+    from: 'if (end > MAX_FILE_SIZE_BYTES) {',
+    to: 'if (end > MAX_FILE_SIZE_BYTES * 2) {',
     suite: MCP,
   },
   {
     name: 'identify: refuses a photo of exactly 10 MB',
     file: DOWNLOAD,
-    from: 'if (size > MAX_FILE_SIZE_BYTES) {',
-    to: 'if (size >= MAX_FILE_SIZE_BYTES) {',
+    from: 'if (end > MAX_FILE_SIZE_BYTES) {',
+    to: 'if (end >= MAX_FILE_SIZE_BYTES) {',
     suite: MCP,
   },
   {
     name: 'identify: reads the whole body before it checks the type',
     file: DOWNLOAD,
-    from: '(chunk.done || size >= SIGNATURE_BYTES)',
+    from: '(chunk.done || size >= IMAGE_SIGNATURE_BYTES)',
     to: 'chunk.done',
     suite: MCP,
   },
@@ -110,14 +166,35 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: the allowlist takes an IP address',
     file: CONFIG,
-    from: 'return url.host === entry && net.isIP(bareHostname(url)) === 0',
-    to: 'return url.host === entry',
+    from: ' &&\n        net.isIP(name) === 0',
+    to: '',
     suite: MCP,
   },
   {
-    name: 'identify: the allowlist takes a wildcard',
+    name: 'identify: the allowlist takes an empty or hyphen-edged label',
     file: CONFIG,
-    from: '!String.match(HOST_CHARACTERS)(entry).pipe(Option.isSome) ||',
+    from: "        Array.every(String.split(name, '.'), (label) =>\n          String.match(LABEL)(label).pipe(Option.isSome)\n        ) &&\n",
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the allowlist takes port 0',
+    file: CONFIG,
+    from: "        port !== '0' &&\n",
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the allowlist error names no entry',
+    file: CONFIG,
+    from: 'MCP_FILE_HOST_ALLOWLIST entry "${entry}" can never match',
+    to: 'MCP_FILE_HOST_ALLOWLIST entry can never match',
+    suite: MCP,
+  },
+  {
+    name: 'identify: allowlist entries are not trimmed',
+    file: CONFIG,
+    from: '          Array.map(String.trim),\n',
     to: '',
     suite: MCP,
   },
@@ -131,8 +208,8 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: the photo goes to the API under another field name',
     file: CLIENT,
-    from: "form.append(\n              'images',",
-    to: "form.append(\n              'image',",
+    from: 'name="images"; filename=',
+    to: 'name="image"; filename=',
     suite: MCP,
   },
   {
@@ -145,8 +222,8 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: prints the family unescaped',
     file: IDENTIFY,
-    from: '`Family of the most likely species: ${escapeInlineMarkdown(family)}.`',
-    to: '`Family of the most likely species: ${family}.`',
+    from: '`Family of the most likely species: ${escapeInlineMarkdown(visible(family))}.`',
+    to: '`Family of the most likely species: ${visible(family)}.`',
     suite: MCP,
   },
   {
@@ -176,5 +253,223 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     from: "aiIdentify: 'photos:write',",
     to: "aiIdentify: 'app-only',",
     suite: api(ENDPOINT_SCOPES_TEST),
+  },
+  {
+    name: 'identify: the download timeout grows past 20 s',
+    file: DOWNLOAD,
+    from: 'const DOWNLOAD_TIMEOUT = Duration.seconds(20)',
+    to: 'const DOWNLOAD_TIMEOUT = Duration.seconds(21)',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the identify call waits past 100 s',
+    file: CLIENT,
+    from: 'const IDENTIFY_TIMEOUT = Duration.seconds(100)',
+    to: 'const IDENTIFY_TIMEOUT = Duration.seconds(101)',
+    suite: MCP,
+  },
+  {
+    name: 'identify: lists six candidates',
+    file: IDENTIFY,
+    from: 'const MAX_CANDIDATES = 5',
+    to: 'const MAX_CANDIDATES = 6',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the pinned GET drops the query',
+    file: PINNED,
+    from: 'path: `${url.pathname}${url.search}`,',
+    to: 'path: url.pathname,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the pinned GET drops the path',
+    file: PINNED,
+    from: 'path: `${url.pathname}${url.search}`,',
+    to: 'path: `/${url.search}`,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the pinned GET ignores the port',
+    file: PINNED,
+    from: "port: url.port === '' ? 443 : Number(url.port),",
+    to: 'port: 443,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the pinned GET follows the first address only',
+    file: PINNED,
+    from: '? callback(null, Array.fromIterable(addresses))',
+    to: '? callback(null, [addresses[0]])',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the address check trusts the family label',
+    file: PINNED,
+    from: '({ address }: ResolvedAddress) =>\n  Option.exists(\n    versionOf(address),',
+    to: "({ address, family }: ResolvedAddress) =>\n  Option.exists(\n    Option.some(family === 6 ? ('ipv6' as const) : ('ipv4' as const)),",
+    suite: MCP,
+  },
+  {
+    name: 'identify: any IPv6 address outside 2000::/3 passes',
+    file: PINNED,
+    from: "(type === 'ipv4' || GLOBAL_UNICAST_IPV6.check(address, 'ipv6')) &&",
+    to: 'true &&',
+    suite: MCP,
+  },
+  ...ROW_MUTANTS,
+  {
+    name: 'identify: a user name alone passes',
+    file: DOWNLOAD,
+    from: "url.username !== '' ||\n      url.password !== ''",
+    to: "(url.username !== '' && url.password !== '')",
+    suite: MCP,
+  },
+  {
+    name: 'identify: a password alone passes',
+    file: DOWNLOAD,
+    from: "url.username !== '' ||\n      url.password !== ''",
+    to: "url.username !== ''",
+    suite: MCP,
+  },
+  {
+    name: 'identify: a refused status keeps its body open',
+    file: DOWNLOAD,
+    from: 'if (response.status !== 200) {\n        yield* cancel(response.body)\n',
+    to: 'if (response.status !== 200) {\n',
+    suite: MCP,
+  },
+  {
+    name: 'identify: an oversized declared body stays open',
+    file: DOWNLOAD,
+    from: "        yield* cancel(response.body)\n        return yield* refuse('too_large')",
+    to: "        return yield* refuse('too_large')",
+    suite: MCP,
+  },
+  {
+    name: 'identify: an empty lookup goes on to the request',
+    file: DOWNLOAD,
+    from: 'if (!Array.isReadonlyArrayNonEmpty(addresses)) {',
+    to: 'if (addresses === undefined) {',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a JPEG by two bytes',
+    file: IMAGE_TYPE,
+    from: 'hasBytesAt(bytes, 0, [0xff, 0xd8, 0xff])',
+    to: 'hasBytesAt(bytes, 0, [0xff, 0xd8])',
+    suite: shared(IMAGE_TYPE_TEST),
+  },
+  {
+    name: 'identify: a PNG by four bytes',
+    file: IMAGE_TYPE,
+    from: 'hasBytesAt(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])',
+    to: 'hasBytesAt(bytes, 0, [0x89, 0x50, 0x4e, 0x47])',
+    suite: shared(IMAGE_TYPE_TEST),
+  },
+  {
+    name: 'identify: a WebP without RIFF',
+    file: IMAGE_TYPE,
+    from: "hasAsciiAt(bytes, 0, 'RIFF') && hasAsciiAt(bytes, 8, 'WEBP'),",
+    to: "hasAsciiAt(bytes, 8, 'WEBP'),",
+    suite: shared(IMAGE_TYPE_TEST),
+  },
+  {
+    name: 'identify: no dedupe',
+    file: IDENTIFY,
+    from: '    Array.dedupeWith(\n      (a, b) => String.toLowerCase(a.name) === String.toLowerCase(b.name)\n    ),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a case-sensitive dedupe',
+    file: IDENTIFY,
+    from: '(a, b) => String.toLowerCase(a.name) === String.toLowerCase(b.name)',
+    to: '(a, b) => a.name === b.name',
+    suite: MCP,
+  },
+  {
+    name: 'identify: lists a blank name',
+    file: IDENTIFY,
+    from: '    Option.filter(String.isNonEmpty),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: prints any watering number',
+    file: IDENTIFY,
+    from: '          isFrequency\n',
+    to: '          () => true\n',
+    suite: MCP,
+  },
+  {
+    name: 'identify: keeps format characters',
+    file: IDENTIFY,
+    from: "String.replaceAll(/\\p{Cf}/gu, ''), ",
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: keeps U+0000',
+    file: IDENTIFY,
+    from: ", String.replaceAll('\\u0000', '')",
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: prints the confidence unclamped',
+    file: IDENTIFY,
+    from: 'Number.clamp(confidence, { minimum: 0, maximum: 1 })',
+    to: 'confidence',
+    suite: MCP,
+  },
+  {
+    name: 'identify: an API failure invites a retry',
+    file: IDENTIFY,
+    from: '        ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: "identify: a 400 gives the API's reason alone",
+    file: IDENTIFY,
+    from: '        ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a 403 reads as a failure',
+    file: IDENTIFY,
+    from: 'error.statusCode === 403',
+    to: 'false',
+    suite: MCP,
+  },
+  {
+    name: 'identify: downloads without a permit',
+    file: DOWNLOAD,
+    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
+    to: 'Effect.flatMap(fetchImage(url), use)',
+    suite: MCP,
+  },
+  {
+    name: 'identify: five permits',
+    file: DOWNLOAD,
+    from: 'const HELD_DOWNLOADS = 4',
+    to: 'const HELD_DOWNLOADS = 5',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the wait for a permit counts against the 20 s',
+    file: DOWNLOAD,
+    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
+    to: "held.withPermit(Effect.flatMap(fetchImage(url), use)).pipe(Effect.timeoutOrElse({ duration: DOWNLOAD_TIMEOUT, orElse: () => Effect.fail(refuse('timeout')) }))",
+    suite: MCP,
+  },
+  {
+    name: 'identify: the permit lasts until the API answers',
+    file: CLIENT,
+    from: 'yield* Effect.raceFirst(Deferred.await(sent), Fiber.await(answer))',
+    to: 'yield* Fiber.await(answer)',
+    suite: MCP,
   },
 ]
