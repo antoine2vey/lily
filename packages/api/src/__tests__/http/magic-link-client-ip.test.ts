@@ -1,5 +1,5 @@
 import { MockAlerterLive } from '@lily/api/__tests__/mocks/alerter'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { asAppSession, mockUserProfile } from '@lily/api/__tests__/mocks/auth'
 import { createMockEmailService } from '@lily/api/__tests__/mocks/email.service'
 import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import { createMockMagicLinkRepository } from '@lily/api/__tests__/mocks/magic-link.repository'
@@ -11,13 +11,10 @@ import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.reposit
 import { Api } from '@lily/api/api'
 import { MagicLinkConfig } from '@lily/api/services/auth/endpoints/send-magic-link'
 import { AuthApiLive } from '@lily/api/services/auth/handlers'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
+import { Authentication } from '@lily/api/services/auth/middleware.types'
 import { RATE_LIMITS } from '@lily/api/services/rate-limiter/service'
 import { API_PREFIX } from '@lily/shared'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { FileSystem, Layer, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -27,8 +24,7 @@ const TestApi = HttpApi.make('Api').add(Api.groups.auth)
 const AuthLive = Layer.succeed(
   Authentication,
   Authentication.of({
-    bearer: (httpEffect) =>
-      Effect.provideService(httpEffect, CurrentUser, mockUserProfile),
+    bearer: asAppSession(mockUserProfile),
   })
 )
 

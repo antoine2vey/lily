@@ -8,7 +8,7 @@ import { createTestCarePlant } from '@lily/api/__tests__/fixtures/care-plants'
 import { mockDelegation2 } from '@lily/api/__tests__/fixtures/delegations'
 import { createTestPlant } from '@lily/api/__tests__/fixtures/plants'
 import { createMockAiService } from '@lily/api/__tests__/mocks/ai.service'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
@@ -25,15 +25,11 @@ import { createMockScanRepository } from '@lily/api/__tests__/mocks/scan.reposit
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { CareLogsApiLive } from '@lily/api/services/care-logs/handlers'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import type { PlantRole } from '@lily/api/services/plants/helpers/plant-access'
 import { API_PREFIX, CareDay, type CareType } from '@lily/shared'
-import { Array, Effect, Layer, Option, pipe, Redacted } from 'effect'
+import { Array, Layer, Option, pipe } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -82,17 +78,6 @@ const described: Record<Author, string> = {
   another: 'someone else added',
   unknown: 'with no known author',
 }
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const PlatformLive = Layer.mergeAll(
   BunPath.layer,
@@ -162,7 +147,7 @@ const worldWith = (
     HttpApiBuilder.layer(TestApi).pipe(
       Layer.provide(CareLogsApiLive(Api)),
       Layer.provide(PlantsApiLive(Api)),
-      Layer.provide(AuthLive),
+      Layer.provide(AuthenticationByUserIdLive),
       HttpRouter.provideRequest(
         Layer.mergeAll(
           createMockStoredRefRepository(),

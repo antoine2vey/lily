@@ -1,5 +1,8 @@
 import { mockRooms } from '@lily/api/__tests__/fixtures/rooms'
-import { mockUserProfile } from '@lily/api/__tests__/mocks/auth'
+import {
+  AuthenticationByUserIdLive,
+  mockUserProfile,
+} from '@lily/api/__tests__/mocks/auth'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { MockOutboxLive } from '@lily/api/__tests__/mocks/outbox'
@@ -7,13 +10,9 @@ import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.reposit
 import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { Api } from '@lily/api/api'
 import { GlobalRouterMiddleware } from '@lily/api/middleware/router'
-import {
-  Authentication,
-  CurrentUser,
-} from '@lily/api/services/auth/middleware.types'
 import { RoomsApiLive } from '@lily/api/services/rooms/handlers'
 import { API_PREFIX } from '@lily/shared'
-import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { Effect, FileSystem, Layer, Path } from 'effect'
 import {
   Etag,
   HttpPlatform,
@@ -25,17 +24,6 @@ import { HttpApi, HttpApiBuilder } from 'effect/http-api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const TestApi = HttpApi.make('Api').add(Api.groups.rooms)
-
-const AuthLive = Layer.succeed(
-  Authentication,
-  Authentication.of({
-    bearer: (httpEffect, { credential }) =>
-      Effect.provideService(httpEffect, CurrentUser, {
-        ...mockUserProfile,
-        id: Redacted.value(credential),
-      }),
-  })
-)
 
 const PlatformLive = Layer.mergeAll(
   Path.layer,
@@ -51,7 +39,7 @@ const makeHandler = () =>
     Layer.mergeAll(
       HttpApiBuilder.layer(TestApi).pipe(
         Layer.provide(RoomsApiLive(Api)),
-        Layer.provide(AuthLive),
+        Layer.provide(AuthenticationByUserIdLive),
         HttpRouter.provideRequest(
           Layer.mergeAll(
             createMockRoomRepository(mockRooms),
