@@ -68,7 +68,7 @@ Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPOR
 - `GET /mcp` with a bearer answers 200, because ChatGPT probes it before calling a tool.
 - An error outside `/oauth/*` and the browser sign-in pages has an RFC 9457 problem body (`application/problem+json`), a missing route included. The OAuth routes answer RFC 6749 errors, and a JSON-RPC error stays JSON-RPC.
 - CORS fails closed. With `MCP_ALLOWED_ORIGINS` empty, the server denies every cross-origin browser request. Clients outside a browser use their bearer and are unaffected.
-- A call to a tool that `tools/list` did not show the session answers the JSON-RPC error `Tool '<name>' not found`. The tool does not run.
+- A call to a tool that `tools/list` did not show the session answers the JSON-RPC error `Tool '<name>' not found`, once the token holds the tool's scope. A token without that scope gets the scope challenge first, because the endpoint guard runs before the transport. Either way the tool does not run.
 - `identify_plant` downloads fail closed. With `MCP_FILE_HOST_ALLOWLIST` empty, the default, it refuses every file before any request.
 
 ## Commands
