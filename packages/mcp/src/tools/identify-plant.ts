@@ -8,16 +8,7 @@ import type {
   ExternalServiceError,
   LanguageCode,
 } from '@lily/shared'
-import {
-  Array,
-  Effect,
-  Fiber,
-  Number,
-  Option,
-  pipe,
-  Schema,
-  String,
-} from 'effect'
+import { Array, Effect, Number, Option, pipe, Schema, String } from 'effect'
 
 export class IdentifyPlantRefusedError extends Schema.TaggedError<
   IdentifyPlantRefusedError,
@@ -137,8 +128,8 @@ const resultLines = (result: AIIdentifyResponse): ReadonlyArray<string> => {
 /**
  * Downloads the photo with `download`, before any API call, then asks the
  * API to identify it. The API spends one of the month's identifications.
- * The download's permit ends once the API has read the photo, before it
- * answers.
+ * The download's permit ends when the API's answer arrives or the call
+ * fails.
  */
 export const identifyPlantEffect = (download: ImageDownload) =>
   Effect.fn('MCP.identifyPlant')(function* (params: {
@@ -150,7 +141,7 @@ export const identifyPlantEffect = (download: ImageDownload) =>
       Option.fromNullishOr(params.language),
       (): LanguageCode => 'en'
     )
-    const answer = yield* download(params.image.download_url, (image) =>
+    const result = yield* download(params.image.download_url, (image) =>
       apiClient.identifyPlant(
         {
           bytes: image.bytes,
@@ -160,15 +151,14 @@ export const identifyPlantEffect = (download: ImageDownload) =>
         locale
       )
     ).pipe(
-      Effect.catchTag('FileDownloadError', (error) =>
-        Effect.andThen(
-          Effect.logWarning(`identify_plant download refused=${error.reason}`),
-          Effect.fail(downloadRefused(error))
-        )
-      )
-    )
-    const result = yield* Fiber.join(answer).pipe(
       Effect.catchTags({
+        FileDownloadError: (error) =>
+          Effect.andThen(
+            Effect.logWarning(
+              `identify_plant download refused=${error.reason}`
+            ),
+            Effect.fail(downloadRefused(error))
+          ),
         IdentifyLimitError: ({ limit }) =>
           Effect.fail(
             new IdentifyPlantRefusedError({

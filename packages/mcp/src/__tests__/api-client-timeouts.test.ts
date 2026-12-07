@@ -84,16 +84,13 @@ const cases: ReadonlyArray<{
   {
     name: 'authed identifyPlant',
     call: (api) =>
-      Effect.flatMap(
-        api.identifyPlant(
-          {
-            bytes: Uint8Array.from([0xff, 0xd8, 0xff]),
-            contentType: 'image/jpeg',
-            extension: 'jpg',
-          },
-          'en'
-        ),
-        Fiber.join
+      api.identifyPlant(
+        {
+          bytes: Uint8Array.from([0xff, 0xd8, 0xff]),
+          contentType: 'image/jpeg',
+          extension: 'jpg',
+        },
+        'en'
       ),
     deadline: Duration.seconds(100),
   },

@@ -32,10 +32,8 @@ import {
   Array,
   Config,
   Context,
-  Deferred,
   Duration,
   Effect,
-  Fiber,
   Layer,
   Match,
   Option,
@@ -300,19 +298,14 @@ export interface IApiClient {
 
   /**
    * Sends a photo to identify, which spends one of the month's
-   * identifications. It succeeds once the connection has read the whole
-   * photo, with the fiber that waits for the answer, so the caller can let
-   * the photo go before the API answers.
+   * identifications, and succeeds with the API's answer.
    */
   readonly identifyPlant: (
     photo: PlantPhoto,
     locale: LanguageCode
   ) => Effect.Effect<
-    Fiber.Fiber<
-      AIIdentifyResponse,
-      WriteFailure | IdentifyLimitError | IdentifyUnreadableError
-    >,
-    never,
+    AIIdentifyResponse,
+    WriteFailure | IdentifyLimitError | IdentifyUnreadableError,
     CurrentJwt
   >
 }
@@ -367,43 +360,18 @@ const LimitBody = Schema.TaggedStruct('LimitExceededError', {
 })
 
 /**
- * The multipart body of `POST /plants/ai-identify`: `locale`, then the photo
- * as `images`. The stream lets go of each part once the connection has read
- * it, and calls `onRead` after the last, so the photo leaves memory before
- * the API answers.
+ * The multipart body of `POST /plants/ai-identify`: the photo as `images`,
+ * with the locale.
  */
-const identifyBody = (
-  photo: PlantPhoto,
-  locale: LanguageCode,
-  onRead: () => void
-) => {
-  const boundary = `lily-${crypto.randomUUID()}`
-  const text = (value: string) => new TextEncoder().encode(value)
-  const parts: Uint8Array[] = [
-    text(
-      `--${boundary}\r\nContent-Disposition: form-data; name="locale"\r\n\r\n${locale}\r\n` +
-        `--${boundary}\r\nContent-Disposition: form-data; name="images"; filename="photo.${photo.extension}"\r\n` +
-        `Content-Type: ${photo.contentType}\r\n\r\n`
-    ),
-    photo.bytes,
-    text(`\r\n--${boundary}--\r\n`),
-  ]
-  const body = new ReadableStream<Uint8Array>(
-    {
-      pull: (controller) =>
-        Option.match(Option.fromNullishOr(parts.shift()), {
-          onNone: () => {
-            controller.close()
-            onRead()
-          },
-          onSome: (part) => controller.enqueue(part),
-        }),
-    },
-    { highWaterMark: 0 }
+const identifyBody = (photo: PlantPhoto, locale: LanguageCode) => {
+  const form = new FormData()
+  form.append('locale', locale)
+  form.append(
+    'images',
+    new Blob([photo.bytes], { type: photo.contentType }),
+    `photo.${photo.extension}`
   )
-  return HttpBody.raw(body, {
-    contentType: `multipart/form-data; boundary=${boundary}`,
-  })
+  return HttpBody.formData(form)
 }
 
 const includeEveryPlant = {
@@ -831,33 +799,23 @@ export const ApiClientLive = Layer.unwrap(
             ),
 
           identifyPlant: (photo, locale) =>
-            Effect.gen(function* () {
-              const sent = yield* Deferred.make<void>()
-              const answer = yield* HttpClientRequest.post(
-                `${baseUrl}${API_PREFIX}/plants/ai-identify`
-              ).pipe(
-                HttpClientRequest.setBody(
-                  identifyBody(photo, locale, () =>
-                    Deferred.doneUnsafe(sent, Effect.void)
-                  )
-                ),
-                (request) =>
-                  authedIdentify(Schema.Unknown)(request, IDENTIFY_TIMEOUT),
-                Effect.flatMap((body) =>
-                  Schema.decodeUnknownEffect(AIIdentifyResponse)(body).pipe(
-                    Effect.catchTag('SchemaError', (err) =>
-                      Effect.fail(
-                        new IdentifyUnreadableError({ message: err.message })
-                      )
+            HttpClientRequest.post(
+              `${baseUrl}${API_PREFIX}/plants/ai-identify`
+            ).pipe(
+              HttpClientRequest.setBody(identifyBody(photo, locale)),
+              (request) =>
+                authedIdentify(Schema.Unknown)(request, IDENTIFY_TIMEOUT),
+              Effect.flatMap((body) =>
+                Schema.decodeUnknownEffect(AIIdentifyResponse)(body).pipe(
+                  Effect.catchTag('SchemaError', (err) =>
+                    Effect.fail(
+                      new IdentifyUnreadableError({ message: err.message })
                     )
                   )
-                ),
-                Effect.withSpan('ApiClient.identifyPlant'),
-                Effect.forkChild
-              )
-              yield* Effect.raceFirst(Deferred.await(sent), Fiber.await(answer))
-              return answer
-            }),
+                )
+              ),
+              Effect.withSpan('ApiClient.identifyPlant')
+            ),
         }
       })
     )

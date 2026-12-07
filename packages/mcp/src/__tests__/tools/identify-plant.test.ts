@@ -70,7 +70,7 @@ const image = (download_url: string, extra: Record<string, unknown> = {}) => ({
   image: { download_url, file_id: 'file-1', ...extra },
 })
 
-/** What the API answers once it has read a photo. */
+/** What the API answers for a photo. */
 type Answer = (
   photo: PlantPhoto,
   locale: LanguageCode
@@ -88,7 +88,7 @@ const identifyingApi = (
     identifyPlant: (photo, locale) =>
       Effect.suspend(() => {
         sent.push({ photo, locale })
-        return Effect.forkChild(answer(photo, locale))
+        return answer(photo, locale)
       }),
   }
   return { api, sent }
@@ -866,7 +866,7 @@ describe('the downloads a process holds', () => {
       expect(network.requests).toHaveLength(5)
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
 
-  it('lets a photo go once the API has read it, before the API answers', async () => {
+  it('holds each photo until the API answers, and starts a fifth download only then', async () => {
     const read: number[] = []
     let answer = () => {}
     const answered = new Promise<void>((resolve) => {
@@ -894,11 +894,10 @@ describe('the downloads a process holds', () => {
         )
       )
     )
+    const network = fakeFileNetwork()
 
     const texts = await Effect.gen(function* () {
-      const identifyPlant = identifyPlantEffect(
-        yield* downloaderOn(fakeFileNetwork())
-      )
+      const identifyPlant = identifyPlantEffect(yield* downloaderOn(network))
       const calls = yield* Effect.forkChild(
         Effect.all(
           Array.makeBy(6, () =>
@@ -911,9 +910,11 @@ describe('the downloads a process holds', () => {
         )
       )
       yield* Effect.sleep(Duration.millis(20)).pipe(
-        Effect.repeat({ until: () => read.length === 6, times: 100 })
+        Effect.repeat({ until: () => read.length === 4, times: 100 })
       )
-      expect(read).toEqual(Array.makeBy(6, () => JPEG.byteLength))
+      yield* Effect.sleep(Duration.millis(200))
+      expect(read).toEqual(Array.makeBy(4, () => JPEG.byteLength))
+      expect(network.requests).toHaveLength(4)
       answer()
       return yield* Fiber.join(calls)
     }).pipe(
@@ -923,6 +924,8 @@ describe('the downloads a process holds', () => {
       Effect.runPromise
     )
 
+    expect(read).toHaveLength(6)
+    expect(network.requests).toHaveLength(6)
     expect(texts).toEqual(
       Array.makeBy(
         6,

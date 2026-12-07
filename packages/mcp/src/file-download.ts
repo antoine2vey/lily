@@ -162,9 +162,8 @@ const contentLength = (response: PinnedResponse) =>
  * called.
  *
  * The download hands the image to `use` and holds one of the process's
- * `HELD_DOWNLOADS` permits from its lookup until `use` ends, so `use` should
- * end once it no longer needs the bytes. A call past the limit waits for a
- * permit, and its 20 s starts when it gets one.
+ * `HELD_DOWNLOADS` permits from its lookup until `use` ends. A call past the
+ * limit waits for a permit, and its 20 s starts when it gets one.
  */
 export const imageDownloader = Effect.gen(function* () {
   const hosts = yield* McpFileHostAllowlist

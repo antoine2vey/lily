@@ -14,6 +14,7 @@ const DOWNLOAD = `${SRC}/file-download.ts`
 const CONFIG = `${SRC}/config.ts`
 const CLIENT = `${SRC}/api-client.ts`
 const IDENTIFY = `${TOOLS}/identify-plant.ts`
+const HANDLERS = `${TOOLS}/handlers.ts`
 const PINNED = `${SRC}/pinned-https.ts`
 const IMAGE_TYPE = 'packages/shared/src/domains/plant/image-type.ts'
 const IMAGE_TYPE_TEST = 'src/__tests__/image-type.test.ts'
@@ -257,8 +258,8 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: the photo goes to the API under another field name',
     file: CLIENT,
-    from: 'name="images"; filename=',
-    to: 'name="image"; filename=',
+    from: "form.append(\n    'images',",
+    to: "form.append(\n    'image',",
     suite: MCP,
   },
   {
@@ -284,7 +285,7 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   },
   {
     name: 'identify: tools/list names no file parameter',
-    file: `${TOOLS}/handlers.ts`,
+    file: HANDLERS,
     from: "onSome: (params) => ({ 'openai/fileParams': params }),",
     to: 'onSome: () => ({}),',
     suite: MCP,
@@ -503,8 +504,8 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: an answer with a wrong field reads as a failure',
     file: CLIENT,
-    from: "                    Effect.catchTag('SchemaError', (err) =>\n                      Effect.fail(\n                        new IdentifyUnreadableError({ message: err.message })\n                      )\n                    )\n",
-    to: "                    Effect.catchTag('SchemaError', (err) =>\n                      Effect.fail(\n                        new ExternalServiceError({ service: 'lily-api', method: 'POST', url: 'ai-identify', message: err.message })\n                      )\n                    )\n",
+    from: "                  Effect.catchTag('SchemaError', (err) =>\n                    Effect.fail(\n                      new IdentifyUnreadableError({ message: err.message })\n                    )\n                  )\n",
+    to: "                  Effect.catchTag('SchemaError', (err) =>\n                    Effect.fail(\n                      new ExternalServiceError({ service: 'lily-api', method: 'POST', url: 'ai-identify', message: err.message })\n                    )\n                  )\n",
     suite: MCP,
   },
   {
@@ -536,10 +537,10 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
-    name: 'identify: the permit lasts until the API answers',
-    file: CLIENT,
-    from: 'yield* Effect.raceFirst(Deferred.await(sent), Fiber.await(answer))',
-    to: 'yield* Fiber.await(answer)',
+    name: 'identify: the permit ends before the API answers',
+    file: DOWNLOAD,
+    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
+    to: 'Effect.flatMap(held.withPermit(fetchImage(url)), use)',
     suite: MCP,
   },
 ]
