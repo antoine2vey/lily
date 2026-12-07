@@ -52,8 +52,10 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Queue,
+  References,
   String,
 } from 'effect'
 import { McpServer } from 'effect/ai'
@@ -1025,5 +1027,104 @@ describe('the file network', () => {
     expect(failureOf(exit)).toBeInstanceOf(Unreachable)
     expect(hellos).toHaveLength(1)
     expect(hellos[0]?.includes('photo-pin.invalid')).toBe(true)
+  })
+})
+
+const SIGNED_PATH = '/files/file-7Qk2xW/raw'
+const SIGNED_QUERY = 'se=2026-12-07T15%3A00%3A00Z&sig=pR8vXq%2BsEcReT'
+const SIGNED_URL = `https://${FILE_HOST}${SIGNED_PATH}?${SIGNED_QUERY}`
+const SIGNED_FILE = {
+  download_url: SIGNED_URL,
+  file_id: 'file-7Qk2xW',
+  file_name: 'plant.jpg',
+}
+
+/** Every line logged while `identify_plant` runs, at any level, as JSON. */
+const loggedLines = async (
+  args: Record<string, unknown>,
+  network = fakeFileNetwork(),
+  answer?: Answer
+) => {
+  const lines: string[] = []
+  const capture = Logger.map(Logger.formatJson, (line) => {
+    lines.push(line)
+  })
+  const result = await callTool(
+    'identify_plant',
+    args,
+    PHOTOS,
+    identifyingApi(answer).api,
+    Layer.mergeAll(
+      fileEnvironment(network),
+      Logger.layer([capture]),
+      Layer.succeed(References.MinimumLogLevel, 'All')
+    )
+  )
+  return { result, lines }
+}
+
+describe('identify_plant in the logs', () => {
+  it.each([
+    ['an identified photo', { image: SIGNED_FILE }, undefined, undefined],
+    [
+      'a download that fails',
+      { image: SIGNED_FILE },
+      fakeFileNetwork({
+        answer: () => Effect.succeed(respond(JPEG, { status: 404 })),
+      }),
+      undefined,
+    ],
+    [
+      'an API that fails',
+      { image: SIGNED_FILE },
+      undefined,
+      () => apiFailure(500),
+    ],
+    [
+      'a language it refuses',
+      { image: SIGNED_FILE, language: 'de' },
+      undefined,
+      undefined,
+    ],
+    [
+      'U+0000 in the link',
+      { image: { ...SIGNED_FILE, download_url: `${SIGNED_URL}\u0000` } },
+      undefined,
+      undefined,
+    ],
+    [
+      'U+0000 in the file name',
+      { image: { ...SIGNED_FILE, file_name: 'plant\u0000.jpg' } },
+      undefined,
+      undefined,
+    ],
+  ])(
+    'writes the host of the link, never its path, query or file id, on %s',
+    async (_, args, network, answer) => {
+      const { lines } = await loggedLines(args, network, answer)
+
+      expect(lines.some((line) => line.includes('tool=identify_plant'))).toBe(
+        true
+      )
+      expect(
+        lines.filter(
+          (line) =>
+            line.includes(SIGNED_PATH) ||
+            line.includes('file-7Qk2xW') ||
+            line.includes('sEcReT')
+        )
+      ).toEqual([])
+    }
+  )
+
+  it('logs the call with the host of the link', async () => {
+    const { result, lines } = await loggedLines({ image: SIGNED_FILE })
+
+    expect(result.isError).toBe(false)
+    expect(lines.filter((line) => line.includes('args='))).toEqual([
+      expect.stringContaining(
+        `tool=identify_plant userId=user-1 args={\\"image\\":{\\"host\\":\\"${FILE_HOST}\\"}}`
+      ),
+    ])
   })
 })

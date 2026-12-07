@@ -70,6 +70,7 @@ import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import type { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
 import {
+  Array,
   Context,
   Effect,
   String as EffectString,
@@ -93,6 +94,32 @@ const fileParamsOf = (tool: Tool.Any) =>
     onNone: () => ({}),
     onSome: (params) => ({ 'openai/fileParams': params }),
   })
+
+const isLinkedFile = Schema.is(Schema.Struct({ download_url: Schema.String }))
+
+const hostOf = (file: unknown) =>
+  pipe(
+    Option.liftPredicate(file, isLinkedFile),
+    Option.map(({ download_url }) => download_url),
+    Option.filter((url) => URL.canParse(url)),
+    Option.map((url) => new URL(url).host),
+    Option.getOrNull
+  )
+
+/**
+ * A file's `download_url` is a signed link to the user's file, so the log
+ * writes each file parameter as the link's host only.
+ */
+const argsForLog = (tool: Tool.Any) => {
+  const files = Option.getOrElse(
+    Context.getOption(tool.annotations, FileParams),
+    () => []
+  )
+  return (params: unknown) =>
+    JSON.stringify(params, (key, value: unknown) =>
+      Array.contains(files, key) ? { host: hostOf(value) } : value
+    )
+}
 
 /**
  * Closed objects (`additionalProperties: false`) keep models from inventing
@@ -285,6 +312,7 @@ export const ToolsLayer = Layer.effectDiscard(
       const scope = TOOL_SCOPES[tool.name]
       const target = Target.Tool({ name: tool.name, scope })
       const refused = Option.getOrUndefined(refusedText(tool.name))
+      const logged = argsForLog(tool)
       const failed =
         (notFoundText: string) =>
         (error: ToolFailure | Schema.SchemaError | MalformedChallenge) =>
@@ -323,7 +351,7 @@ export const ToolsLayer = Layer.effectDiscard(
                 Effect.flatMap((output) =>
                   Effect.as(
                     Effect.log(
-                      `tool=${tool.name} userId=${userId} args=${JSON.stringify(params)}`
+                      `tool=${tool.name} userId=${userId} args=${logged(params)}`
                     ),
                     successResult(tool, output)
                   )

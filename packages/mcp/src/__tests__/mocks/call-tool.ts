@@ -76,7 +76,7 @@ export const callToolOn = <E>(
         ),
         Layer.provideMerge(McpServer.McpServer.layer),
         Layer.provide(apiClient),
-        Layer.provide(environment)
+        Layer.provideMerge(environment)
       )
     ),
     Effect.runPromise

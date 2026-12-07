@@ -543,4 +543,25 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     to: 'Effect.flatMap(held.withPermit(fetchImage(url)), use)',
     suite: MCP,
   },
+  {
+    name: 'identify: the log writes the arguments as sent',
+    file: HANDLERS,
+    from: 'args=${logged(params)}',
+    to: 'args=${JSON.stringify(params)}',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the log writes a file parameter whole',
+    file: HANDLERS,
+    from: 'Array.contains(files, key) ? { host: hostOf(value) } : value',
+    to: 'value',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the log writes the whole link of a file',
+    file: HANDLERS,
+    from: 'Option.map((url) => new URL(url).host),',
+    to: 'Option.map((url) => new URL(url).href),',
+    suite: MCP,
+  },
 ]
