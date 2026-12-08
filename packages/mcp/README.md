@@ -40,7 +40,7 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `get_overdue_plants` | Only the overdue plants. Widget. |
 | `ask_plant_question` | A question to the knowledge base. Text only. |
 | `list_rooms` | The user's rooms and their canopy's rooms, with the number of plants in each. Text only. |
-| `get_care_history` | The logged care, newest first, of one plant, or the recent care on the user's own plants. A plant shared in a Canopy needs its ID. Text only. |
+| `get_care_history` | The logged care, newest first, of one plant, or the recent care on the user's plants and their Canopy's plants. Text only. |
 | `search_plant_catalog` | The catalog species that match a name, with their care needs. Text only. |
 | `get_vacation` | The user's vacation and its first and last day. Text only. |
 | `get_account` | The user's profile, reminder settings, plan and plant limit. Text only. |

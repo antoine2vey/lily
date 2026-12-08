@@ -203,7 +203,7 @@ describe('get_care_history for one plant', () => {
 })
 
 describe('get_care_history across plants', () => {
-  it('lists the recent care on your own plants with each plant name and id', async () => {
+  it('lists the recent care on your plants with each plant name and id', async () => {
     const { result, logCalls, recentCalls } = await history(
       { limit: 2 },
       undefined,
@@ -222,22 +222,20 @@ describe('get_care_history across plants', () => {
     expect(result).toEqual({
       isError: false,
       text: [
-        '## Recent Care on Your Own Plants (2)',
+        '## Recent Care (2)',
         '',
         `- 2026-12-04: watering · **Monstera** (ID: ${PLANT_ID}) — top shelf (log ID: activity-2026-12-04)`,
         '- 2026-12-03: misting · **Fern** (ID: plant-2) (log ID: activity-2026-12-03)',
-        '',
-        'Care on a plant shared in a Canopy is listed only when you ask with its plantId.',
       ].join('\n'),
     })
   })
 
-  it('says no care is logged on your own plants and how to read a Canopy plant', async () => {
+  it('says no care is logged on your plants', async () => {
     const { result } = await history({})
 
     expect(result).toEqual({
       isError: false,
-      text: 'No care has been logged on your own plants yet. Care on a plant shared in a Canopy is listed only when you ask with its plantId.',
+      text: 'No care has been logged on your plants yet.',
     })
   })
 

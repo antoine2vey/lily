@@ -1,4 +1,7 @@
-import { caredForBy } from '@lily/api/repositories/helpers/care-visibility'
+import {
+  caredForBy,
+  heldBy,
+} from '@lily/api/repositories/helpers/care-visibility'
 import { isLivingPlant } from '@lily/api/repositories/helpers/living-plant'
 import {
   extractCount,
@@ -160,7 +163,7 @@ export const CareLogRepositoryLive = Layer.effect(
             })
             .from(careLogs)
             .innerJoin(plants, eq(careLogs.plantId, plants.id))
-            .where(eq(plants.userId, params.userId))
+            .where(heldBy(params.userId))
             .orderBy(desc(careLogs.date))
             .limit(limit)
 
