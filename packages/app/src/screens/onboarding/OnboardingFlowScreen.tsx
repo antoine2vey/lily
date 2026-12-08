@@ -24,7 +24,7 @@ const TIME_MAP: Record<TimeOfDay, string> = {
   evening: '19:00',
 }
 
-async function savePreferences(data: OnboardingData) {
+export async function savePreferences(data: OnboardingData) {
   try {
     const payload: Record<string, unknown> = {}
 
