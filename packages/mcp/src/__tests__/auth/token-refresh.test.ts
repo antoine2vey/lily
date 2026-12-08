@@ -5,6 +5,7 @@ import type { IApiClient } from '@lily/mcp/api-client'
 import { AppLayer } from '@lily/mcp/app'
 import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { ApiSessionRenewals } from '@lily/mcp/auth/resolve-user'
 import { ExternalServiceError } from '@lily/shared'
 import { Array, ConfigProvider, Effect, Layer, Option } from 'effect'
 import { HttpRouter } from 'effect/http'
@@ -38,6 +39,7 @@ const startServer = () => {
 
   const { handler, dispose } = HttpRouter.toWebHandler(
     AppLayer.pipe(
+      Layer.provideMerge(ApiSessionRenewals.layer),
       Layer.provideMerge(
         OAuthServiceLive.pipe(
           Layer.provide(Layer.mock(ClientMetadata)({})),

@@ -8,6 +8,7 @@ import {
   AccessTokenNotFound,
   OAuthService,
 } from '@lily/mcp/auth/oauth-service'
+import { ApiSessionRenewals } from '@lily/mcp/auth/resolve-user'
 import { ExternalServiceError } from '@lily/shared'
 import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { ConfigProvider, Effect, Layer, Option, Record } from 'effect'
@@ -185,6 +186,7 @@ export const startApp = (allowedOrigins = '') => {
 
   const { handler, dispose } = HttpRouter.toWebHandler(
     AppLayer.pipe(
+      Layer.provideMerge(ApiSessionRenewals.layer),
       Layer.provideMerge(store),
       Layer.provideMerge(
         ConfigProvider.layer(

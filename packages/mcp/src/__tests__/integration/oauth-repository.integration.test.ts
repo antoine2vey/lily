@@ -11,7 +11,7 @@ import {
   OAuthRepositoryLive,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { admit } from '@lily/mcp/auth/resolve-user'
+import { ApiSessionRenewals, admit } from '@lily/mcp/auth/resolve-user'
 import {
   Array,
   ConfigProvider,
@@ -55,18 +55,22 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     )
     const RepositoryLive = OAuthRepositoryLive.pipe(Layer.provideMerge(DbLive))
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        OAuthServiceLive.pipe(
-          Layer.provide(Layer.mock(ClientMetadata)({})),
-          Layer.provideMerge(RepositoryLive)
-        ),
-        createMockApiClient({
-          refreshToken: (refreshToken) =>
-            Effect.suspend(() => {
-              refreshCalls.push(refreshToken)
-              return renewWith(refreshToken)
-            }),
-        })
+      ApiSessionRenewals.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            OAuthServiceLive.pipe(
+              Layer.provide(Layer.mock(ClientMetadata)({})),
+              Layer.provideMerge(RepositoryLive)
+            ),
+            createMockApiClient({
+              refreshToken: (refreshToken) =>
+                Effect.suspend(() => {
+                  refreshCalls.push(refreshToken)
+                  return renewWith(refreshToken)
+                }),
+            })
+          )
+        )
       )
     )
 

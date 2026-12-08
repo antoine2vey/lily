@@ -3,6 +3,7 @@ import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { ApiSessionRenewals } from '@lily/mcp/auth/resolve-user'
 import { MiddlewareLayer } from '@lily/mcp/middleware'
 import { OpenApiRoute } from '@lily/mcp/openapi'
 import { Clock, ConfigProvider, Effect, Layer } from 'effect'
@@ -22,6 +23,7 @@ const { handler, dispose } = HttpRouter.toWebHandler(
     HttpRouter.add('GET', '/health', HttpServerResponse.empty()),
     MiddlewareLayer
   ).pipe(
+    Layer.provideMerge(ApiSessionRenewals.layer),
     Layer.provideMerge(
       OAuthServiceLive.pipe(
         Layer.provide(Layer.mock(ClientMetadata)({})),

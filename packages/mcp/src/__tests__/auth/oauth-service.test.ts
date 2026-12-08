@@ -1,5 +1,5 @@
-import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { signApiJwt } from '@lily/mcp/__tests__/mocks/api-jwt'
 import { createInMemoryOAuthRepository } from '@lily/mcp/__tests__/mocks/oauth-repository'
 import type { ApiClient } from '@lily/mcp/api-client'
@@ -13,7 +13,12 @@ import type {
   RefreshToken,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { admit, authorizeCall, Connection } from '@lily/mcp/auth/resolve-user'
+import {
+  ApiSessionRenewals,
+  admit,
+  authorizeCall,
+  Connection,
+} from '@lily/mcp/auth/resolve-user'
 import { failureOf } from '@lily/shared/testing'
 import {
   Array,
@@ -571,21 +576,29 @@ describe('OAuthService', () => {
       })
 
     const run = <A, E>(
-      effect: Effect.Effect<A, E, OAuthService | OAuthRepository | ApiClient>
+      effect: Effect.Effect<
+        A,
+        E,
+        OAuthService | OAuthRepository | ApiClient | ApiSessionRenewals
+      >
     ) =>
       Effect.runPromise(
         effect.pipe(
           Effect.provide(
-            Layer.mergeAll(
-              serviceLayer,
-              repoMock.layer,
-              createMockApiClient({
-                refreshToken: (refreshToken) =>
-                  Effect.suspend(() => {
-                    refreshCalls.push(refreshToken)
-                    return renewWith(refreshToken)
-                  }),
-              })
+            ApiSessionRenewals.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  serviceLayer,
+                  repoMock.layer,
+                  createMockApiClient({
+                    refreshToken: (refreshToken) =>
+                      Effect.suspend(() => {
+                        refreshCalls.push(refreshToken)
+                        return renewWith(refreshToken)
+                      }),
+                  })
+                )
+              )
             )
           )
         )
@@ -1145,7 +1158,10 @@ describe('OAuthService', () => {
           )
         )
 
-        expect([...refreshCalls].sort()).toEqual(['refresh-all', 'refresh-read'])
+        expect([...refreshCalls].sort()).toEqual([
+          'refresh-all',
+          'refresh-read',
+        ])
         const readSession = Option.getOrThrow(sessionOf(READ_ONLY))
         const allSession = Option.getOrThrow(sessionOf(EVERYTHING))
         expect(readSession.apiRefreshToken).toBe('refresh-read-next')

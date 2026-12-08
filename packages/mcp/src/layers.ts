@@ -6,6 +6,7 @@ import {
 } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepositoryLive } from '@lily/mcp/auth/oauth-repository'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { ApiSessionRenewals } from '@lily/mcp/auth/resolve-user'
 import { Layer } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 
@@ -37,7 +38,8 @@ const ApiLive = ApiClientLive
 const DbLive = Layer.mergeAll(DrizzleLive, PgLive)
 
 // Chain layers: services → databases + HTTP client
-export const McpLive = Layer.mergeAll(OAuthLive, ApiLive).pipe(
+export const McpLive = ApiSessionRenewals.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(OAuthLive, ApiLive)),
   Layer.provideMerge(DbLive),
   Layer.provideMerge(FetchHttpClient.layer)
 )
