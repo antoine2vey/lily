@@ -20,14 +20,23 @@ import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-
 import { createMockUsageTracker } from '@lily/api/__tests__/mocks/usage-tracker'
 import { Api } from '@lily/api/api'
 import type { AppEvent } from '@lily/api/events'
+import { GCSService } from '@lily/api/services/file/gcs'
 import { PlantsApiLive } from '@lily/api/services/plants/handlers'
 import type { plants } from '@lily/db/schema'
 import { API_PREFIX } from '@lily/shared'
 import { mintStoredRef } from '@lily/shared/services/file/stored-ref-mint'
-import { Array, FileSystem, Layer, Path } from 'effect'
+import { Array, Effect, FileSystem, Layer, Path } from 'effect'
 import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
 import { HttpApi, HttpApiBuilder } from 'effect/http-api'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 const alex = 'user-alex'
 const scanKey = `users/${alex}/detect/rare-scan.jpg`
@@ -47,6 +56,15 @@ const publishedEvents: AppEvent[] = []
 const gcs = createInMemoryGCS()
 gcs.objects.ai.add(scanKey)
 const limit = { reached: false }
+const storage = { hangs: false }
+const HangingGCS = Layer.succeed(
+  GCSService,
+  GCSService.of({
+    ...gcs.service,
+    publish: (key, folder) =>
+      storage.hangs ? Effect.never : gcs.service.publish(key, folder),
+  })
+)
 
 const DependenciesLive = Layer.mergeAll(
   createMockStoredRefRepository(),
@@ -57,7 +75,7 @@ const DependenciesLive = Layer.mergeAll(
   createMockRareIdentificationRepository([
     { userId: alex, imageUrl: mintStoredRef(scanUrl) },
   ]),
-  gcs.layer,
+  HangingGCS,
   createMockEventBus({ publishedEvents }),
   createInMemoryCanopy().layer,
   createMockLimitChecker({ plantLimitReached: () => limit.reached }),
@@ -127,6 +145,7 @@ describe('creating a plant over HTTP with an Idempotency-Key', () => {
     publishedEvents.length = 0
     gcs.objects.plant.clear()
     limit.reached = false
+    storage.hangs = false
   })
 
   afterAll(async () => {
@@ -217,6 +236,52 @@ describe('creating a plant over HTTP with an Idempotency-Key', () => {
       rare: [
         { _tag: 'RarePlantIdentified', userId: alex, plantId: first.body.id },
       ],
+    })
+  })
+
+  it("creates a new plant when the keyed plant is no longer the caller's to see", async () => {
+    const first = await create(fern, 'key-lost')
+    const keyed = Array.findFirst(rows, (row) => row.id === first.body.id)
+    if (keyed._tag === 'None') throw new Error('no keyed plant')
+    Object.assign(keyed.value, { userId: null, canopyId: 'canopy-stranger' })
+
+    const retry = await create(fern, 'key-lost')
+
+    expect({
+      status: retry.status,
+      replayed: retry.replayed,
+      newPlant: retry.body.id !== first.body.id,
+      plants: rows.length,
+    }).toEqual({ status: 201, replayed: null, newPlant: true, plants: 2 })
+  })
+
+  it('finishes the photo and the award on a retry when the first create stopped after its commit', async () => {
+    const withScan = { ...fern, imageUrl: scanUrl }
+    storage.hangs = true
+    void create(withScan, 'key-stopped')
+    await vi.waitFor(() => expect(rows.length).toBe(1))
+    storage.hangs = false
+
+    const retry = await create(withScan, 'key-stopped')
+    const again = await create(withScan, 'key-stopped')
+
+    expect({
+      replayed: [retry.replayed, again.replayed],
+      ids: [retry.body.id, again.body.id],
+      imageUrls: [retry.body.imageUrl, again.body.imageUrl],
+      published: gcs.objects.plant.size,
+      rare: rareEvents().length,
+      plants: rows.length,
+    }).toEqual({
+      replayed: ['true', 'true'],
+      ids: [rows[0]?.id, rows[0]?.id],
+      imageUrls: [
+        expect.stringContaining(`/plants/${rows[0]?.id}/`),
+        retry.body.imageUrl,
+      ],
+      published: 1,
+      rare: 1,
+      plants: 1,
     })
   })
 })

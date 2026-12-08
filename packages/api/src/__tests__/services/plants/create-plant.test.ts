@@ -3,6 +3,7 @@ import { mockRooms } from '@lily/api/__tests__/fixtures/rooms'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
+import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import {
   createMockLimitChecker,
   MockLimitCheckerLive,
@@ -51,6 +52,7 @@ describe('createPlant', () => {
         createMockRoomRepository(roomsWithStranger),
         createMockPlantRepository({ plants: rows, sharesPlantsArray: true }),
         createMockPlantCreateKeyRepository(),
+        createMockDelegationRepository(),
         createMockCurrentUser({ id: 'user-1' }),
         limits,
         createMockCanopyRepository(),

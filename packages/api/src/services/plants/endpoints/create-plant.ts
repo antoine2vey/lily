@@ -4,6 +4,7 @@ import { EntityMutationDefect } from '@lily/api/errors/defects'
 import type { Outbox } from '@lily/api/kernel/outbox'
 import type { OwnerHeld } from '@lily/api/kernel/owner'
 import type { CanopyRepository } from '@lily/api/repositories/canopy.repository'
+import type { DelegationRepository } from '@lily/api/repositories/delegation.repository'
 import { PlantRepository } from '@lily/api/repositories/plant.repository'
 import { PlantCreateKeyRepository } from '@lily/api/repositories/plant-create-key.repository'
 import type { RoomRepository } from '@lily/api/repositories/room.repository'
@@ -14,6 +15,7 @@ import {
   withOwnerLock,
 } from '@lily/api/services/plants/helpers/owner-lock'
 import { frequencyChanges } from '@lily/api/services/plants/helpers/schedule-frequencies'
+import { resolvePlantRole } from '@lily/api/services/plants/helpers/with-plant-access'
 import { LimitChecker } from '@lily/api/services/subscriptions/limit-checker'
 import type { RoomNotFoundError } from '@lily/shared'
 import {
@@ -37,7 +39,11 @@ import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export type PlantCreation = Data.TaggedEnum<{
+  /** A new plant, whose photo and award are still to run. */
   Created: { readonly plant: Plant }
+  /** The plant of a key whose create stopped before its photo and award ran. */
+  Resumed: { readonly plant: Plant }
+  /** The plant of a key whose create ran to its end. */
   Replayed: { readonly plant: Plant }
 }>
 
@@ -50,9 +56,18 @@ export interface CreateClaim {
 
 const KEY_LIFETIME = Duration.hours(24)
 
+const visiblePlant = (plantId: string) =>
+  Effect.gen(function* () {
+    const repo = yield* PlantRepository
+    const plant = yield* repo.findById(plantId)
+    if (!plant) return Option.none<Plant>()
+    return Option.as(yield* resolvePlantRole(plant), plant)
+  })
+
 /**
  * Runs `create` once per key: a key the user sent with the same request
- * answers its plant, and one sent with another request is refused. Runs
+ * answers its plant, and one sent with another request is refused. A keyed
+ * plant the caller can no longer see counts as gone, and frees the key. Runs
  * under the owner lock, so two creates with one key and one owner never
  * both reach `create`.
  */
@@ -63,7 +78,6 @@ const createOnce = <E, R>(
 ) =>
   Effect.gen(function* () {
     const keys = yield* PlantCreateKeyRepository
-    const repo = yield* PlantRepository
     const now = yield* Clock.currentTimeMillis
 
     yield* keys.deleteOlderThan(
@@ -75,8 +89,13 @@ const createOnce = <E, R>(
       if (prior.requestHash !== requestHash) {
         return yield* new IdempotencyKeyReusedError()
       }
-      const plant = yield* repo.findById(prior.plantId)
-      if (plant) return PlantCreation.Replayed({ plant })
+      const plant = yield* visiblePlant(prior.plantId)
+      if (Option.isSome(plant)) {
+        return prior.settled
+          ? PlantCreation.Replayed({ plant: plant.value })
+          : PlantCreation.Resumed({ plant: plant.value })
+      }
+      yield* keys.forget(userId, key)
     }
 
     const plant = yield* create
@@ -104,6 +123,7 @@ export const createPlant = (
   | PlantRepository
   | PlantCreateKeyRepository
   | CanopyRepository
+  | DelegationRepository
   | Canopy
   | RoomRepository
   | PlantLife

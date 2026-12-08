@@ -254,7 +254,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         }).toEqual({
           secondWaited: true,
           answered: [plant?.id, plant?.id],
-          tags: ['Created', 'Replayed'],
+          tags: ['Created', 'Resumed'],
           plants: [{ id: plant?.id }],
           keys: [{ key: 'key-race', plantId: plant?.id }],
         })
@@ -303,6 +303,58 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         newPlant: true,
         plants: 2,
         keys: [{ key: 'key-old', plantId: plantIdOf(again) }],
+      })
+    })
+
+    it('replays a settled key without its photo and award', async () => {
+      const first = await as(
+        alex,
+        Effect.tap(createPlant(fern, claimOf('key-settled', 'h')), () =>
+          Effect.flatMap(PlantCreateKeyRepository, (keys) =>
+            keys.settle(alex, IdempotencyKey.make('key-settled'))
+          )
+        )
+      )
+
+      const again = await as(
+        alex,
+        createPlant(fern, claimOf('key-settled', 'h'))
+      )
+
+      expect({
+        tags: [first, again].map((exit) =>
+          Exit.isSuccess(exit) ? exit.value._tag : 'failed'
+        ),
+        samePlant: plantIdOf(again) === plantIdOf(first),
+        plants: (await plantRows()).length,
+      }).toEqual({ tags: ['Created', 'Replayed'], samePlant: true, plants: 1 })
+    })
+
+    it('creates a new plant when the keyed plant moved where the caller has no role', async () => {
+      const first = await as(alex, createPlant(fern, claimOf('key-moved', 'h')))
+      const movedId = plantIdOf(first)
+      if (typeof movedId !== 'string') throw new Error('create failed')
+      const [elsewhere] = await db
+        .insert(schema.canopies)
+        .values({ name: 'Elsewhere', timezone: ZoneName.make('UTC') })
+        .returning()
+      await db
+        .update(schema.plants)
+        .set({ userId: null, canopyId: elsewhere?.id })
+        .where(eq(schema.plants.id, movedId))
+
+      const again = await as(alex, createPlant(fern, claimOf('key-moved', 'h')))
+
+      expect({
+        tag: Exit.isSuccess(again) ? again.value._tag : again,
+        newPlant: plantIdOf(again) !== movedId,
+        plants: (await plantRows()).length,
+        keys: await keyRows(),
+      }).toEqual({
+        tag: 'Created',
+        newPlant: true,
+        plants: 2,
+        keys: [{ key: 'key-moved', plantId: plantIdOf(again) }],
       })
     })
 

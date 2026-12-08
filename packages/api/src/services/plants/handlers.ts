@@ -29,7 +29,10 @@ import { sharePlantWithCanopy } from '@lily/api/services/plants/endpoints/share-
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
 import { updatePlant } from '@lily/api/services/plants/endpoints/update-plant'
 import { uploadPlantPhoto } from '@lily/api/services/plants/endpoints/upload-plant-photo'
-import { createClaimOf } from '@lily/api/services/plants/helpers/create-claim'
+import {
+  createClaimOf,
+  settleClaim,
+} from '@lily/api/services/plants/helpers/create-claim'
 import { imageWithinGrant } from '@lily/api/services/plants/helpers/image-within-grant'
 import { awardRareIdentification } from '@lily/api/services/plants/helpers/rare-identification'
 import { withScanPhoto } from '@lily/api/services/plants/helpers/scan-photo'
@@ -43,6 +46,12 @@ import { parsePaginationParams } from '@lily/shared'
 import { Effect, Match, Option, pipe } from 'effect'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
+
+const markReplayed = HttpEffect.appendPreResponseHandler((_, response) =>
+  Effect.succeed(
+    HttpServerResponse.setHeader(response, 'idempotent-replayed', 'true')
+  )
+)
 
 export const PlantsApiLive = (api: Api) =>
   HttpApiBuilder.group(api, 'plants', (handlers) =>
@@ -69,36 +78,29 @@ export const PlantsApiLive = (api: Api) =>
           includeCanopy: urlParams.includeCanopy === 'true',
         }).pipe(withInfraErrorsAsDefect)
       )
-      .handle('createPlant', ({ payload, headers }) =>
-        withinConnectionLimits('createPlant')(payload).pipe(
+      .handle('createPlant', ({ payload, headers }) => {
+        const claim = createClaimOf(payload, headers['idempotency-key'])
+        const finish = (plantId: string) =>
           Effect.andThen(
-            withScanPhoto(payload, (request) =>
-              createPlant(
-                request,
-                createClaimOf(payload, headers['idempotency-key'])
-              )
-            )
+            awardRareIdentification(plantId, payload.imageUrl),
+            settleClaim(claim)
+          )
+        return withinConnectionLimits('createPlant')(payload).pipe(
+          Effect.andThen(
+            withScanPhoto(payload, (request) => createPlant(request, claim))
           ),
           Effect.tap(
             PlantCreation.$match({
-              Created: ({ plant }) =>
-                awardRareIdentification(plant.id, payload.imageUrl),
-              Replayed: () =>
-                HttpEffect.appendPreResponseHandler((_, response) =>
-                  Effect.succeed(
-                    HttpServerResponse.setHeader(
-                      response,
-                      'idempotent-replayed',
-                      'true'
-                    )
-                  )
-                ),
+              Created: ({ plant }) => finish(plant.id),
+              Resumed: ({ plant }) =>
+                Effect.andThen(markReplayed, finish(plant.id)),
+              Replayed: () => markReplayed,
             })
           ),
           Effect.map(({ plant }) => plant),
           withInfraErrorsAsDefect
         )
-      )
+      })
       .handle('detect', ({ payload: { images, locale } }) =>
         detect(images, locale).pipe(withInfraErrorsAsDefect)
       )

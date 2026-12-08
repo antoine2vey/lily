@@ -141,6 +141,7 @@ export const plantCreateKeys = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.key] }),

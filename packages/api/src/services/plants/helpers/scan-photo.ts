@@ -6,7 +6,7 @@ import {
   ClientImage,
   readClientImage,
 } from '@lily/api/services/helpers/client-image'
-import { PlantCreation } from '@lily/api/services/plants/endpoints/create-plant'
+import type { PlantCreation } from '@lily/api/services/plants/endpoints/create-plant'
 import type { EnhancedPlantCreateRequest } from '@lily/shared/plant'
 import { Effect, Struct } from 'effect'
 
@@ -15,7 +15,8 @@ import { Effect, Struct } from 'effect'
  * answers with a signed URL of the private bucket, which expires, so the
  * plant gets a public copy of the caller's own scan photo instead. Any other
  * reference is not the caller's to show and the plant gets no image. A
- * replayed create already holds its copy.
+ * replay publishes nothing, and a resumed create publishes only when the
+ * create it resumes stopped before its plant got the copy.
  */
 export const withScanPhoto = Effect.fn('PlantsService.withScanPhoto')(
   function* <E, R>(
@@ -39,14 +40,17 @@ export const withScanPhoto = Effect.fn('PlantsService.withScanPhoto')(
           if (creation._tag === 'Replayed') return creation
           const { plant } = creation
           const stored = yield* repo.findById(plant.id)
-          if (!stored) return creation
+          if (!stored || stored.imageUrl !== null) return creation
 
           return yield* gcs.publish(key, plantFolder(plant.id)).pipe(
             Effect.tap(({ url }) =>
               repo.update(plant.id, ownerOf(stored), { imageUrl: url })
             ),
-            Effect.map(({ url }) =>
-              PlantCreation.Created({ plant: { ...plant, imageUrl: url } })
+            Effect.map(
+              ({ url }): PlantCreation => ({
+                ...creation,
+                plant: { ...plant, imageUrl: url },
+              })
             ),
             Effect.catchTag('GCSPublishError', (error) =>
               Effect.as(

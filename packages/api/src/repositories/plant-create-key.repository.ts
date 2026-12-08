@@ -1,8 +1,8 @@
 import * as PgDrizzle from '@lily/db/effect-drizzle'
 import { plantCreateKeys } from '@lily/db/schema'
 import type { IdempotencyKey } from '@lily/shared/plant'
-import { and, eq, lt } from 'drizzle-orm'
-import { Array, Context, Effect, Layer, Option } from 'effect'
+import { and, eq, lt, sql } from 'drizzle-orm'
+import { Array, Context, Effect, Layer, Option, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
 export interface PlantCreateKey {
@@ -10,6 +10,13 @@ export interface PlantCreateKey {
   readonly key: IdempotencyKey
   readonly requestHash: string
   readonly plantId: string
+}
+
+export interface HeldPlantCreateKey {
+  readonly requestHash: string
+  readonly plantId: string
+  /** The create's photo and award have run. */
+  readonly settled: boolean
 }
 
 export interface IPlantCreateKeyRepository {
@@ -20,12 +27,17 @@ export interface IPlantCreateKeyRepository {
   readonly find: (
     userId: string,
     key: IdempotencyKey
-  ) => Effect.Effect<
-    Pick<PlantCreateKey, 'requestHash' | 'plantId'> | null,
-    SqlError
-  >
+  ) => Effect.Effect<HeldPlantCreateKey | null, SqlError>
   /** Records the key, and answers false when the user already holds it. */
   readonly claim: (row: PlantCreateKey) => Effect.Effect<boolean, SqlError>
+  readonly forget: (
+    userId: string,
+    key: IdempotencyKey
+  ) => Effect.Effect<void, SqlError>
+  readonly settle: (
+    userId: string,
+    key: IdempotencyKey
+  ) => Effect.Effect<void, SqlError>
 }
 
 export class PlantCreateKeyRepository extends Context.Service<
@@ -63,10 +75,18 @@ export const PlantCreateKeyRepositoryLive = Layer.effect(
           .select({
             requestHash: plantCreateKeys.requestHash,
             plantId: plantCreateKeys.plantId,
+            settledAt: plantCreateKeys.settledAt,
           })
           .from(plantCreateKeys)
           .where(ofUser(userId, key))
-        return Option.getOrNull(Array.head(rows))
+        return pipe(
+          Array.head(rows),
+          Option.map(({ settledAt, ...row }) => ({
+            ...row,
+            settled: settledAt !== null,
+          })),
+          Option.getOrNull
+        )
       }),
 
       claim: Effect.fn('PlantCreateKeyRepository.claim')(function* (
@@ -78,6 +98,23 @@ export const PlantCreateKeyRepositoryLive = Layer.effect(
           .onConflictDoNothing()
           .returning({ key: plantCreateKeys.key })
         return Array.isArrayNonEmpty(inserted)
+      }),
+
+      forget: Effect.fn('PlantCreateKeyRepository.forget')(function* (
+        userId: string,
+        key: IdempotencyKey
+      ) {
+        yield* db.delete(plantCreateKeys).where(ofUser(userId, key))
+      }),
+
+      settle: Effect.fn('PlantCreateKeyRepository.settle')(function* (
+        userId: string,
+        key: IdempotencyKey
+      ) {
+        yield* db
+          .update(plantCreateKeys)
+          .set({ settledAt: sql`now()` })
+          .where(ofUser(userId, key))
       }),
     }
   })
