@@ -1,6 +1,10 @@
 import { clientFor } from '@lily/mcp/api-access'
 import type { ApiRefusedError } from '@lily/mcp/api-client'
-import type { FileDownloadError, ImageDownload } from '@lily/mcp/file-download'
+import {
+  downloadRefusal,
+  type FileDownloadError,
+  type ImageDownload,
+} from '@lily/mcp/file-download'
 import { FrequencyDays } from '@lily/mcp/tools/definitions'
 import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import type {
@@ -18,25 +22,9 @@ export class IdentifyPlantRefusedError extends Schema.TaggedError<
 const YOURSELF =
   'You can identify the plant yourself from the photo and pass its species to create_plant.'
 
-const NOT_DOWNLOADED = 'Lily could not download the photo'
-
-// A private address reads as an unreachable host, so the text cannot tell
-// one from the other.
-const DOWNLOAD_REFUSED: Record<FileDownloadError['reason'], string> = {
-  url: 'Lily downloads a photo only from the https link of a file attached in this chat',
-  host: "Lily does not download files from this link's host",
-  address: NOT_DOWNLOADED,
-  unreachable: NOT_DOWNLOADED,
-  status: NOT_DOWNLOADED,
-  timeout: NOT_DOWNLOADED,
-  redirect: 'The photo link redirects, and Lily follows no redirect',
-  too_large: 'The photo is larger than 10 MB',
-  not_image: 'The file is not a JPEG, PNG or WebP image',
-}
-
-const downloadRefused = ({ reason }: FileDownloadError) =>
+const downloadRefused = (error: FileDownloadError) =>
   new IdentifyPlantRefusedError({
-    message: `${DOWNLOAD_REFUSED[reason]}, so it identified nothing and used none of your monthly identifications. ${YOURSELF}`,
+    message: `${downloadRefusal(error)}, so it identified nothing and used none of your monthly identifications. ${YOURSELF}`,
   })
 
 // The API refunds the identification on any failure, a timeout included. A

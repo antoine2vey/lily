@@ -54,6 +54,29 @@ export class FileDownloadError extends Schema.TaggedError<
 const refuse = (reason: FileDownloadError['reason']) =>
   new FileDownloadError({ reason })
 
+const NOT_DOWNLOADED = 'Lily could not download the photo'
+
+// A private address reads as an unreachable host, so the text cannot tell
+// one from the other.
+const DOWNLOAD_REFUSED: Record<FileDownloadError['reason'], string> = {
+  url: 'Lily downloads a photo only from the https link of a file attached in this chat',
+  host: "Lily does not download files from this link's host",
+  address: NOT_DOWNLOADED,
+  unreachable: NOT_DOWNLOADED,
+  status: NOT_DOWNLOADED,
+  timeout: NOT_DOWNLOADED,
+  redirect: 'The photo link redirects, and Lily follows no redirect',
+  too_large: 'The photo is larger than 10 MB',
+  not_image: 'The file is not a JPEG, PNG or WebP image',
+}
+
+/**
+ * Why Lily did not take the photo, as a clause that never names the file.
+ * Each tool ends the sentence with what the refusal left undone.
+ */
+export const downloadRefusal = ({ reason }: FileDownloadError): string =>
+  DOWNLOAD_REFUSED[reason]
+
 /**
  * The two network calls a download makes. `get` connects only to the
  * addresses it is given and follows no redirect.

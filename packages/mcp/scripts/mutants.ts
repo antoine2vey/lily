@@ -22,6 +22,7 @@ import {
   shared,
   TOOLS,
 } from './mutant'
+import { SET_PLANT_PHOTO_MUTANTS } from './set-plant-photo-mutants'
 
 const CONNECTION_WRITES_TEST = 'src/__tests__/http/connection-writes.test.ts'
 const VACATION_RULES_TEST =
@@ -833,6 +834,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   },
   ...CREATE_PLANT_MUTANTS,
   ...IDENTIFY_PLANT_MUTANTS,
+  ...SET_PLANT_PHOTO_MUTANTS,
 ]
 
 const testCommand = (suite: Suite): ReadonlyArray<string> =>

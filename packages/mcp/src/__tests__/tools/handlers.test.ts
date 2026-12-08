@@ -57,6 +57,10 @@ describe('ToolsLayer', () => {
         'openai/fileParams': ['image'],
         ...needs('photos:write'),
       },
+      set_plant_photo: {
+        'openai/fileParams': ['image'],
+        ...needs('photos:write'),
+      },
     })
   })
 

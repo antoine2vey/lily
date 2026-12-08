@@ -136,6 +136,7 @@ describe('tools/list annotations', () => {
       undo_care_log: remove('Undo a care log'),
       delete_plant: remove('Delete a plant'),
       identify_plant: add('Identify a plant from a photo'),
+      set_plant_photo: change('Set the photo of a plant'),
     })
   })
 

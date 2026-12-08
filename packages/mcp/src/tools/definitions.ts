@@ -458,3 +458,15 @@ export const IdentifyPlant = Tool.make('identify_plant', {
   .annotateMerge(hints({ title: 'Identify a plant from a photo', ...ADDS }))
   .annotate(FileParams, ['image'])
   .annotate(RequiresFeatures, ['fileLinks'])
+
+export const SetPlantPhoto = Tool.make('set_plant_photo', {
+  description:
+    "Makes a photo the user attached in this chat the photo of one of their plants, the one Lily shows on the plant's card. It replaces the plant's current photo. Pass only a file the user attached here, never a link from elsewhere. When the user attached a photo of a plant you add, call it after create_plant with the new plant's ID and the same file. It also changes the photo of a plant the user already has.",
+  parameters: Schema.Struct({
+    plantId: PlantId.annotate({ description: 'The plant ID' }),
+    image: ChatFile.annotate({ description: 'The photo of the plant' }),
+  }),
+})
+  .annotateMerge(hints({ title: 'Set the photo of a plant', ...CHANGES }))
+  .annotate(FileParams, ['image'])
+  .annotate(RequiresFeatures, ['fileLinks'])

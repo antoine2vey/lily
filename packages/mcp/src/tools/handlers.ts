@@ -41,6 +41,7 @@ import {
   listRoomsEffect,
   markPlantDeadEffect,
   searchPlantCatalogEffect,
+  setPlantPhotoEffect,
   setVacationEffect,
   undoCareLogEffect,
   updatePlantEffect,
@@ -65,14 +66,16 @@ import {
   ListRooms,
   MarkPlantDead,
   SearchPlantCatalog,
+  SetPlantPhoto,
   SetVacation,
   UndoCareLog,
   UpdatePlant,
   UpdateReminders,
 } from '@lily/mcp/tools/definitions'
 import type { IdentifyPlantRefusedError } from '@lily/mcp/tools/identify-plant'
-import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import { TOOL_SCOPES, type ToolName } from '@lily/mcp/tools/scopes'
+import type { SetPlantPhotoRefusedError } from '@lily/mcp/tools/set-plant-photo'
 import { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import type { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
@@ -262,6 +265,7 @@ type ToolFailure =
   | ApiRefusedError
   | CreatePlantRefusedError
   | IdentifyPlantRefusedError
+  | SetPlantPhotoRefusedError
 
 // The not-found text of a failure that no lookup of the tool caused.
 const NO_LOOKUP = 'Lily could not complete this request.'
@@ -279,10 +283,11 @@ type WriteTool = {
  * with its not-found text. Who may do what follows `allowedRoles` in the
  * API's `plant-access.ts`. `create_plant` and `identify_plant` read their
  * 403 themselves: the API answers it for a full plant limit or a used
- * monthly quota, which the tool names.
+ * monthly quota, which the tool names. `set_plant_photo` answers a 403 with
+ * its not-found text, because every role that sees a plant may edit it.
  */
 export const WRITE_REFUSED: Record<
-  Exclude<WriteTool, 'create_plant' | 'identify_plant'>,
+  Exclude<WriteTool, 'create_plant' | 'identify_plant' | 'set_plant_photo'>,
   string
 > = {
   care_plant: 'Lily refused to log this care, so nothing was recorded.',
@@ -401,6 +406,7 @@ export const ToolsLayer = Layer.effectDiscard(
                 ApiRefusedError: failed(NO_LOOKUP),
                 CreatePlantRefusedError: failed(NO_LOOKUP),
                 IdentifyPlantRefusedError: failed(NO_LOOKUP),
+                SetPlantPhotoRefusedError: failed(NO_LOOKUP),
                 SchemaError: failed(NO_LOOKUP),
                 MalformedChallenge: failed(NO_LOOKUP),
               }),
@@ -493,6 +499,12 @@ export const ToolsLayer = Layer.effectDiscard(
       IdentifyPlant,
       'Lily could not identify this photo.',
       identifyPlantEffect(downloadImage)
+    )
+    yield* register(
+      SetPlantPhoto,
+      ({ plantId }) =>
+        `No plant with ID ${inlineCode(plantId)} among your plants, so no photo changed.`,
+      setPlantPhotoEffect(downloadImage)
     )
   })
 )

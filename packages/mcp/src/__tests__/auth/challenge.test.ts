@@ -252,6 +252,7 @@ describe('targetsOf', () => {
     ['undo_care_log', 'plants:delete'],
     ['delete_plant', 'plants:delete'],
     ['identify_plant', 'photos:write'],
+    ['set_plant_photo', 'photos:write'],
   ] as const)('reads a call of %s as needing %s', (name, scope) => {
     expect(targetsOf(call(name))).toEqual([Target.Tool({ name, scope })])
   })
@@ -714,6 +715,7 @@ describe('the MCP endpoint', () => {
         undo_care_log: [{ type: 'oauth2', scopes: ['plants:delete'] }],
         delete_plant: [{ type: 'oauth2', scopes: ['plants:delete'] }],
         identify_plant: [{ type: 'oauth2', scopes: ['photos:write'] }],
+        set_plant_photo: [{ type: 'oauth2', scopes: ['photos:write'] }],
       })
     })
 

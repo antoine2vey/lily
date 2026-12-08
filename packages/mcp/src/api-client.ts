@@ -162,7 +162,7 @@ export class IdentifyUnreadableError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()('IdentifyUnreadableError', { message: Schema.String }) {}
 
-/** A photo to identify, with the type its first bytes name. */
+/** A photo to send to the API, with the type its first bytes name. */
 export interface PlantPhoto {
   readonly bytes: Uint8Array<ArrayBuffer>
   readonly contentType: string
@@ -334,6 +334,15 @@ export interface IApiClient {
     WriteFailure | IdentifyLimitError | IdentifyUnreadableError,
     CurrentJwt
   >
+
+  /**
+   * Makes the photo the plant's primary photo, the one its card shows, and
+   * succeeds with the plant.
+   */
+  readonly setPlantImage: (
+    plantId: string,
+    photo: PlantPhoto
+  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
 }
 
 // API request spans ran p99 0.17 s and at most 5.2 s over the 14 days to
@@ -350,6 +359,13 @@ const KNOWLEDGE_QUERY_TIMEOUT = Duration.seconds(45)
 // lets the API finish or fail on its own, and stays under the server's 120 s
 // idle timeout.
 const IDENTIFY_TIMEOUT = Duration.seconds(100)
+
+// /api/v1/plants/:id/image reads a photo of up to 10 MB and uploads it to
+// GCS. GCS.uploadFile ran at most 1.9 s over the 60 days to 2026-12-08, for
+// app photos smaller than that. 60 s lets a 10 MB photo cross both hops, to
+// the API and on to GCS, at about 3 Mbit/s, and stays under the API's 120 s
+// idle timeout.
+const SET_PLANT_IMAGE_TIMEOUT = Duration.seconds(60)
 
 export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
 
@@ -409,6 +425,17 @@ const identifyBody = (photo: PlantPhoto, locale: LanguageCode) => {
   form.append('locale', locale)
   form.append(
     'images',
+    new Blob([photo.bytes], { type: photo.contentType }),
+    `photo.${photo.extension}`
+  )
+  return HttpBody.formData(form)
+}
+
+/** The multipart body of `PUT /plants/:id/image`: the photo as `image`. */
+const imageBody = (photo: PlantPhoto) => {
+  const form = new FormData()
+  form.append(
+    'image',
     new Blob([photo.bytes], { type: photo.contentType }),
     `photo.${photo.extension}`
   )
@@ -896,6 +923,15 @@ export const ApiClientLive = Layer.unwrap(
                 )
               ),
               Effect.withSpan('ApiClient.identifyPlant')
+            ),
+
+          setPlantImage: (plantId, photo) =>
+            HttpClientRequest.put(
+              `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}/image`
+            ).pipe(
+              HttpClientRequest.setBody(imageBody(photo)),
+              (request) => authedWrite(Plant)(request, SET_PLANT_IMAGE_TIMEOUT),
+              Effect.withSpan('ApiClient.setPlantImage')
             ),
         }
       })
