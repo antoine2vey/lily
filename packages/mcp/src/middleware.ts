@@ -7,7 +7,12 @@ import {
 } from '@lily/mcp/auth/challenge'
 import type { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import type { OAuthService } from '@lily/mcp/auth/oauth-service'
-import { Admission, admit, Connection } from '@lily/mcp/auth/resolve-user'
+import {
+  Admission,
+  type ApiSessionRenewals,
+  admit,
+  Connection,
+} from '@lily/mcp/auth/resolve-user'
 import { McpAllowedOrigins, McpServerUrl } from '@lily/mcp/config'
 import {
   makeProblemDetailsMiddleware,
@@ -31,7 +36,7 @@ import {
 
 export const MCP_PATH = '/mcp'
 
-type GuardDeps = OAuthService | OAuthRepository | ApiClient
+type GuardDeps = OAuthService | OAuthRepository | ApiClient | ApiSessionRenewals
 
 const problemCodeOf = (challenge: HttpChallenge): ProblemCode =>
   challenge._tag === 'Challenge403'

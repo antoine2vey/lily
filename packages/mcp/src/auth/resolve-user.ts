@@ -22,10 +22,14 @@ import type { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import {
   Array,
+  Cache,
   Context,
   Data,
+  Duration,
   Effect,
   String as EffectString,
+  Exit,
+  Layer,
   Option,
   pipe,
   Result,
@@ -39,6 +43,12 @@ interface ApiSession {
   readonly scopes: ReadonlyArray<Scope>
   /** Its JWT, or the failure of the API that could not renew it. */
   readonly apiJwt: ApiJwt
+}
+
+/** The API session a connection's row holds. */
+interface StoredSession {
+  readonly creds: ConnectionApiCredentials
+  readonly scopes: ReadonlyArray<Scope>
 }
 
 const storedSession = Effect.fn('MCP.storedSession')(function* (
@@ -93,6 +103,34 @@ const renew = Effect.fn('MCP.renewApiSession')(function* (
 })
 
 /**
+ * Renews each expired API session once, however many requests find it
+ * expired together, because every renewal spends one of the user's API
+ * refreshes per minute. The key is the session the row held, compared by
+ * value, so a newer session never gets the renewal of an older one. A success
+ * stays a few seconds, for a request that read the row just before the
+ * renewal stored its result. A failure is dropped, so the next request tries
+ * again.
+ */
+export class ApiSessionRenewals extends Context.Service<ApiSessionRenewals>()(
+  'ApiSessionRenewals',
+  {
+    make: Effect.gen(function* () {
+      const cache = yield* Cache.makeWith(
+        ({ creds, scopes }: StoredSession) => renew(creds, scopes),
+        {
+          capacity: 1000,
+          timeToLive: (exit) =>
+            Exit.isSuccess(exit) ? Duration.seconds(5) : Duration.zero,
+        }
+      )
+      return { renew: (session: StoredSession) => Cache.get(cache, session) }
+    }),
+  }
+) {
+  static readonly layer = Layer.effect(this, this.make)
+}
+
+/**
  * The connection's API session, renewed when its JWT expired. It succeeds
  * with the failure when the API is down, so the tool reports it to the
  * model, and fails only when the user has to sign in again. A connection
@@ -102,13 +140,15 @@ const renew = Effect.fn('MCP.renewApiSession')(function* (
 const apiSession = Effect.fn('MCP.apiSession')(function* (
   connection: ConnectionKey
 ) {
-  const { creds, scopes } = yield* storedSession(connection)
+  const session = yield* storedSession(connection)
+  const { creds, scopes } = session
   if (!isJwtExpired(creds.apiJwt)) {
     const current: ApiSession = { scopes, apiJwt: Result.succeed(creds.apiJwt) }
     return current
   }
 
-  const renewed = yield* renew(creds, scopes).pipe(
+  const renewals = yield* ApiSessionRenewals
+  const renewed = yield* renewals.renew(session).pipe(
     Effect.map(
       Option.map((jwt): ApiSession => ({ scopes, apiJwt: Result.succeed(jwt) }))
     ),

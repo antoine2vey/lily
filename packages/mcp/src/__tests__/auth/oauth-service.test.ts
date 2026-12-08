@@ -1,4 +1,5 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
+import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { signApiJwt } from '@lily/mcp/__tests__/mocks/api-jwt'
 import { createInMemoryOAuthRepository } from '@lily/mcp/__tests__/mocks/oauth-repository'
 import type { ApiClient } from '@lily/mcp/api-client'
@@ -12,7 +13,12 @@ import type {
   RefreshToken,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { admit, authorizeCall, Connection } from '@lily/mcp/auth/resolve-user'
+import {
+  ApiSessionRenewals,
+  admit,
+  authorizeCall,
+  Connection,
+} from '@lily/mcp/auth/resolve-user'
 import { failureOf } from '@lily/shared/testing'
 import {
   Array,
@@ -570,21 +576,29 @@ describe('OAuthService', () => {
       })
 
     const run = <A, E>(
-      effect: Effect.Effect<A, E, OAuthService | OAuthRepository | ApiClient>
+      effect: Effect.Effect<
+        A,
+        E,
+        OAuthService | OAuthRepository | ApiClient | ApiSessionRenewals
+      >
     ) =>
       Effect.runPromise(
         effect.pipe(
           Effect.provide(
-            Layer.mergeAll(
-              serviceLayer,
-              repoMock.layer,
-              createMockApiClient({
-                refreshToken: (refreshToken) =>
-                  Effect.suspend(() => {
-                    refreshCalls.push(refreshToken)
-                    return renewWith(refreshToken)
-                  }),
-              })
+            ApiSessionRenewals.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  serviceLayer,
+                  repoMock.layer,
+                  createMockApiClient({
+                    refreshToken: (refreshToken) =>
+                      Effect.suspend(() => {
+                        refreshCalls.push(refreshToken)
+                        return renewWith(refreshToken)
+                      }),
+                  })
+                )
+              )
             )
           )
         )
@@ -1059,37 +1073,103 @@ describe('OAuthService', () => {
         ).toEqual(Option.some('refresh-other'))
       })
 
-      it('stores one of two renewals that run at once, and both calls use it', async () => {
-        const outcome = await run(
-          Effect.gen(function* () {
-            const bothStarted = yield* Deferred.make<void>()
-            let started = 0
-            renewWith = (refreshToken) =>
-              Effect.suspend(() => {
-                started += 1
-                const nth = started
-                return (
-                  nth === 2
-                    ? Deferred.succeed(bothStarted, undefined)
-                    : Effect.void
-                ).pipe(
-                  Effect.andThen(Deferred.await(bothStarted)),
-                  Effect.andThen(renewAs(READ)(`${refreshToken}-${nth}`))
-                )
-              })
-
-            return yield* Effect.all(
-              [admitCall('token-read'), admitCall('token-read')],
-              { concurrency: 'unbounded' }
+      /**
+       * Runs `admissions` at once while the API holds every renewal, and
+       * answers them only once every admission has had time to start its own.
+       */
+      const concurrently = <A, E, R>(
+        admissions: ReadonlyArray<Effect.Effect<A, E, R>>,
+        renew = renewAs(READ)
+      ) =>
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          renewWith = (refreshToken) =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(renew(refreshToken))
             )
+
+          const calls = yield* Effect.forkChild(
+            Effect.all(admissions, { concurrency: 'unbounded' })
+          )
+          yield* Deferred.await(started)
+          yield* Effect.sleep('50 millis')
+          yield* Deferred.succeed(release, undefined)
+          return yield* Fiber.join(calls)
+        })
+
+      it('renews once for calls that arrive together, and every call uses the renewed session', async () => {
+        const outcome = await run(
+          concurrently(Array.replicate(admitCall('token-read'), 4))
+        )
+
+        expect(refreshCalls).toEqual(['refresh-read'])
+        const stored = Option.getOrThrow(sessionOf(READ_ONLY))
+        expect(stored.apiRefreshToken).toBe('refresh-read-next')
+        expect(Array.map(outcome, apiJwtOf)).toEqual(
+          Array.replicate(stored.apiJwt, 4)
+        )
+      })
+
+      it('renews again on the next call after a renewal the API failed', async () => {
+        const [failed, renewed] = await run(
+          Effect.gen(function* () {
+            renewWith = () => apiFailure(503)
+            const failed = yield* admitCall('token-read')
+            renewWith = renewAs(READ)
+            const renewed = yield* admitCall('token-read')
+            return [failed, renewed] as const
           })
         )
 
         expect(refreshCalls).toEqual(['refresh-read', 'refresh-read'])
-        const stored = Option.getOrThrow(sessionOf(READ_ONLY))
+        expect(
+          failed._tag === 'Admitted'
+            ? pipe(
+                failed.connection.apiJwt,
+                Option.flatMap(Result.getFailure),
+                Option.map((error) => error.statusCode)
+              )
+            : failed.challenge._tag
+        ).toEqual(Option.some(503))
+        expect(apiJwtOf(renewed)).toBe(
+          Option.getOrThrow(sessionOf(READ_ONLY)).apiJwt
+        )
+      })
+
+      it('renews two connections of one user on their own, even at once', async () => {
+        repoMock.storeSession({
+          ...EVERYTHING,
+          apiJwt: await signApiJwt({ scopes: READ_WRITE, expiresIn: -60 }),
+          apiRefreshToken: 'refresh-all',
+        })
+        const outcome = await run(
+          concurrently(
+            [
+              admitCall('token-read'),
+              admitCall('token-read'),
+              admitCall('token-all'),
+            ],
+            (refreshToken) =>
+              renewAs(refreshToken === 'refresh-all' ? READ_WRITE : READ)(
+                refreshToken
+              )
+          )
+        )
+
+        expect([...refreshCalls].sort()).toEqual([
+          'refresh-all',
+          'refresh-read',
+        ])
+        const readSession = Option.getOrThrow(sessionOf(READ_ONLY))
+        const allSession = Option.getOrThrow(sessionOf(EVERYTHING))
+        expect(readSession.apiRefreshToken).toBe('refresh-read-next')
+        expect(allSession.apiRefreshToken).toBe('refresh-all-next')
         expect(Array.map(outcome, apiJwtOf)).toEqual([
-          stored.apiJwt,
-          stored.apiJwt,
+          readSession.apiJwt,
+          readSession.apiJwt,
+          allSession.apiJwt,
         ])
       })
     })
