@@ -12,10 +12,10 @@ import {
 } from '@lily/mcp/auth/pending-authorization'
 import { REFUSALS, refusalOf } from '@lily/mcp/auth/refusals'
 import { McpServerUrl } from '@lily/mcp/config'
-import { type LanguageCode, ZoneName } from '@lily/shared'
+import { EmailAddress, type LanguageCode, ZoneName } from '@lily/shared'
 import { clientAddress } from '@lily/shared/services/http/client-ip'
 import { IpAddress } from '@lily/shared/services/http/ip-address'
-import { Console, DateTime, Effect, Option, Schema } from 'effect'
+import { Console, DateTime, Effect, Option, pipe, Schema, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 const minutes = (count: number) => (count === 1 ? 'minute' : 'minutes')
@@ -24,6 +24,7 @@ const minutes = (count: number) => (count === 1 ? 'minute' : 'minutes')
 export const MESSAGES = {
   en: {
     emailRequired: 'Email is required',
+    invalidEmail: 'Enter a valid email address.',
     tooManyLinks: (wait: number) =>
       `Too many sign-in links were requested. Wait ${wait} ${minutes(wait)}, then try again.`,
     tooManyLinksLater:
@@ -32,6 +33,7 @@ export const MESSAGES = {
   },
   fr: {
     emailRequired: 'L’adresse e-mail est obligatoire',
+    invalidEmail: 'Saisissez une adresse e-mail valide.',
     tooManyLinks: (wait: number) =>
       `Trop de liens de connexion ont été demandés. Patientez ${wait} ${minutes(wait)}, puis réessayez.`,
     tooManyLinksLater:
@@ -42,6 +44,7 @@ export const MESSAGES = {
 
 const decodeZone = Schema.decodeUnknownOption(ZoneName)
 const decodeAddress = Schema.decodeUnknownOption(IpAddress)
+const isEmailAddress = Schema.is(EmailAddress)
 
 /**
  * Without the address of the browser, a link counts only against the limits
@@ -134,10 +137,20 @@ const sendLink = (
     const serverUrl = yield* McpServerUrl
     const url = new URL(request.url, serverUrl)
 
-    const email = form.get('email')
+    const email = pipe(
+      Option.fromNullishOr(form.get('email')),
+      Option.map(String.trim),
+      Option.getOrElse(() => '')
+    )
     if (!email) {
       return yield* HttpServerResponse.json(
         { error: MESSAGES[language].emailRequired },
+        { status: 400 }
+      )
+    }
+    if (!isEmailAddress(email)) {
+      return yield* HttpServerResponse.json(
+        { error: MESSAGES[language].invalidEmail },
         { status: 400 }
       )
     }

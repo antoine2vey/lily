@@ -85,10 +85,31 @@ export const formLanguage = (
   value: string | null
 ): Option.Option<LanguageCode> => decodeLanguage(value)
 
+const listsLanguage = (vary: string) =>
+  pipe(
+    vary,
+    String.split(','),
+    Array.map((field) => String.toLowerCase(String.trim(field))),
+    Array.some((field) => field === 'accept-language' || field === '*')
+  )
+
 /**
  * Marks a response written in the language `browserLanguage` picked, so a
- * cache keeps one copy per `Accept-Language`.
+ * cache keeps one copy per `Accept-Language`, beside whatever else it already
+ * varies with.
  */
 export const variesWithLanguage = (
   response: HttpServerResponse.HttpServerResponse
-) => HttpServerResponse.setHeader(response, 'Vary', 'Accept-Language')
+) =>
+  Option.match(Option.fromUndefinedOr(response.headers.vary), {
+    onNone: () =>
+      HttpServerResponse.setHeader(response, 'Vary', 'Accept-Language'),
+    onSome: (vary) =>
+      listsLanguage(vary)
+        ? response
+        : HttpServerResponse.setHeader(
+            response,
+            'Vary',
+            `${vary}, Accept-Language`
+          ),
+  })
