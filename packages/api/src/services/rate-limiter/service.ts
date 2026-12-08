@@ -31,6 +31,7 @@ export const RATE_LIMITS = {
   CANOPY_INVITATION: { maxRequests: 20, windowSeconds: 3600 },
   CHAT_IMAGE_UPLOAD: { maxRequests: 5, windowSeconds: 60 },
   CHAT_IMAGE_UPLOAD_DAILY: { maxRequests: 50, windowSeconds: 86_400 },
+  KNOWLEDGE_QUERY: { maxRequests: 30, windowSeconds: 3600 },
 } as const
 
 export interface IRateLimiterService {

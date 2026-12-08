@@ -1,4 +1,5 @@
 import { Authentication } from '@lily/api/services/auth/middleware.types'
+import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
 import { Schema } from 'effect'
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
@@ -27,9 +28,10 @@ export const KnowledgeApi = HttpApiGroup.make('knowledge')
     HttpApiEndpoint.post('queryKnowledge', '/query', {
       payload: KnowledgeQueryRequest,
       success: KnowledgeQueryResponse,
-      error: Schema.Struct({ error: Schema.String }).pipe(
-        HttpApiSchema.status(401)
-      ),
+      error: [
+        Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
+        RateLimitExceededError,
+      ],
     })
   )
   .prefix('/knowledge')
