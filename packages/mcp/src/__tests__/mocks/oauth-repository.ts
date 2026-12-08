@@ -107,9 +107,18 @@ export const createInMemoryOAuthRepository = () => {
     getRefreshToken: (token) =>
       Effect.succeed(Array.findFirst(refreshTokens, (t) => t.token === token)),
 
-    revokeRefreshToken: (token) =>
+    revokeRefreshTokenGrant: (token) =>
       Effect.sync(() => {
-        refreshTokens = Array.filter(refreshTokens, (t) => t.token !== token)
+        Option.map(
+          Array.findFirst(refreshTokens, (t) => t.token === token),
+          (revoked) => {
+            refreshTokens = Array.filter(refreshTokens, (t) => t !== revoked)
+            accessTokens = Array.filter(
+              accessTokens,
+              (t) => !sameConnection(t, revoked)
+            )
+          }
+        )
       }),
 
     consumeRefreshToken: (token) =>

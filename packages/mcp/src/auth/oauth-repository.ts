@@ -130,7 +130,13 @@ export interface IOAuthRepository {
   readonly getRefreshToken: (
     token: string
   ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
-  readonly revokeRefreshToken: (token: string) => Effect.Effect<void, SqlError>
+  /**
+   * Deletes a refresh token and, in the same transaction, the access tokens
+   * of its connection (RFC 7009 §2.1).
+   */
+  readonly revokeRefreshTokenGrant: (
+    token: string
+  ) => Effect.Effect<void, SqlError>
   /** Atomically consume (delete + return) a refresh token. */
   readonly consumeRefreshToken: (
     token: string
@@ -442,13 +448,34 @@ export const OAuthRepositoryLive = Layer.effect(
         return pipe(Array.head(rows), Option.map(rowToRefreshToken))
       }),
 
-      revokeRefreshToken: Effect.fn('OAuthRepository.revokeRefreshToken')(
-        function* (refreshToken: string) {
-          yield* db
-            .delete(oauthRefreshTokens)
-            .where(eq(oauthRefreshTokens.token, refreshToken))
-        }
-      ),
+      revokeRefreshTokenGrant: Effect.fn(
+        'OAuthRepository.revokeRefreshTokenGrant'
+      )(function* (refreshToken: string) {
+        yield* sqlClient.withTransaction(
+          Effect.gen(function* () {
+            const revoked = yield* db
+              .delete(oauthRefreshTokens)
+              .where(eq(oauthRefreshTokens.token, refreshToken))
+              .returning({
+                userId: oauthRefreshTokens.userId,
+                clientId: oauthRefreshTokens.clientId,
+              })
+            yield* Effect.forEach(
+              revoked,
+              ({ userId, clientId }) =>
+                db
+                  .delete(oauthAccessTokens)
+                  .where(
+                    and(
+                      eq(oauthAccessTokens.userId, userId),
+                      eq(oauthAccessTokens.clientId, clientId)
+                    )
+                  ),
+              { discard: true }
+            )
+          })
+        )
+      }),
 
       consumeRefreshToken: Effect.fn('OAuthRepository.consumeRefreshToken')(
         function* (refreshToken: string) {

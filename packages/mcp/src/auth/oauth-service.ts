@@ -23,9 +23,7 @@ import {
   Duration,
   Effect,
   Layer,
-  Match,
   Option,
-  pipe,
   Schema,
 } from 'effect'
 import type { HttpServerRequest } from 'effect/http'
@@ -112,10 +110,7 @@ export interface IOAuthService {
     OAuthError | SqlError
   >
 
-  readonly revokeToken: (params: {
-    readonly token: string
-    readonly token_type_hint?: 'access_token' | 'refresh_token'
-  }) => Effect.Effect<void, SqlError>
+  readonly revokeToken: (token: string) => Effect.Effect<void, SqlError>
 
   /** Validate a bearer token. Returns its user and client, its scopes and the redirect URIs of its client. */
   readonly validateBearerToken: (token: string) => Effect.Effect<
@@ -458,27 +453,13 @@ export const OAuthServiceLive = Layer.effect(
         }
       ),
 
-      revokeToken: (params) =>
-        pipe(
-          // RFC 7009: succeed silently even if token not found.
-          Match.value(params.token_type_hint),
-          Match.when('refresh_token', () =>
-            repo.revokeRefreshToken(params.token)
-          ),
-          Match.when('access_token', () =>
-            repo.revokeAccessToken(params.token)
-          ),
-          Match.orElse(() =>
-            Effect.all(
-              [
-                repo.revokeAccessToken(params.token),
-                repo.revokeRefreshToken(params.token),
-              ],
-              { concurrency: 'unbounded' }
-            ).pipe(Effect.asVoid)
-          ),
-          Effect.withSpan('OAuthService.revokeToken')
-        ),
+      // RFC 7009 §2.1: the hint must not stop the revocation, so try the
+      // token as both kinds, and succeed when it is unknown.
+      revokeToken: (token) =>
+        Effect.all(
+          [repo.revokeAccessToken(token), repo.revokeRefreshTokenGrant(token)],
+          { concurrency: 'unbounded', discard: true }
+        ).pipe(Effect.withSpan('OAuthService.revokeToken')),
 
       validateBearerToken: Effect.fn('OAuthService.validateBearerToken')(
         function* (token: string) {
