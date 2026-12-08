@@ -1,40 +1,30 @@
-import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
-import { RagService } from '@lily/api/services/rag/service'
+import { AuthenticationByUserIdLive } from '@lily/api/__tests__/mocks/auth'
+import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
+import { Api } from '@lily/api/api'
+import { KnowledgeApiLive } from '@lily/api/services/knowledge/handlers'
+import {
+  type RagRetrieveParams,
+  RagService,
+} from '@lily/api/services/rag/service'
+import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
+import {
+  RATE_LIMITS,
+  RateLimiterService,
+} from '@lily/api/services/rate-limiter/service'
+import { API_PREFIX } from '@lily/shared'
 import type { ChunkSearchResult } from '@lily/shared/knowledge'
-import { Array, Effect, Option, pipe } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Etag, HttpPlatform, HttpRouter } from 'effect/http'
+import { HttpApi, HttpApiBuilder } from 'effect/http-api'
+import { afterEach, describe, expect, it } from 'vitest'
 
-/**
- * Tests the queryKnowledge logic (RagService.retrieve + formatContext)
- * as used by the KnowledgeApi handler. The handler is not exported
- * directly, so we replicate its core pipeline here.
- */
-const queryKnowledge = (params: { question: string; plantName?: string }) =>
-  Effect.gen(function* () {
-    const ragService = yield* RagService
+const TestApi = HttpApi.make('Api').add(Api.groups.knowledge)
 
-    const query = pipe(
-      Option.fromNullishOr(params.plantName),
-      Option.match({
-        onNone: () => params.question,
-        onSome: (name) => `${name}: ${params.question}`,
-      })
-    )
-
-    const chunks = yield* ragService.retrieve({ query, limit: 5 })
-    const answer = ragService.formatContext(chunks)
-
-    const sources = Array.map(chunks, (chunk) => ({
-      title: chunk.source,
-      content: chunk.content,
-      similarity: chunk.similarity,
-    }))
-
-    return {
-      answer: answer || 'No relevant information found.',
-      sources,
-    }
-  })
+const PlatformLive = Layer.mergeAll(
+  Path.layer,
+  Etag.layer,
+  HttpPlatform.layer
+).pipe(Layer.provideMerge(FileSystem.layerNoop({})))
 
 const makeChunk = (
   overrides: Partial<ChunkSearchResult> = {}
@@ -47,92 +37,148 @@ const makeChunk = (
   ...overrides,
 })
 
-describe('queryKnowledge (via RagService)', () => {
-  it('returns answer and sources for matching chunks', async () => {
-    const chunks = [makeChunk()]
-    const layer = createMockRagService({ chunks })
-
-    const result = await Effect.runPromise(
-      queryKnowledge({ question: 'how to water monstera' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.answer).toContain('Water monstera weekly')
-    expect(result.sources).toHaveLength(1)
-    expect(result.sources[0]?.title).toBe('plant-guide')
-  })
-
-  it('returns fallback message when no chunks found', async () => {
-    const layer = createMockRagService({ chunks: [] })
-
-    const result = await Effect.runPromise(
-      queryKnowledge({ question: 'unknown topic' }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.answer).toBe('No relevant information found.')
-    expect(result.sources).toHaveLength(0)
-  })
-
-  it('prepends plantName to query when provided', async () => {
-    // Verify query construction — the mock always returns its
-    // configured chunks regardless of query, so we only verify
-    // the pipeline completes without error.
-    const chunks = [makeChunk()]
-    const layer = createMockRagService({ chunks })
-
-    const result = await Effect.runPromise(
-      queryKnowledge({
-        question: 'yellow leaves',
-        plantName: 'Monstera',
-      }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.answer).toContain('Water monstera weekly')
-    expect(result.sources).toHaveLength(1)
-  })
-
-  it('maps chunks to source objects correctly', async () => {
-    const chunks = [
-      makeChunk({
-        id: 'c1',
-        source: 'wiki',
-        content: 'Fern care',
-        similarity: 0.92,
-      }),
-      makeChunk({
-        id: 'c2',
-        source: 'reddit',
-        content: 'Mist daily',
-        similarity: 0.78,
-      }),
-    ]
-    const layer = createMockRagService({ chunks })
-
-    const result = await Effect.runPromise(
-      queryKnowledge({ question: 'fern care' }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.sources).toHaveLength(2)
-    expect(result.sources[0]).toEqual({
-      title: 'wiki',
-      content: 'Fern care',
-      similarity: 0.92,
+const makeRag = (chunks: ReadonlyArray<ChunkSearchResult>) => {
+  const queries: Array<string> = []
+  const layer = Layer.succeed(
+    RagService,
+    RagService.of({
+      retrieve: ({ query }: RagRetrieveParams) =>
+        Effect.sync(() => {
+          queries.push(query)
+          return [...chunks]
+        }),
+      formatContext: (found: Array<ChunkSearchResult>) =>
+        found.map((c) => `[${c.source}]: ${c.content}`).join('\n'),
     })
-    expect(result.sources[1]).toEqual({
-      title: 'reddit',
-      content: 'Mist daily',
-      similarity: 0.78,
+  )
+  return { queries, layer }
+}
+
+const refusingOnly = (spentKey: string): Layer.Layer<RateLimiterService> =>
+  Layer.succeed(
+    RateLimiterService,
+    RateLimiterService.of({
+      checkRateLimit: (key) =>
+        key === spentKey
+          ? Effect.fail(new RateLimitExceededError({ retryAfter: 1200 }))
+          : Effect.void,
+      resetRateLimit: () => Effect.void,
+    })
+  )
+
+const makeHandler = (
+  rag: Layer.Layer<RagService>,
+  limiter: Layer.Layer<RateLimiterService>
+) =>
+  HttpRouter.toWebHandler(
+    HttpApiBuilder.layer(TestApi).pipe(
+      Layer.provide(KnowledgeApiLive(Api)),
+      Layer.provide(AuthenticationByUserIdLive),
+      HttpRouter.provideRequest(Layer.mergeAll(rag, limiter)),
+      Layer.provide(PlatformLive)
+    ),
+    { disableLogger: true }
+  )
+
+describe('POST /knowledge/query', () => {
+  let web: ReturnType<typeof makeHandler> | undefined
+
+  afterEach(async () => {
+    await web?.dispose()
+  })
+
+  const ask = async (
+    userId: string,
+    body: { question: string; plantName?: string }
+  ) => {
+    const res = await web?.handler(
+      new Request(`http://lily.test${API_PREFIX}/knowledge/query`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${userId}`,
+        },
+        body: JSON.stringify(body),
+      })
+    )
+    return { status: res?.status, body: await res?.json() }
+  }
+
+  it('answers with the matching chunks and their sources', async () => {
+    const rag = makeRag([
+      makeChunk({ source: 'wiki', content: 'Fern care', similarity: 0.92 }),
+      makeChunk({ source: 'reddit', content: 'Mist daily', similarity: 0.78 }),
+    ])
+    web = makeHandler(rag.layer, createMockRateLimiterService())
+
+    expect(await ask('user-1', { question: 'fern care' })).toEqual({
+      status: 200,
+      body: {
+        answer: '[wiki]: Fern care\n[reddit]: Mist daily',
+        sources: [
+          { title: 'wiki', content: 'Fern care', similarity: 0.92 },
+          { title: 'reddit', content: 'Mist daily', similarity: 0.78 },
+        ],
+      },
     })
   })
 
-  it('returns empty sources when no chunks', async () => {
-    const layer = createMockRagService()
+  it('answers the fallback text when no chunk matches', async () => {
+    const rag = makeRag([])
+    web = makeHandler(rag.layer, createMockRateLimiterService())
 
-    const result = await Effect.runPromise(
-      queryKnowledge({ question: 'anything' }).pipe(Effect.provide(layer))
+    expect(await ask('user-1', { question: 'unknown topic' })).toEqual({
+      status: 200,
+      body: { answer: 'No relevant information found.', sources: [] },
+    })
+  })
+
+  it('searches for the plant name before the question', async () => {
+    const rag = makeRag([makeChunk()])
+    web = makeHandler(rag.layer, createMockRateLimiterService())
+
+    await ask('user-1', { question: 'yellow leaves', plantName: 'Monstera' })
+
+    expect(rag.queries).toEqual(['Monstera: yellow leaves'])
+  })
+
+  it('refuses a user whose limit is spent without searching, and still answers another user', async () => {
+    const rag = makeRag([makeChunk()])
+    web = makeHandler(rag.layer, refusingOnly('knowledge-query:user-1'))
+
+    expect(await ask('user-1', { question: 'how to water' })).toEqual({
+      status: 429,
+      body: {
+        _tag: 'RateLimitExceededError',
+        message: 'Rate limit exceeded. Please try again later.',
+        retryAfter: 1200,
+      },
+    })
+    expect(rag.queries).toEqual([])
+
+    expect((await ask('user-2', { question: 'how to water' })).status).toBe(200)
+    expect(rag.queries).toEqual(['how to water'])
+  })
+
+  it('answers 429 to the query past the hourly limit, without searching for it', async () => {
+    const rag = makeRag([makeChunk()])
+    web = makeHandler(rag.layer, createMockRateLimiterService())
+    const { maxRequests, windowSeconds } = RATE_LIMITS.KNOWLEDGE_QUERY
+
+    const statuses: Array<number | undefined> = []
+    for (let i = 0; i <= maxRequests; i++) {
+      statuses.push((await ask('user-1', { question: `q${i}` })).status)
+    }
+
+    expect({ maxRequests, windowSeconds }).toEqual({
+      maxRequests: 30,
+      windowSeconds: 3600,
+    })
+    expect(statuses.slice(0, maxRequests)).toEqual(
+      Array.from({ length: maxRequests }, () => 200)
     )
-
-    expect(result.sources).toEqual([])
+    expect(statuses[maxRequests]).toBe(429)
+    expect(rag.queries).toHaveLength(maxRequests)
+    expect((await ask('user-2', { question: 'q' })).status).toBe(200)
   })
 })

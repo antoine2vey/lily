@@ -109,7 +109,7 @@ type WriteFailure = ExternalServiceError | ApiRefusedError
 
 /**
  * A wait the API gives for a spent limit, in whole seconds, at most the hour
- * of its longest magic-link window. Any other value is no wait at all.
+ * of its longest window. Any other value is no wait at all.
  */
 const RetryAfterSeconds = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: 3600 })
@@ -257,7 +257,11 @@ export interface IApiClient {
   readonly queryKnowledge: (
     question: string,
     plantName?: string | undefined
-  ) => Effect.Effect<KnowledgeQueryResult, ExternalServiceError, CurrentJwt>
+  ) => Effect.Effect<
+    KnowledgeQueryResult,
+    ExternalServiceError | ApiRateLimitedError,
+    CurrentJwt
+  >
 
   readonly getRecentActivities: (params: {
     readonly limit: string
@@ -331,6 +335,21 @@ const IDENTIFY_TIMEOUT = Duration.seconds(100)
 
 export const PLANT_NOT_FOUND = 'Not found, or not one of your plants.'
 
+const TOO_MANY_REQUESTS = 'Too many requests. Try again in a minute.'
+
+/** What an MCP client may see of a spent API limit, with its wait in minutes. */
+export const rateLimitedText = ({ retryAfter }: ApiRateLimitedError): string =>
+  pipe(
+    retryAfter,
+    Option.map((seconds) => Math.ceil(seconds / 60)),
+    Option.filter((minutes) => minutes > 1),
+    Option.match({
+      onNone: () => TOO_MANY_REQUESTS,
+      onSome: (minutes) =>
+        `Too many requests. Try again in about ${minutes} minutes.`,
+    })
+  )
+
 /**
  * What an MCP client may see of a failed API call. The upstream message
  * carries the internal API URL, so it stays in the logs. `notFound` answers
@@ -347,7 +366,7 @@ export const publicApiFailure = (
   Match.value(error.statusCode).pipe(
     Match.when(403, () => refused),
     Match.when(404, () => notFound),
-    Match.when(429, () => 'Too many requests. Try again in a minute.'),
+    Match.when(429, () => TOO_MANY_REQUESTS),
     Match.orElse(
       () => 'The Lily service could not complete this request. Try again later.'
     )
@@ -584,6 +603,8 @@ export const ApiClientLive = Layer.unwrap(
         const internalLimited = send(internalClient, rateLimited)
         // JWT from the CurrentJwt context
         const authed = send(authedClient)
+        // A spent limit reaches the model with the wait the API gives
+        const authedLimited = send(authedClient, rateLimited)
         // A write the API refuses with a reason reaches the model as that reason
         const authedWrite = send(authedClient, refusedWithReason)
         // A spent quota reaches the model as IdentifyLimitError
@@ -740,7 +761,10 @@ export const ApiClientLive = Layer.unwrap(
             ).pipe(
               HttpClientRequest.bodyJsonUnsafe(body),
               (request) =>
-                authed(KnowledgeQueryResult)(request, KNOWLEDGE_QUERY_TIMEOUT),
+                authedLimited(KnowledgeQueryResult)(
+                  request,
+                  KNOWLEDGE_QUERY_TIMEOUT
+                ),
               Effect.withSpan('ApiClient.queryKnowledge')
             )
           },
