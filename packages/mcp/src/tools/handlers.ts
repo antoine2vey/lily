@@ -1,10 +1,12 @@
 import { type ApiAccess, clientFor } from '@lily/mcp/api-access'
 import {
   ApiClient,
+  ApiRateLimitedError,
   type ApiRefusedError,
   CurrentJwt,
   PLANT_NOT_FOUND,
   publicApiFailure,
+  rateLimitedText,
 } from '@lily/mcp/api-client'
 import {
   type MalformedChallenge,
@@ -214,17 +216,19 @@ const errorResult = (error: unknown, notFound: string, refused?: string) =>
         type: 'text',
         // Tagged errors without a message field have message ''.
         text:
-          error instanceof ExternalServiceError
-            ? publicApiFailure(error, notFound, refused)
-            : Predicate.isTagged(error, 'ApiRefusedError') &&
-                Predicate.hasProperty(error, 'message') &&
-                Predicate.isString(error.message)
-              ? escapeInlineMarkdown(error.message)
-              : Predicate.hasProperty(error, 'message') &&
-                  Predicate.isString(error.message) &&
-                  EffectString.isNonEmpty(error.message)
-                ? error.message
-                : 'Lily could not complete this request.',
+          error instanceof ApiRateLimitedError
+            ? rateLimitedText(error)
+            : error instanceof ExternalServiceError
+              ? publicApiFailure(error, notFound, refused)
+              : Predicate.isTagged(error, 'ApiRefusedError') &&
+                  Predicate.hasProperty(error, 'message') &&
+                  Predicate.isString(error.message)
+                ? escapeInlineMarkdown(error.message)
+                : Predicate.hasProperty(error, 'message') &&
+                    Predicate.isString(error.message) &&
+                    EffectString.isNonEmpty(error.message)
+                  ? error.message
+                  : 'Lily could not complete this request.',
       },
     ],
   })
@@ -254,6 +258,7 @@ const refusalResult = (refusal: Refusal, resourceMetadataUrl: string) => {
 
 type ToolFailure =
   | ExternalServiceError
+  | ApiRateLimitedError
   | ApiRefusedError
   | CreatePlantRefusedError
   | IdentifyPlantRefusedError
@@ -392,6 +397,7 @@ export const ToolsLayer = Layer.effectDiscard(
             }).pipe(
               Effect.catchTags({
                 ExternalServiceError: failed(NO_LOOKUP),
+                ApiRateLimitedError: failed(NO_LOOKUP),
                 ApiRefusedError: failed(NO_LOOKUP),
                 CreatePlantRefusedError: failed(NO_LOOKUP),
                 IdentifyPlantRefusedError: failed(NO_LOOKUP),
