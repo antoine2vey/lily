@@ -21,6 +21,7 @@ import {
   type GiftCodeExpiredError,
   type GiftCodeInactiveError,
   type GiftCodeNotFoundError,
+  type IdempotencyKeyReusedError,
   type InvalidSubscriptionStatusError,
   type LimitExceededError,
   type NotCanopyOwnerError,
@@ -148,6 +149,7 @@ export type ApiFailure =
   | DelegationOverlapError
   | DelegationDateError
   | CannotDelegateSelfError
+  | IdempotencyKeyReusedError
   | { readonly _tag: 'NetworkError'; readonly message: string }
   | { readonly _tag: 'UnknownError'; readonly message: string }
 
@@ -188,6 +190,7 @@ const KNOWN_ERROR_TAGS = [
   'DelegationOverlapError',
   'DelegationDateError',
   'CannotDelegateSelfError',
+  'IdempotencyKeyReusedError',
 ] as const
 
 type KnownErrorTag = (typeof KNOWN_ERROR_TAGS)[number]

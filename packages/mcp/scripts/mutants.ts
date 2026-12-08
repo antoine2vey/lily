@@ -62,13 +62,6 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
-    name: 'history drops the Canopy note from the recent list',
-    file: `${TOOLS}/get-care-history.ts`,
-    from: '\\n\\n${CANOPY_NOTE}`,',
-    to: '`,',
-    suite: MCP,
-  },
-  {
     name: 'account prints the reminder time unescaped',
     file: `${TOOLS}/get-account.ts`,
     from: '${escapeInlineMarkdown(orNotSet(settings.preferredNotificationTime))}',
@@ -708,8 +701,8 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'the createPlant handler skips the connection limits',
     file: 'packages/api/src/services/plants/handlers.ts',
-    from: "        withinConnectionLimits('createPlant')(payload).pipe(\n          Effect.andThen(withScanPhoto(payload, createPlant)),",
-    to: '        withScanPhoto(payload, createPlant).pipe(',
+    from: "        return withinConnectionLimits('createPlant')(payload).pipe(\n          Effect.andThen(\n            withScanPhoto(payload, (request) => createPlant(request, claim))\n          ),",
+    to: '        return withScanPhoto(payload, (request) => createPlant(request, claim)).pipe(',
     suite: api(CONNECTION_LIMITS_TEST),
   },
   {

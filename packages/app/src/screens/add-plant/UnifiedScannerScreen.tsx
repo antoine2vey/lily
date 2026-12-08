@@ -305,7 +305,6 @@ export function UnifiedScannerScreen() {
 
     createPlant(
       {
-        headers: {},
         payload: {
           name: result.name,
           category: Option.getOrUndefined(
@@ -367,6 +366,9 @@ export function UnifiedScannerScreen() {
             Match.value(error),
             Match.tag('LimitExceededError', (e) =>
               showPlantLimitAlert(e, t('scanner.plantLimitReached'), t)
+            ),
+            Match.tag('IdempotencyKeyReusedError', () =>
+              Alert.alert(t('scanner.error'), t('errors.mayBeAdded'))
             ),
             Match.orElse(() =>
               Alert.alert(t('scanner.error'), t('errors.createFailed'))

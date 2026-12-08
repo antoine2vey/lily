@@ -183,6 +183,8 @@ export default {
   },
   errors: {
     createFailed: 'Échec de la création de la plante. Veuillez réessayer.',
+    mayBeAdded:
+      'Cette plante est peut-être déjà dans votre collection. Vérifiez vos plantes avant de la rajouter.',
     photoUploadFailed:
       "La plante a été créée mais la photo n'a pas pu être téléversée. Vous pouvez l'ajouter depuis la fiche de la plante.",
   },

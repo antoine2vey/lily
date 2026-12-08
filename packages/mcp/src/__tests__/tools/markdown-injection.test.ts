@@ -61,7 +61,7 @@ const api = createMockApiClient({
       limit: 5,
     }),
   carePlant: () => Effect.succeed(spoofed),
-  createPlant: () => Effect.succeed(spoofed),
+  createPlant: () => Effect.succeed({ plant: spoofed, replayed: false }),
   getCareTasks: Effect.succeed({
     overdue: [
       {

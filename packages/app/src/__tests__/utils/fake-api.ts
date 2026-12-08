@@ -7,6 +7,7 @@ export interface SentRequest {
   readonly method: string
   readonly path: string
   readonly query: Readonly<Record<string, string>>
+  readonly headers: Readonly<Record<string, string>>
   readonly body: unknown
 }
 
@@ -121,6 +122,7 @@ const answer = async (
     method: init?.method ?? 'GET',
     path: url.pathname.slice(prefix.length),
     query: Object.fromEntries(url.searchParams),
+    headers: Object.fromEntries(new Headers(init?.headers)),
     body: await readBody(init?.body),
   }
   stub.sent.push(request)

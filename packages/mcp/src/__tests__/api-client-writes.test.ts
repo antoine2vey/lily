@@ -143,6 +143,34 @@ describe('a write the API refuses', () => {
 })
 
 describe('what each write sends', () => {
+  it.each([
+    [
+      'as added when the API does not mark it replayed',
+      {},
+      'Added **Monstera**',
+    ],
+    [
+      'as already added when the API marks it replayed',
+      { 'idempotent-replayed': 'true' },
+      '**Monstera** (ID: 3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f) was already added',
+    ],
+  ])(
+    'create_plant sends an Idempotency-Key and reads the plant %s',
+    async (_, headers, answer) => {
+      const { requests, result } = await call(
+        'create_plant',
+        { name: 'Monstera', wateringFrequencyDays: 7 },
+        'plants:write',
+        () => Response.json(PLANT_BODY, { status: 201, headers })
+      )
+
+      expect(
+        requests.map((request) => request.headers.get('idempotency-key'))
+      ).toEqual([expect.stringMatching(/^mcp-[0-9a-f]{64}$/)])
+      expect(result.text).toContain(answer)
+    }
+  )
+
   it('update_plant sends the changes as the multipart data field', async () => {
     const { requests } = await call(
       'update_plant',
