@@ -38,7 +38,7 @@ const withServer = <A, E>(
       userId: 'user-1',
       scopes: ['plants:write'],
       usable: ['plants:write'],
-      clientKind: 'standard',
+      features: [],
       apiJwt: Option.some(Result.succeed('api-jwt')),
     }),
     Effect.provide(

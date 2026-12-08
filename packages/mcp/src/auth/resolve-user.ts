@@ -1,8 +1,6 @@
 import { ApiClient, CurrentJwt } from '@lily/mcp/api-client'
 import { isJwtExpired, isScopedTo, scopesOf } from '@lily/mcp/auth/api-jwt'
 import {
-  type ClientKind,
-  clientKindOf,
   decide,
   type HttpChallenge,
   httpChallengeOf,
@@ -19,6 +17,7 @@ import {
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
+import { type AuthFeature, authFeaturesOf } from '@lily/mcp/client-features'
 import type { ExternalServiceError } from '@lily/shared'
 import type { Scope } from '@lily/shared/auth'
 import {
@@ -143,7 +142,7 @@ export class Connection extends Context.Service<
     readonly scopes: ReadonlyArray<string>
     /** The scopes of the access token that its API session also carries. */
     readonly usable: ReadonlyArray<string>
-    readonly clientKind: ClientKind
+    readonly features: ReadonlyArray<AuthFeature>
     /**
      * The connection's API JWT, or the failure of the API that could not
      * renew it. `None` when the request calls no tool and reads no resource.
@@ -183,7 +182,10 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
   readTargets: Effect.Effect<ReadonlyArray<Target>>
 ) {
   const { userId, clientId, scopes, clientRedirectUris } = granted
-  const clientKind = clientKindOf(clientRedirectUris)
+  const features = authFeaturesOf({
+    clientId,
+    redirectUris: clientRedirectUris,
+  })
   const targets = yield* readTargets
 
   const admission = (
@@ -193,14 +195,14 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
     pipe(
       httpChallengeOf(
         Array.map(targets, (target) =>
-          decide(target, TokenState.Valid({ scopes, usable }), clientKind)
+          decide(target, TokenState.Valid({ scopes, usable }), features)
         )
       ),
       Option.match({
         onSome: (challenge) => Admission.Refused({ challenge }),
         onNone: () =>
           Admission.Admitted({
-            connection: { userId, scopes, usable, clientKind, apiJwt },
+            connection: { userId, scopes, usable, features, apiJwt },
           }),
       })
     )
@@ -209,7 +211,7 @@ const admitGranted = Effect.fn('MCP.admitGranted')(function* (
     targets,
     (target) =>
       target._tag !== 'Open' &&
-      decide(target, TokenState.Valid({ scopes, usable: scopes }), clientKind)
+      decide(target, TokenState.Valid({ scopes, usable: scopes }), features)
         ._tag === 'Allow'
   )
   if (!callsApi) {
@@ -274,11 +276,11 @@ export const authorizeCall = (
     if (Option.isNone(connection)) {
       return Result.fail(unauthorized(TokenState.Missing()))
     }
-    const { userId, scopes, usable, clientKind, apiJwt } = connection.value
+    const { userId, scopes, usable, features, apiJwt } = connection.value
     const decision = decide(
       target,
       TokenState.Valid({ scopes, usable }),
-      clientKind
+      features
     )
     if (decision._tag !== 'Allow') {
       return Result.fail(decision)

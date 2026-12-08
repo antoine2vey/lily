@@ -1,3 +1,4 @@
+import type { AuthFeature } from '@lily/mcp/client-features'
 import {
   type ResourceName,
   resourceScope,
@@ -15,7 +16,6 @@ import {
   Record,
   Result,
   Schema,
-  String,
 } from 'effect'
 
 /** What one JSON-RPC message asks for, as far as authorization goes. */
@@ -48,12 +48,6 @@ export type TokenState = Data.TaggedEnum<{
 }>
 export const TokenState = Data.taggedEnum<TokenState>()
 
-/**
- * ChatGPT reads a scope challenge from the tool result. Every other client
- * reads it from the HTTP response, as the MCP authorization spec says.
- */
-export type ClientKind = 'standard' | 'chatgpt'
-
 export type InvalidToken = Exclude<TokenState, { readonly _tag: 'Valid' }>
 
 const INVALID_TOKEN_CAUSES = {
@@ -79,19 +73,6 @@ export type Decision = Data.TaggedEnum<{
   MetaChallenge: ScopeChallenge
 }>
 export const Decision = Data.taggedEnum<Decision>()
-
-const isChatGptHost = (hostname: string) =>
-  hostname === 'chatgpt.com' || pipe(hostname, String.endsWith('.chatgpt.com'))
-
-export const clientKindOf = (
-  redirectUris: ReadonlyArray<string>
-): ClientKind =>
-  Array.some(
-    redirectUris,
-    (uri) => URL.canParse(uri) && isChatGptHost(new URL(uri).hostname)
-  )
-    ? 'chatgpt'
-    : 'standard'
 
 const stringField = (value: unknown, field: string): Option.Option<string> =>
   Predicate.hasProperty(value, field) && Predicate.isString(value[field])
@@ -191,14 +172,16 @@ const decideScoped = (
   )
 
 /**
- * The one place that decides what a message gets. A resource read has no
- * tool result to carry a challenge, so it gets the HTTP 403 from every
- * client.
+ * The one place that decides what a message gets. A client with
+ * `resultChallenges` gets a tool's scope challenge in the tool result, and
+ * every other client gets it over HTTP, as the MCP authorization spec says.
+ * A resource read has no tool result to carry a challenge, so it gets the
+ * HTTP 403 from every client.
  */
 export const decide = (
   target: Target,
   token: TokenState,
-  clientKind: ClientKind
+  features: ReadonlyArray<AuthFeature>
 ): Decision =>
   Match.value(target).pipe(
     Match.tag('Open', () =>
@@ -215,7 +198,7 @@ export const decide = (
         `The ${name} tool`,
         scope,
         token,
-        clientKind === 'chatgpt'
+        Array.contains(features, 'resultChallenges')
           ? Decision.MetaChallenge
           : Decision.Challenge403
       )

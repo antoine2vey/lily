@@ -1,7 +1,5 @@
 import { MCP_URL, SERVER_URL, startApp } from '@lily/mcp/__tests__/app'
 import {
-  type ClientKind,
-  clientKindOf,
   Decision,
   decide,
   httpChallengeOf,
@@ -11,6 +9,7 @@ import {
   targetsOf,
   wwwAuthenticate,
 } from '@lily/mcp/auth/challenge'
+import type { AuthFeature } from '@lily/mcp/client-features'
 import {
   FIXED_RESOURCES,
   fixedResource,
@@ -19,6 +18,9 @@ import {
 import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { Effect, Option, Result } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const NO_FEATURES: ReadonlyArray<AuthFeature> = []
+const IN_RESULT: ReadonlyArray<AuthFeature> = ['resultChallenges']
 
 const METADATA = 'https://mcp.test/.well-known/oauth-protected-resource'
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
@@ -107,27 +109,27 @@ describe('decide', () => {
   })
 
   it.each(OUTCOMES)(
-    'answers %s with a %s token: %s, and %s for ChatGPT',
-    (target, token, standard, chatgpt) => {
-      const outcome = (kind: ClientKind) =>
-        decide(TARGETS[target], TOKENS[token], kind)._tag
+    'answers %s with a %s token: %s, and %s with resultChallenges',
+    (target, token, standard, inResult) => {
+      const outcome = (features: ReadonlyArray<AuthFeature>) =>
+        decide(TARGETS[target], TOKENS[token], features)._tag
 
-      expect([outcome('standard'), outcome('chatgpt')]).toEqual([
+      expect([outcome(NO_FEATURES), outcome(IN_RESULT)]).toEqual([
         standard,
-        chatgpt,
+        inResult,
       ])
     }
   )
 
   it('lists the granted scopes and the missing one, in registry order', () => {
-    expect(decide(TARGETS.care_plant, TOKENS.read, 'standard')).toEqual(
+    expect(decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES)).toEqual(
       Decision.Challenge403({
         scope: ['plants:read', 'plants:write'],
         description:
           'The care_plant tool needs the plants:write scope, which this connection was not granted.',
       })
     )
-    expect(decide(TARGETS.plant, TOKENS.knowledge, 'chatgpt')).toEqual(
+    expect(decide(TARGETS.plant, TOKENS.knowledge, IN_RESULT)).toEqual(
       Decision.Challenge403({
         scope: ['plants:read', 'knowledge:read'],
         description: NEEDS_READ,
@@ -137,7 +139,7 @@ describe('decide', () => {
 
   it('asks again for every scope of the token when its API session lacks one', () => {
     expect(
-      decide(TARGETS.care_plant, TOKENS.narrowedSession, 'standard')
+      decide(TARGETS.care_plant, TOKENS.narrowedSession, NO_FEATURES)
     ).toEqual(
       Decision.Challenge403({
         scope: ['plants:read', 'plants:write', 'knowledge:read'],
@@ -147,9 +149,9 @@ describe('decide', () => {
     )
   })
 
-  it('gives ChatGPT the scopes a standard client gets', () => {
-    expect(decide(TARGETS.care_plant, TOKENS.read, 'chatgpt')).toEqual({
-      ...decide(TARGETS.care_plant, TOKENS.read, 'standard'),
+  it('gives a resultChallenges client the scopes every client gets', () => {
+    expect(decide(TARGETS.care_plant, TOKENS.read, IN_RESULT)).toEqual({
+      ...decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES),
       _tag: 'MetaChallenge',
     })
   })
@@ -157,7 +159,7 @@ describe('decide', () => {
 
 describe('wwwAuthenticate', () => {
   it('names only the metadata when the request has no token', () => {
-    expect(header(decide(TARGETS.open, TOKENS.missing, 'standard'))).toBe(
+    expect(header(decide(TARGETS.open, TOKENS.missing, NO_FEATURES))).toBe(
       `Bearer resource_metadata="${METADATA}"`
     )
   })
@@ -171,13 +173,13 @@ describe('wwwAuthenticate', () => {
       'The Lily session behind this connection ended. Sign in again.',
     ],
   ] as const)('says invalid_token for a %s token', (token, description) => {
-    expect(header(decide(TARGETS.care_plant, TOKENS[token], 'standard'))).toBe(
+    expect(header(decide(TARGETS.care_plant, TOKENS[token], NO_FEATURES))).toBe(
       `Bearer error="invalid_token", error_description="${description}", resource_metadata="${METADATA}"`
     )
   })
 
   it('says insufficient_scope with every scope the connection needs', () => {
-    expect(header(decide(TARGETS.care_plant, TOKENS.read, 'standard'))).toBe(
+    expect(header(decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES))).toBe(
       `Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which this connection was not granted.", scope="plants:read plants:write", resource_metadata="${METADATA}"`
     )
   })
@@ -298,10 +300,10 @@ describe('targetsOf', () => {
 
 describe('httpChallengeOf', () => {
   const allow = Decision.Allow()
-  const unauthorized = decide(TARGETS.open, TOKENS.expired, 'standard')
-  const needsWrite = decide(TARGETS.care_plant, TOKENS.knowledge, 'standard')
-  const needsRead = decide(TARGETS.plant, TOKENS.knowledge, 'standard')
-  const inResult = decide(TARGETS.care_plant, TOKENS.knowledge, 'chatgpt')
+  const unauthorized = decide(TARGETS.open, TOKENS.expired, NO_FEATURES)
+  const needsWrite = decide(TARGETS.care_plant, TOKENS.knowledge, NO_FEATURES)
+  const needsRead = decide(TARGETS.plant, TOKENS.knowledge, NO_FEATURES)
+  const inResult = decide(TARGETS.care_plant, TOKENS.knowledge, IN_RESULT)
 
   it('lets a request through when no message is refused over HTTP', () => {
     expect(httpChallengeOf([allow, inResult, allow])).toEqual(Option.none())
@@ -323,22 +325,6 @@ describe('httpChallengeOf', () => {
         })
       )
     )
-  })
-})
-
-describe('clientKindOf', () => {
-  it.each([
-    [['https://chatgpt.com/connector_platform_oauth_redirect'], 'chatgpt'],
-    [['https://sub.chatgpt.com/cb'], 'chatgpt'],
-    [['http://127.0.0.1:1/cb', 'https://chatgpt.com/cb'], 'chatgpt'],
-    [['https://claude.ai/api/mcp/auth_callback'], 'standard'],
-    [['https://notchatgpt.com/cb'], 'standard'],
-    [['https://chatgpt.com.evil.example/cb'], 'standard'],
-    [['https://evil.example/chatgpt.com'], 'standard'],
-    [['myagent://chatgpt.com.callback', 'not a uri'], 'standard'],
-    [[], 'standard'],
-  ] as const)('reads %j as %s', (redirectUris, kind) => {
-    expect(clientKindOf(redirectUris)).toBe(kind)
   })
 })
 

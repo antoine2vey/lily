@@ -15,7 +15,7 @@ export const connectionWith = (scopes: readonly Scope[]) =>
     userId: 'user-1',
     scopes,
     usable: scopes,
-    clientKind: 'standard',
+    features: [],
     apiJwt: Option.some(Result.succeed('api-jwt')),
   })
 
