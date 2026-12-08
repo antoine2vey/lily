@@ -96,7 +96,7 @@ const startServer = () => {
       })
     )
 
-  const listPlants = async (accessToken: string) => {
+  const openSession = async (accessToken: string) => {
     const opened = await mcp(accessToken, {
       jsonrpc: '2.0',
       id: 0,
@@ -107,7 +107,17 @@ const startServer = () => {
         clientInfo: { name: 'refresh-test', version: '1.0.0' },
       },
     })
-    return mcp(
+    return {
+      'mcp-session-id': opened.headers.get('mcp-session-id') ?? '',
+      'mcp-protocol-version': '2025-06-18',
+    }
+  }
+
+  const callListPlants = (
+    accessToken: string,
+    session: Record<string, string>
+  ) =>
+    mcp(
       accessToken,
       {
         jsonrpc: '2.0',
@@ -115,12 +125,25 @@ const startServer = () => {
         method: 'tools/call',
         params: { name: 'list_plants', arguments: {} },
       },
-      {
-        'mcp-session-id': opened.headers.get('mcp-session-id') ?? '',
-        'mcp-protocol-version': '2025-06-18',
-      }
+      session
     )
-  }
+
+  const listPlants = async (accessToken: string) =>
+    callListPlants(accessToken, await openSession(accessToken))
+
+  const revoke = (token: string, tokenTypeHint?: string) =>
+    handler(
+      new Request(`${SERVER_URL}/oauth/revoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          token,
+          ...(tokenTypeHint === undefined
+            ? {}
+            : { token_type_hint: tokenTypeHint }),
+        }).toString(),
+      })
+    )
 
   /** A signed-in connection whose API JWT expired, with its MCP refresh token. */
   const connect = async (
@@ -151,7 +174,10 @@ const startServer = () => {
   return {
     dispose,
     grantRefresh,
+    openSession,
+    callListPlants,
     listPlants,
+    revoke,
     connect,
     sessionOf,
     refreshCalls,
@@ -245,5 +271,84 @@ describe('POST /oauth/token with grant_type=refresh_token', () => {
     expect(
       Option.map(server.sessionOf(PHONE), (s) => s.apiRefreshToken)
     ).toEqual(Option.some('api-refresh-phone'))
+  })
+})
+
+describe('POST /oauth/revoke', () => {
+  let server: ReturnType<typeof startServer>
+
+  /** The tokens the refresh grant issues for a connected client. */
+  const signIn = async (
+    seedRefreshToken: string,
+    connection: typeof PHONE
+  ): Promise<{ access_token: string; refresh_token: string }> =>
+    (await server.grantRefresh(seedRefreshToken, connection.clientId)).json()
+
+  beforeEach(async () => {
+    server = startServer()
+    server.renewWith((token) =>
+      Effect.promise(() => signApiJwt({ scopes: READ })).pipe(
+        Effect.map((accessToken) => ({
+          accessToken,
+          refreshToken: `${token}-next`,
+          expiresIn: 900,
+        }))
+      )
+    )
+    await server.connect(PHONE, 'mcp-refresh-phone', 'api-refresh-phone')
+    await server.connect(LAPTOP, 'mcp-refresh-laptop', 'api-refresh-laptop')
+  })
+
+  afterEach(() => server.dispose())
+
+  it('ends the access token of the connection whose refresh token it revokes', async () => {
+    const phone = await signIn('mcp-refresh-phone', PHONE)
+    const session = await server.openSession(phone.access_token)
+
+    const revoked = await server.revoke(phone.refresh_token, 'refresh_token')
+
+    expect(revoked.status).toBe(200)
+    const response = await server.callListPlants(phone.access_token, session)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toContain(
+      'error="invalid_token"'
+    )
+    const refreshed = await server.grantRefresh(
+      phone.refresh_token,
+      PHONE.clientId
+    )
+    expect(refreshed.status).toBe(400)
+    expect((await refreshed.json()).error).toBe('invalid_grant')
+  })
+
+  it('keeps the access token of another client of the same user', async () => {
+    const phone = await signIn('mcp-refresh-phone', PHONE)
+    const laptop = await signIn('mcp-refresh-laptop', LAPTOP)
+
+    await server.revoke(phone.refresh_token, 'refresh_token')
+
+    const response = await server.listPlants(laptop.access_token)
+    expect(response.status).toBe(200)
+    expect((await response.json()).result.isError).toBeUndefined()
+  })
+
+  it('revokes an access token sent with token_type_hint=refresh_token', async () => {
+    const phone = await signIn('mcp-refresh-phone', PHONE)
+
+    const revoked = await server.revoke(phone.access_token, 'refresh_token')
+
+    expect(revoked.status).toBe(200)
+    expect((await server.listPlants(phone.access_token)).status).toBe(401)
+  })
+
+  it('revokes a refresh token sent with token_type_hint=access_token', async () => {
+    const phone = await signIn('mcp-refresh-phone', PHONE)
+
+    await server.revoke(phone.refresh_token, 'access_token')
+
+    expect(
+      (await server.grantRefresh(phone.refresh_token, PHONE.clientId)).status
+    ).toBe(400)
+    expect((await server.listPlants(phone.access_token)).status).toBe(401)
   })
 })

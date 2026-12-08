@@ -36,6 +36,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
   () => {
     const run = `oauth-repo-${Date.now()}`
     let userId = ''
+    let otherUserId = ''
     let clients = 0
 
     type Renewal = ReturnType<ApiClient['Service']['refreshToken']>
@@ -124,17 +125,21 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         })
       )
 
-    beforeAll(async () => {
-      userId = await runtime.runPromise(
+    const newUser = (email: string) =>
+      runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           const rows = yield* sql<{ id: string }>`
             INSERT INTO users (email, email_verified)
-            VALUES (${`${run}@example.com`}, true)
+            VALUES (${email}, true)
             RETURNING id`
           return rows[0]?.id ?? ''
         })
       )
+
+    beforeAll(async () => {
+      userId = await newUser(`${run}@example.com`)
+      otherUserId = await newUser(`${run}-other@example.com`)
     })
 
     afterAll(async () => {
@@ -142,7 +147,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           yield* sql`DELETE FROM oauth_clients WHERE client_id LIKE ${`${run}-%`}`
-          yield* sql`DELETE FROM users WHERE id = ${userId}`
+          yield* sql`DELETE FROM users WHERE id IN (${userId}, ${otherUserId})`
         })
       )
       await runtime.dispose()
@@ -278,6 +283,45 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         Option.some(Option.none())
       )
       expect(await sessionOf(connection)).toEqual(Option.none())
+    })
+
+    it('revokes a refresh token with the access tokens of its connection, and no others', async () => {
+      const connection = await newConnection()
+      const otherClient = await newConnection()
+      const otherUser = { ...connection, userId: otherUserId }
+
+      const remaining = await runtime.runPromise(
+        Effect.gen(function* () {
+          const repo = yield* OAuthRepository
+          const revoked = yield* issue(connection, READ, Option.none())
+          const sameConnection = yield* issue(connection, READ, Option.none())
+          const ofOtherClient = yield* issue(otherClient, READ, Option.none())
+          const ofOtherUser = yield* issue(otherUser, READ, Option.none())
+
+          yield* repo.revokeRefreshTokenGrant(revoked.refresh)
+
+          const accessKept = (token: string) =>
+            Effect.map(repo.getAccessToken(token), Option.isSome)
+          return {
+            refreshToken: Option.isSome(
+              yield* repo.getRefreshToken(revoked.refresh)
+            ),
+            accessTokens: yield* Effect.forEach(
+              [revoked.access, sameConnection.access],
+              accessKept
+            ),
+            otherClient: yield* accessKept(ofOtherClient.access),
+            otherUser: yield* accessKept(ofOtherUser.access),
+          }
+        })
+      )
+
+      expect(remaining).toEqual({
+        refreshToken: false,
+        accessTokens: [false, false],
+        otherClient: true,
+        otherUser: true,
+      })
     })
 
     it('writes the session of an exchange with its tokens, and a refresh grant leaves it', async () => {

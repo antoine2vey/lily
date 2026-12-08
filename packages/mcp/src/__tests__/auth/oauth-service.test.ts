@@ -474,7 +474,7 @@ describe('OAuthService', () => {
   })
 
   describe('revokeToken', () => {
-    it('should revoke access token with hint', async () => {
+    it('should revoke an access token', async () => {
       const futureDate = new Date()
       futureDate.setHours(futureDate.getHours() + 1)
 
@@ -489,17 +489,14 @@ describe('OAuthService', () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const service = yield* OAuthService
-          yield* service.revokeToken({
-            token: 'revoke-me',
-            token_type_hint: 'access_token',
-          })
+          yield* service.revokeToken('revoke-me')
         }).pipe(Effect.provide(serviceLayer))
       )
 
       expect(repoMock.getState().accessTokens).toHaveLength(0)
     })
 
-    it('should revoke refresh token with hint', async () => {
+    it('should revoke a refresh token', async () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 30)
 
@@ -514,43 +511,18 @@ describe('OAuthService', () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const service = yield* OAuthService
-          yield* service.revokeToken({
-            token: 'revoke-refresh',
-            token_type_hint: 'refresh_token',
-          })
+          yield* service.revokeToken('revoke-refresh')
         }).pipe(Effect.provide(serviceLayer))
       )
 
       expect(repoMock.getState().refreshTokens).toHaveLength(0)
     })
 
-    it('should try both token types without hint', async () => {
-      const futureDate = new Date()
-      futureDate.setHours(futureDate.getHours() + 1)
-
-      repoMock.getState().accessTokens.push({
-        token: 'unknown-type',
-        clientId: 'client-1',
-        userId: 'user-1',
-        scopes: ['plants:read'],
-        expiresAt: futureDate,
-      })
-
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const service = yield* OAuthService
-          yield* service.revokeToken({ token: 'unknown-type' })
-        }).pipe(Effect.provide(serviceLayer))
-      )
-
-      expect(repoMock.getState().accessTokens).toHaveLength(0)
-    })
-
     it('should succeed silently for non-existent token (RFC 7009)', async () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const service = yield* OAuthService
-          yield* service.revokeToken({ token: 'doesnt-exist' })
+          yield* service.revokeToken('doesnt-exist')
         }).pipe(Effect.provide(serviceLayer))
       )
 

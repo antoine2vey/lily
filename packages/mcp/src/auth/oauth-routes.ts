@@ -293,16 +293,7 @@ export const OAuthRoutes = Layer.mergeAll(
         return yield* errorResponse('invalid_request', 'Missing token')
       }
 
-      const rawHint = form.get('token_type_hint')
-      const tokenTypeHint =
-        rawHint === 'access_token' || rawHint === 'refresh_token'
-          ? rawHint
-          : undefined
-
-      yield* oauthService.revokeToken({
-        token: tokenValue,
-        ...(tokenTypeHint != null ? { token_type_hint: tokenTypeHint } : {}),
-      })
+      yield* oauthService.revokeToken(tokenValue)
 
       return HttpServerResponse.empty({ status: 200 })
     }).pipe(

@@ -530,7 +530,7 @@ ${toolScopeTable}`,
           tags: ['oauth'],
           summary: 'Revoke an access token or a refresh token (RFC 7009)',
           description:
-            'Revoking one token does not revoke the other, so revoke the refresh token and the access token.',
+            'Revoking the refresh token also ends the access tokens of that connection. Revoking only the access token leaves the refresh token valid.',
           requestBody: {
             required: true,
             content: form({
@@ -541,7 +541,7 @@ ${toolScopeTable}`,
                 token_type_hint: {
                   type: 'string',
                   description:
-                    'Any other value is ignored, and the token is revoked as either kind.',
+                    'Optional. The token is revoked as either kind, whatever the hint says.',
                   enum: ['access_token', 'refresh_token'],
                 },
               },
