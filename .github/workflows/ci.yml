@@ -56,6 +56,8 @@ jobs:
               - 'package.json'
               - '.github/workflows/ci.yml'
               - '.github/actions/setup/**'
+              - 'Dockerfile.mcp'
+              - '.dockerignore'
             web:
               - 'packages/web/**'
               - 'packages/shared/**'
@@ -69,7 +71,7 @@ jobs:
               - 'scripts/quint.env'
               - '.github/workflows/ci.yml'
       # The PR run that passed on this exact tree already ran integration,
-      # zone-rules, web and models. main still runs checks, whose Turbo cache writes PR runs read.
+      # zone-rules, mcp-image, web and models. main still runs checks, whose Turbo cache writes PR runs read.
       - name: Reuse a passing PR run on the same tree
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -294,10 +296,28 @@ jobs:
             echo 'RUN bun run --cwd packages/api src/probes/zone-rules.ts'
           } | docker buildx build --progress=plain --output type=cacheonly -f - .
 
+  mcp-image:
+    name: MCP image resolves its imports
+    needs: changes
+    if: needs.changes.outputs.mcp_db == 'true' && needs.changes.outputs.pr_run == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Dockerfile.mcp copies only some packages, and Bun resolves imports when
+      # the server starts, so a missing one passes the plain build and crashes on
+      # Railway. Bundling inside the image resolves every static import without
+      # starting the server, so it needs no database or secrets.
+      - name: Build the MCP image and bundle its entry point
+        run: |
+          {
+            cat Dockerfile.mcp
+            echo 'RUN bun build --target=bun --outdir=/tmp/mcp-bundle packages/mcp/src/index.ts'
+          } | docker buildx build --progress=plain --output type=cacheonly -f - .
+
   summary:
     name: CI summary
     if: always()
-    needs: [changes, checks, docs, integration, zone-rules, web, models]
+    needs: [changes, checks, docs, integration, zone-rules, mcp-image, web, models]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required jobs
@@ -307,10 +327,11 @@ jobs:
           docs='${{ needs.docs.result }}'
           integration='${{ needs.integration.result }}'
           zone_rules='${{ needs.zone-rules.result }}'
+          mcp_image='${{ needs.mcp-image.result }}'
           web='${{ needs.web.result }}'
           models='${{ needs.models.result }}'
           pr_run='${{ needs.changes.outputs.pr_run }}'
-          echo "changes=$changes checks=$checks docs=$docs integration=$integration zone-rules=$zone_rules web=$web models=$models pr_run=$pr_run"
+          echo "changes=$changes checks=$checks docs=$docs integration=$integration zone-rules=$zone_rules mcp-image=$mcp_image web=$web models=$models pr_run=$pr_run"
           if [ "$changes" != 'success' ]; then
             echo '::error::changes job did not succeed'
             exit 1
@@ -329,6 +350,10 @@ jobs:
           fi
           if [ "$zone_rules" != 'success' ] && [ "$zone_rules" != 'skipped' ]; then
             echo '::error::zone-rules job failed'
+            exit 1
+          fi
+          if [ "$mcp_image" != 'success' ] && [ "$mcp_image" != 'skipped' ]; then
+            echo '::error::mcp-image job failed'
             exit 1
           fi
           if [ "$web" != 'success' ] && [ "$web" != 'skipped' ]; then
