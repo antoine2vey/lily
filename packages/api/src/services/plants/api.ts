@@ -237,6 +237,24 @@ export const PlantsApi = HttpApiGroup.make('plants')
     })
   )
   .add(
+    HttpApiEndpoint.put('setPlantImage', '/:id/image', {
+      params: { id: PlantIdParam },
+      payload: Schema.Struct({
+        image: Multipart.SingleFileSchema,
+      }).pipe(HttpApiSchema.asMultipart()),
+      success: Plant,
+      error: [
+        PlantNotFoundError,
+        PlantNotAuthorizedError,
+        PlantIsDeadError,
+        InvalidImageError,
+        GCSUploadError.pipe(HttpApiSchema.status(500)),
+        GCSConfigError.pipe(HttpApiSchema.status(500)),
+        Schema.Struct({ error: Schema.String }).pipe(HttpApiSchema.status(401)),
+      ],
+    })
+  )
+  .add(
     HttpApiEndpoint.delete('deletePlant', '/:id', {
       params: { id: PlantIdParam },
       success: Plant,

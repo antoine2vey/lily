@@ -159,7 +159,7 @@ The schema is `plants` in `packages/db/src/schema/plants.ts`. These are the only
 | `id` | Care | create (the Care store generates it). |
 | `name` | Care | create, update. |
 | `description` | Care | create, update. |
-| `imageUrl` | Care | create, update (the GCS upload happens inside `src/services/plants/endpoints/update-plant.ts`). `src/services/plants/endpoints/upload-plant-photo.ts` writes `plantPhotos`, not this column. |
+| `imageUrl` | Care | create, update (the GCS upload happens inside `src/services/plants/endpoints/update-plant.ts`). `src/services/plants/endpoints/set-plant-image.ts` (`PUT /plants/:id/image`, the photo a connection with `photos:write` sends) writes it through that same update. `src/services/plants/endpoints/upload-plant-photo.ts` writes `plantPhotos`, not this column. |
 | `category` | Care | create, update. |
 | `dateAdded` | Care | The DB default only. |
 | `updatedAt` | Care | update and MovePlants set it, and the Drizzle `$onUpdate` covers the rest. |

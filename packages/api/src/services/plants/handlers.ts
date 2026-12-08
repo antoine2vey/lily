@@ -24,6 +24,7 @@ import {
 import { revivePlant } from '@lily/api/services/plants/endpoints/revive-plant'
 import { scanCard } from '@lily/api/services/plants/endpoints/scan-card'
 import { scanCardMultiple } from '@lily/api/services/plants/endpoints/scan-card-multiple'
+import { setPlantImage } from '@lily/api/services/plants/endpoints/set-plant-image'
 import { sharePlant } from '@lily/api/services/plants/endpoints/share-plant'
 import { sharePlantWithCanopy } from '@lily/api/services/plants/endpoints/share-plant-with-canopy'
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
@@ -126,6 +127,14 @@ export const PlantsApiLive = (api: Api) =>
           Effect.andThen(withPermittedPlant(id, 'edit')),
           Effect.flatMap(({ plant, permit }) =>
             updatePlant(plant, permit, { ...data, id }, image)
+          ),
+          withInfraErrorsAsDefect
+        )
+      )
+      .handle('setPlantImage', ({ params: { id }, payload: { image } }) =>
+        withPermittedPlant(id, 'edit').pipe(
+          Effect.flatMap(({ plant, permit }) =>
+            setPlantImage(plant, permit, image)
           ),
           withInfraErrorsAsDefect
         )
