@@ -167,6 +167,45 @@ describe('ClientMetadata.resolve', () => {
     )
   })
 
+  it("accepts ChatGPT's published document, which names private_key_jwt and lists none", async () => {
+    const chatgpt = 'https://chatgpt.com/oauth/client.json'
+    const published = {
+      client_id: chatgpt,
+      client_uri: 'https://chatgpt.com/',
+      redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+      grant_types: [
+        'authorization_code',
+        'refresh_token',
+        'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      ],
+      response_types: ['code'],
+      client_name: 'ChatGPT',
+      logo_uri: 'https://persistent.oaistatic.com/sonic/misc/openai-logo.png',
+      token_endpoint_auth_signing_alg: 'RS256',
+      jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+    }
+    const network = fakeNetwork({
+      answer: () => Effect.succeed(respond(JSON.stringify(published))),
+    })
+
+    const exit = await run(resolve(chatgpt), network)
+
+    expect(exit).toEqual(
+      Exit.succeed({
+        client_id: chatgpt,
+        redirect_uris: [
+          'https://chatgpt.com/connector_platform_oauth_redirect',
+        ],
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+        grant_types: published.grant_types,
+        response_types: ['code'],
+      })
+    )
+  })
+
   it('refuses a document whose client_id is not its URL', async () => {
     const network = fakeNetwork({
       answer: () =>
@@ -192,6 +231,17 @@ describe('ClientMetadata.resolve', () => {
       {
         token_endpoint_auth_method: 'client_secret_basic',
       },
+    ],
+    [
+      'only methods other than none',
+      {
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_methods_supported: ['private_key_jwt'],
+      },
+    ],
+    [
+      'no method and a list without none',
+      { token_endpoint_auth_methods_supported: ['private_key_jwt'] },
     ],
     ['no authorization_code grant', { grant_types: ['client_credentials'] }],
     ['no code response type', { response_types: ['token'] }],

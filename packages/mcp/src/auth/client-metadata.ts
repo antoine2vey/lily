@@ -83,18 +83,36 @@ const containing = (required: string) =>
     })
   )
 
+// The only token endpoint authentication Lily runs is none, so a client must
+// be able to use it: among the methods it lists, or as its method when it
+// lists none. ChatGPT names private_key_jwt as its method and lists none
+// beside it.
+const usesNone = (document: {
+  readonly token_endpoint_auth_method?: string
+  readonly token_endpoint_auth_methods_supported?: ReadonlyArray<string>
+}) =>
+  document.token_endpoint_auth_methods_supported === undefined
+    ? (document.token_endpoint_auth_method ?? 'none') === 'none'
+    : Array.contains(document.token_endpoint_auth_methods_supported, 'none')
+
 // The draft forbids a secret in the document. A grant or response type list
-// must leave something Lily serves after filtering, and the only token
-// endpoint authentication Lily runs is none.
+// must leave something Lily serves after filtering.
 const ClientMetadataDocument = Schema.Struct({
   client_id: Schema.String,
   redirect_uris: Schema.NonEmptyArray(RedirectUri),
   grant_types: Schema.optionalKey(containing('authorization_code')),
   response_types: Schema.optionalKey(containing('code')),
-  token_endpoint_auth_method: Schema.optionalKey(Schema.Literal('none')),
+  token_endpoint_auth_method: Schema.optionalKey(Schema.String),
+  token_endpoint_auth_methods_supported: Schema.optionalKey(
+    Schema.Array(Schema.String)
+  ),
   client_secret: Schema.optionalKey(Schema.Never),
   client_secret_expires_at: Schema.optionalKey(Schema.Never),
-})
+}).check(
+  Schema.makeFilter(usesNone, {
+    message: 'Expected a client that can authenticate with none',
+  })
+)
 export type ClientMetadataDocument = typeof ClientMetadataDocument.Type
 
 const decodeDocument = Schema.decodeUnknownEffect(
