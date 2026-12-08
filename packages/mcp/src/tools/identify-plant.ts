@@ -5,7 +5,7 @@ import {
   type FileDownloadError,
   type ImageDownload,
 } from '@lily/mcp/file-download'
-import { FrequencyDays } from '@lily/mcp/tools/definitions'
+import { FrequencyDays, PHOTO_AFTER_CREATE } from '@lily/mcp/tools/definitions'
 import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
 import type {
   AIIdentifyResponse,
@@ -110,6 +110,7 @@ const resultLines = (result: AIIdentifyResponse): ReadonlyArray<string> => {
       )
     ),
     'To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written.',
+    PHOTO_AFTER_CREATE,
   ]
 }
 

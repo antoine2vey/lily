@@ -47,8 +47,9 @@ The server is a client of [`@lily/api`](../api/README.md). It calls the public r
 | `set_vacation` | Sets the user's vacation from its first and last day, or cancels it. Text only. |
 | `update_reminders` | Changes the reminder time, the care reminders switch and the quiet hours. Text only. |
 | `identify_plant` | Identifies the plant in a photo the user attached in ChatGPT, which ChatGPT passes as a file through `_meta["openai/fileParams"]`. Only a client with the `fileLinks` client feature sees it, and today that is only ChatGPT. Other clients identify the plant from the photo themselves and pass its species to `create_plant`. The server downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then posts it to the API's plant identification, which spends one of the user's monthly identifications. The result lists up to five species, most likely first, each as the name to pass to `create_plant`. When the download or the API fails, the text says that no identification was used and that the model can identify the plant itself. When the API answers but the server cannot read the answer, the text says the identification may have counted. Text only. |
+| `set_plant_photo` | Makes a photo the user attached in ChatGPT the photo of one of their plants, the one the app shows on the plant's card. It replaces the current photo and leaves the plant's other photos alone. Like `identify_plant`, it needs the `fileLinks` client feature and downloads the file only from a host in `MCP_FILE_HOST_ALLOWLIST`, then sends it to the API's `PUT /plants/:id/image`. It uses no identification. The model calls it after `create_plant` with the new plant's ID and the same file, or on a plant the user already has. Text only. |
 
-`tools/list` shows a tool only to a client that has every client feature the tool needs. `src/client-features.ts` reads the features from what the client sent at `initialize`, and a client it does not recognize gets none. Every tool but `identify_plant` needs no feature, so every client sees it. A client without `identify_plant` reads in the server instructions (`src/instructions.ts`) to identify a photo itself and pass its guess as `species` to `create_plant`.
+`tools/list` shows a tool only to a client that has every client feature the tool needs. `src/client-features.ts` reads the features from what the client sent at `initialize`, and a client it does not recognize gets none. Every tool but `identify_plant` and `set_plant_photo` needs no feature, so every client sees it. A client without `identify_plant` reads in the server instructions (`src/instructions.ts`) to identify a photo itself and pass its guess as `species` to `create_plant`. A client without `set_plant_photo` cannot send Lily a photo, so a plant it adds has no photo until the user sets one in the app.
 
 The server also exposes two resources, `plant://{plantId}` and `care-schedule://today`.
 
@@ -59,7 +60,7 @@ The server also exposes two resources, `plant://{plantId}` and `care-schedule://
 3. The link opens `/verify` in the same browser. The server trades the link's code for an API token, stores it, and redirects to the client with an authorization code.
 4. The client exchanges the code at `/oauth/token` with PKCE (S256 only).
 
-Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. Only `identify_plant` needs `photos:write`.
+Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPORTED` in `@lily/shared/auth`: `plants:read`, `plants:write`, `plants:delete`, `photos:write`, `knowledge:read`, `account:read` and `account:write`. A connection that asks for none gets all seven. Only `identify_plant` and `set_plant_photo` need `photos:write`.
 
 ## Protocol behavior
 
@@ -69,7 +70,7 @@ Each connection holds the scopes it asked for, among the seven of `SCOPES_SUPPOR
 - An error outside `/oauth/*` and the browser sign-in pages has an RFC 9457 problem body (`application/problem+json`), a missing route included. The OAuth routes answer RFC 6749 errors, and a JSON-RPC error stays JSON-RPC.
 - CORS fails closed. With `MCP_ALLOWED_ORIGINS` empty, the server denies every cross-origin browser request. Clients outside a browser use their bearer and are unaffected.
 - A call to a tool that `tools/list` did not show the session answers the JSON-RPC error `Tool '<name>' not found`, once the token holds the tool's scope. A token without that scope gets the scope challenge first, because the endpoint guard runs before the transport. Either way the tool does not run.
-- `identify_plant` downloads fail closed. With `MCP_FILE_HOST_ALLOWLIST` empty, the default, it refuses every file before any request.
+- `identify_plant` and `set_plant_photo` downloads fail closed. With `MCP_FILE_HOST_ALLOWLIST` empty, the default, they refuse every file before any request.
 
 ## Commands
 

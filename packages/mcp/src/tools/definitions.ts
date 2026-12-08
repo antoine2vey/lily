@@ -80,6 +80,14 @@ const hints = (h: ToolHints) =>
     Context.add(Tool.OpenWorld, h.openWorld)
   )
 
+/**
+ * What to do with a photo the user attached once its plant is added. The
+ * create_plant and identify_plant descriptions, identify_plant's result and
+ * the server instructions all carry it.
+ */
+export const PHOTO_AFTER_CREATE =
+  "When the user attached a photo of the plant and set_plant_photo is among your tools, call set_plant_photo after create_plant, with the new plant's ID and the same file, so the photo becomes the plant's photo in Lily."
+
 export const ListPlants = Tool.make('list_plants', {
   description:
     'Lists your living plants with their health status, room, and care info. Use filter "dead" to list the cemetery (plants that died, with date and cause).',
@@ -154,8 +162,7 @@ export const FrequencyDays = Schema.Int.check(
 )
 
 export const CreatePlant = Tool.make('create_plant', {
-  description:
-    "Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. This tool takes no image. A species has one of three outcomes. If it is exactly the scientific name or a common name in any language of a Lily catalog entry, ignoring case, accents and punctuation, Lily adds the plant with that entry's care. A scientific name followed by a quoted cultivar, as in \"Epipremnum aureum 'Marble Queen'\", counts as that scientific name. If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them, each with the species to send for it: ask the user which one it is, then call create_plant again with that species, or without species to add the plant by its name with your values. If no entry is close, or Lily cannot read its catalog, Lily adds the plant with your values and says why: change its care with update_plant, and do not call create_plant for it again. Without species, Lily adds the plant with your values and does not read the catalog. A call with the same arguments as one in the last 24 hours returns the plant already added and adds nothing. To add two identical plants, give each its own name, such as Pothos and Pothos 2.",
+  description: `Add a plant to Lily with a watering schedule. Its first watering is due today. When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species. This tool takes no image. ${PHOTO_AFTER_CREATE} A species has one of three outcomes. If it is exactly the scientific name or a common name in any language of a Lily catalog entry, ignoring case, accents and punctuation, Lily adds the plant with that entry's care. A scientific name followed by a quoted cultivar, as in "Epipremnum aureum 'Marble Queen'", counts as that scientific name. If it is not, but close catalog entries exist, Lily adds nothing and lists up to five of them, each with the species to send for it: ask the user which one it is, then call create_plant again with that species, or without species to add the plant by its name with your values. If no entry is close, or Lily cannot read its catalog, Lily adds the plant with your values and says why: change its care with update_plant, and do not call create_plant for it again. Without species, Lily adds the plant with your values and does not read the catalog. A call with the same arguments as one in the last 24 hours returns the plant already added and adds nothing. To add two identical plants, give each its own name, such as Pothos and Pothos 2.`,
   parameters: Schema.Struct({
     name: storedText(
       `The plant name, up to ${PLANT_NAME_MAX_LENGTH} characters, e.g. "Monstera deliciosa"`
@@ -445,8 +452,7 @@ const ChatFile = Schema.Struct({
 })
 
 export const IdentifyPlant = Tool.make('identify_plant', {
-  description:
-    "Identifies the plant in a photo the user attached in this chat, with Lily's plant identification, and lists the likely species, most likely first. Pass only a file the user attached here, never a link from elsewhere. Each call uses one of the user's monthly plant identifications. To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written.",
+  description: `Identifies the plant in a photo the user attached in this chat, with Lily's plant identification, and lists the likely species, most likely first. Pass only a file the user attached here, never a link from elsewhere. Each call uses one of the user's monthly plant identifications. To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written. ${PHOTO_AFTER_CREATE}`,
   parameters: Schema.Struct({
     image: ChatFile.annotate({ description: 'The photo of the plant' }),
     language: Schema.optionalKey(LanguageCode).annotate({

@@ -141,6 +141,7 @@ describe('identify_plant on an allowlisted host', () => {
         'Family of the most likely species: Araceae.',
         'Lily suggests watering it every 7 days.',
         'To add the plant, tell the user the most likely species, then call create_plant with species set to the name in backticks, exactly as written.',
+        "When the user attached a photo of the plant and set_plant_photo is among your tools, call set_plant_photo after create_plant, with the new plant's ID and the same file, so the photo becomes the plant's photo in Lily.",
       ].join('\n'),
     })
     expect(network.lookups).toEqual([FILE_HOST])

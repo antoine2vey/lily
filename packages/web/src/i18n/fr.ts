@@ -1229,7 +1229,7 @@ export const fr = {
           title: 'Portées',
           list: scopeLines('fr'),
         },
-        'Un client qui ne demande aucune portée reçoit les sept. Seul identify_plant utilise photos:write.',
+        'Un client qui ne demande aucune portée reçoit les sept. Seuls identify_plant et set_plant_photo utilisent photos:write.',
       ],
     },
     metadata: {
@@ -1346,6 +1346,11 @@ export const fr = {
           tool: 'identify_plant',
           scope: 'photos:write',
           does: 'Identifie la plante d’une photo que vous joignez dans ChatGPT et liste les espèces probables, pour que l’assistant l’ajoute avec create_plant. Chaque identification compte dans les identifications mensuelles de votre offre.',
+        },
+        {
+          tool: 'set_plant_photo',
+          scope: 'photos:write',
+          does: 'Fait d’une photo que vous joignez dans ChatGPT la photo d’une de vos plantes, celle que l’app affiche sur sa fiche. L’assistant l’utilise après avoir ajouté une plante à partir de votre photo. Elle n’utilise aucune des identifications mensuelles de votre offre.',
         },
       ],
     },
