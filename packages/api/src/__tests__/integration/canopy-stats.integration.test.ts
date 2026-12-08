@@ -294,14 +294,35 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    it('dates the inactivity check from care on plants the user holds or did', async () => {
-      const [rae] = await db
+    it('dates the inactivity check from the latest care on plants the user holds or did', async () => {
+      const [jo, kai, rae] = await db
         .insert(schema.users)
-        .values({ email: `rae-${Date.now()}@example.com`, emailVerified: true })
+        .values(
+          Array.map(['jo', 'kai', 'rae'], (name) => ({
+            email: `${name}-${Date.now()}@example.com`,
+            emailVerified: true,
+          }))
+        )
         .returning({ id: schema.users.id })
-      if (!rae) throw new Error('user insert returned nothing')
+      if (!jo || !kai || !rae) throw new Error('user insert returned nothing')
+      const [josKept, josGiven] = await db
+        .insert(schema.plants)
+        .values([
+          { ...plantValues, userId: jo.id, createdByUserId: jo.id },
+          { ...plantValues, userId: jo.id, createdByUserId: jo.id },
+        ])
+        .returning({ id: schema.plants.id })
+      if (!josKept || !josGiven)
+        throw new Error('plant insert returned nothing')
       await careBy(samId, alexsPersonalPlant, [2])
       await careBy(alexId, lilysCanopyPlant, [3])
+      await careBy(lilyId, alexsPersonalPlant, [6])
+      await careBy(jo.id, josKept.id, [5])
+      await careBy(jo.id, josGiven.id, [1])
+      await db
+        .update(schema.plants)
+        .set({ userId: kai.id })
+        .where(eq(schema.plants.id, josGiven.id))
 
       const last = await run(
         Effect.gen(function* () {
@@ -310,6 +331,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
             alex: yield* engagement.getLastCareDate(alexId),
             lily: yield* engagement.getLastCareDate(lilyId),
             sam: yield* engagement.getLastCareDate(samId),
+            jo: yield* engagement.getLastCareDate(jo.id),
+            kai: yield* engagement.getLastCareDate(kai.id),
             rae: yield* engagement.getLastCareDate(rae.id),
           }
         })
@@ -323,8 +346,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         alex: day(last.alex),
         lily: day(last.lily),
         sam: day(last.sam),
+        jo: day(last.jo),
+        kai: day(last.kai),
         rae: day(last.rae),
-      }).toEqual({ alex: 2, lily: 3, sam: 2, rae: null })
+      }).toEqual({ alex: 2, lily: 3, sam: 2, jo: 1, kai: 1, rae: null })
     })
 
     it('counts plants by creator for achievements and the public profile', async () => {

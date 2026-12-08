@@ -34,6 +34,7 @@ import {
   Effect,
   Layer,
   Option,
+  Order,
   pipe,
   Record,
 } from 'effect'
@@ -169,20 +170,31 @@ export const EngagementRepositoryLive = Layer.effect(
           .where(and(eq(users.tips, true), reachable))
       ).pipe(Effect.withSpan('EngagementRepository.getUsersWithTipsEnabled')),
 
+      // Two reads, because one OR across care_logs and plants plans as a
+      // sequential scan of both tables.
       getLastCareDate: Effect.fn('EngagementRepository.getLastCareDate')(
         function* (userId: string) {
-          const rows = yield* db
+          const performed = yield* db
+            .select({ date: careLogs.date })
+            .from(careLogs)
+            .where(eq(careLogs.performedByUserId, userId))
+            .orderBy(desc(careLogs.date))
+            .limit(1)
+          const held = yield* db
             .select({ date: careLogs.date })
             .from(careLogs)
             .innerJoin(plants, eq(careLogs.plantId, plants.id))
-            .where(or(eq(careLogs.performedByUserId, userId), heldBy(userId)))
+            .where(heldBy(userId))
             .orderBy(desc(careLogs.date))
             .limit(1)
 
           return pipe(
-            Array.head(rows),
-            Option.map((r) => r.date),
-            Option.getOrNull
+            Array.appendAll(performed, held),
+            Array.map((r) => r.date),
+            Array.match({
+              onEmpty: () => null,
+              onNonEmpty: Array.max(Order.Date),
+            })
           )
         }
       ),
