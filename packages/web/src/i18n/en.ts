@@ -1259,7 +1259,7 @@ export const en = {
         {
           tool: 'get_care_history',
           scope: 'plants:read',
-          does: 'Lists the care logged on one plant, newest first, or the recent care on your own plants. A plant shared in a Canopy needs its ID.',
+          does: "Lists the care logged on one plant, newest first, or the recent care on your plants and your Canopy's plants.",
         },
         {
           tool: 'search_plant_catalog',

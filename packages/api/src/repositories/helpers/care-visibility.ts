@@ -25,5 +25,8 @@ export const caredForBy = (db: Db, userId: string, canopyId: string | null) =>
         )
       )
 
+// A user is in one Canopy at most (`canopy_members_user_id_unique`). The
+// scalar subquery lets Postgres OR the two plant indexes, where `IN` under
+// `OR` scans every plant.
 export const heldBy = (userId: SQLWrapper | string) =>
-  sql`(${plants.userId} = ${userId} OR ${plants.canopyId} IN (SELECT ${canopyMembers.canopyId} FROM ${canopyMembers} WHERE ${canopyMembers.userId} = ${userId}))`
+  sql`(${plants.userId} = ${userId} OR ${plants.canopyId} = (SELECT ${canopyMembers.canopyId} FROM ${canopyMembers} WHERE ${canopyMembers.userId} = ${userId}))`

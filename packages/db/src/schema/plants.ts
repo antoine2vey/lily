@@ -73,6 +73,7 @@ export const plants = pgTable(
     index('plants_user_id_living_idx')
       .on(table.userId)
       .where(sql`${table.diedAt} IS NULL`),
+    index('plants_canopy_id_idx').on(table.canopyId),
     index('plants_canopy_id_living_idx')
       .on(table.canopyId)
       .where(sql`${table.diedAt} IS NULL`),

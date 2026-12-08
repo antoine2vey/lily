@@ -27,10 +27,6 @@ const activityLine = (activity: RecentActivity) =>
 
 const NO_PLANT_CARE = 'No care has been logged for this plant yet.'
 
-// The recent list reads `plants.user_id`, which a Canopy plant leaves empty.
-const CANOPY_NOTE =
-  'Care on a plant shared in a Canopy is listed only when you ask with its plantId.'
-
 /** Each line shows the care day the API stores, in the plant's care timezone. */
 export const getCareHistoryEffect = Effect.fn('MCP.getCareHistory')(
   function* (params: { plantId?: string; limit?: number }) {
@@ -51,10 +47,9 @@ export const getCareHistoryEffect = Effect.fn('MCP.getCareHistory')(
       onNone: () =>
         Effect.map(apiClient.getRecentActivities({ limit }), ({ items }) => ({
           text: Array.match(items, {
-            onEmpty: () =>
-              `No care has been logged on your own plants yet. ${CANOPY_NOTE}`,
+            onEmpty: () => 'No care has been logged on your plants yet.',
             onNonEmpty: (activities) =>
-              `## Recent Care on Your Own Plants (${Array.length(activities)})\n\n${Array.join(Array.map(activities, activityLine), '\n')}\n\n${CANOPY_NOTE}`,
+              `## Recent Care (${Array.length(activities)})\n\n${Array.join(Array.map(activities, activityLine), '\n')}`,
           }),
         })),
     })

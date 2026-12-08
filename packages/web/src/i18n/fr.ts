@@ -1275,7 +1275,7 @@ export const fr = {
         {
           tool: 'get_care_history',
           scope: 'plants:read',
-          does: 'Liste les soins notés sur une plante, du plus récent au plus ancien, ou les soins récents sur vos propres plantes. Une plante partagée dans une Canopy demande son identifiant.',
+          does: 'Liste les soins notés sur une plante, du plus récent au plus ancien, ou les soins récents sur vos plantes et celles de votre Canopy.',
         },
         {
           tool: 'search_plant_catalog',
