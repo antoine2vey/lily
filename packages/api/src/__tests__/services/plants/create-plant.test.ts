@@ -3,11 +3,13 @@ import { mockRooms } from '@lily/api/__tests__/fixtures/rooms'
 import { createInMemoryCanopy } from '@lily/api/__tests__/mocks/canopy'
 import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createInMemoryCare } from '@lily/api/__tests__/mocks/care'
+import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import {
   createMockLimitChecker,
   MockLimitCheckerLive,
 } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
+import { createMockPlantCreateKeyRepository } from '@lily/api/__tests__/mocks/plant-create-key.repository'
 import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.repository'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { createPlant } from '@lily/api/services/plants/endpoints/create-plant'
@@ -24,6 +26,9 @@ const strangersRoom = {
   userId: 'user-stranger',
 }
 const roomsWithStranger = [...mockRooms, strangersRoom]
+
+const createdPlant = (request: Parameters<typeof createPlant>[0]) =>
+  Effect.map(createPlant(request), ({ plant }) => plant)
 
 describe('createPlant', () => {
   const validRequest = {
@@ -46,6 +51,8 @@ describe('createPlant', () => {
       layer: Layer.mergeAll(
         createMockRoomRepository(roomsWithStranger),
         createMockPlantRepository({ plants: rows, sharesPlantsArray: true }),
+        createMockPlantCreateKeyRepository(),
+        createMockDelegationRepository(),
         createMockCurrentUser({ id: 'user-1' }),
         limits,
         createMockCanopyRepository(),
@@ -75,7 +82,7 @@ describe('createPlant', () => {
   it('should create a new plant', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(result.name).toBe('New Plant')
@@ -86,7 +93,7 @@ describe('createPlant', () => {
     const { layer, care } = createTestLayer(MockLimitCheckerLive, ['user-1'])
 
     const failure = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.flip, Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.flip, Effect.provide(layer))
     )
 
     expect(failure).toMatchObject({
@@ -100,7 +107,7 @@ describe('createPlant', () => {
   it('should return the created plant with an id', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(result.id).toBeTruthy()
@@ -110,7 +117,7 @@ describe('createPlant', () => {
   it('should set default health to HEALTHY', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(result.health).toBe('HEALTHY')
@@ -124,7 +131,7 @@ describe('createPlant', () => {
 
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(requestWithoutDescription).pipe(Effect.provide(layer))
+      createdPlant(requestWithoutDescription).pipe(Effect.provide(layer))
     )
 
     expect(result.description).toBeNull()
@@ -133,7 +140,7 @@ describe('createPlant', () => {
   it('schedules only watering when the request names no other frequency', async () => {
     const { layer, care } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(frequenciesOf(care, result.id)).toEqual([['watering', 7]])
@@ -142,7 +149,7 @@ describe('createPlant', () => {
   it('schedules every care type whose frequency the request names', async () => {
     const { layer, care } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({
+      createdPlant({
         ...validRequest,
         fertilizationFrequencyDays: 14,
         mistingFrequencyDays: 3,
@@ -161,7 +168,7 @@ describe('createPlant', () => {
   it('should persist wateringRating when provided', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({ ...validRequest, wateringRating: Rating.make(80) }).pipe(
+      createdPlant({ ...validRequest, wateringRating: Rating.make(80) }).pipe(
         Effect.provide(layer)
       )
     )
@@ -181,7 +188,7 @@ describe('createPlant', () => {
     async (wateringFrequencyDays, wateringRating) => {
       const { layer } = createTestLayer()
       const result = await Effect.runPromise(
-        createPlant({ ...validRequest, wateringFrequencyDays }).pipe(
+        createdPlant({ ...validRequest, wateringFrequencyDays }).pipe(
           Effect.provide(layer)
         )
       )
@@ -193,7 +200,7 @@ describe('createPlant', () => {
   it('keeps a watering rating of 0, the drought tolerant end of the scale', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({ ...validRequest, wateringRating: Rating.make(0) }).pipe(
+      createdPlant({ ...validRequest, wateringRating: Rating.make(0) }).pipe(
         Effect.provide(layer)
       )
     )
@@ -205,7 +212,7 @@ describe('createPlant', () => {
     const { humidityRating: _, ...withoutHumidity } = validRequest
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(withoutHumidity).pipe(Effect.provide(layer))
+      createdPlant(withoutHumidity).pipe(Effect.provide(layer))
     )
 
     expect(result.humidityRating).toBe(DEFAULT_HUMIDITY_RATING)
@@ -214,7 +221,7 @@ describe('createPlant', () => {
   it('keeps a humidity rating of 0, the driest end of the scale', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({ ...validRequest, humidityRating: Rating.make(0) }).pipe(
+      createdPlant({ ...validRequest, humidityRating: Rating.make(0) }).pipe(
         Effect.provide(layer)
       )
     )
@@ -225,7 +232,7 @@ describe('createPlant', () => {
   it('should default imageUrl to null when not provided', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(result.imageUrl).toBeNull()
@@ -234,7 +241,7 @@ describe('createPlant', () => {
   it('should convert luxNeeded to lightingRating', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({ ...validRequest, luxNeeded: 5000 }).pipe(
+      createdPlant({ ...validRequest, luxNeeded: 5000 }).pipe(
         Effect.provide(layer)
       )
     )
@@ -246,7 +253,7 @@ describe('createPlant', () => {
   it('should set lightingRating 1 for low lux', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant({ ...validRequest, luxNeeded: 200 }).pipe(
+      createdPlant({ ...validRequest, luxNeeded: 200 }).pipe(
         Effect.provide(layer)
       )
     )
@@ -259,7 +266,7 @@ describe('createPlant', () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
       // luxNeeded alone would bucket to 70; explicit 75 must win
-      createPlant({
+      createdPlant({
         ...validRequest,
         luxNeeded: 5000,
         lightingRating: Rating.make(75),
@@ -272,7 +279,7 @@ describe('createPlant', () => {
   it('publishes that the caller planted it', async () => {
     const { layer, care } = createTestLayer()
     const result = await Effect.runPromise(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(
@@ -294,7 +301,7 @@ describe('createPlant', () => {
     )
 
     const result = await Effect.runPromiseExit(
-      createPlant(validRequest).pipe(Effect.provide(layer))
+      createdPlant(validRequest).pipe(Effect.provide(layer))
     )
 
     expect(failureOf(result)._tag).toBe('LimitExceededError')
@@ -305,7 +312,7 @@ describe('createPlant', () => {
   describe('room', () => {
     it("refuses another user's room", async () => {
       const exit = await Effect.runPromiseExit(
-        createPlant({ ...validRequest, roomId: 'room-stranger' }).pipe(
+        createdPlant({ ...validRequest, roomId: 'room-stranger' }).pipe(
           Effect.provide(createTestLayer().layer)
         )
       )
@@ -315,7 +322,7 @@ describe('createPlant', () => {
 
     it('accepts one of your own rooms', async () => {
       const exit = await Effect.runPromiseExit(
-        createPlant({ ...validRequest, roomId: 'room-1' }).pipe(
+        createdPlant({ ...validRequest, roomId: 'room-1' }).pipe(
           Effect.provide(createTestLayer().layer)
         )
       )

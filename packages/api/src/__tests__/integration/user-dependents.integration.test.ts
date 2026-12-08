@@ -383,6 +383,20 @@ const SEEDS: Record<UserDependentColumn, Seed> = {
     })
     return eq(schema.oauthUserApiCredentials.userId, w.subject)
   },
+  'plant_create_keys.user_id': async (db, w) => {
+    const row = returned(
+      await db
+        .insert(schema.plantCreateKeys)
+        .values({
+          userId: w.subject,
+          key: 'key-1',
+          requestHash: 'hash-1',
+          plantId: w.ownPlant,
+        })
+        .returning()
+    )
+    return eq(schema.plantCreateKeys.key, row.key)
+  },
   'plant_photos.uploaded_by_user_id': async (db, w) => {
     const row = returned(
       await db

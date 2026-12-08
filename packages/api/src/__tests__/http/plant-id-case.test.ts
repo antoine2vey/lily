@@ -13,6 +13,7 @@ import { createMockFileService } from '@lily/api/__tests__/mocks/file.service'
 import { createInMemoryGCS } from '@lily/api/__tests__/mocks/gcs.service'
 import { MockLimitCheckerLive } from '@lily/api/__tests__/mocks/limit-checker'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
+import { createMockPlantCreateKeyRepository } from '@lily/api/__tests__/mocks/plant-create-key.repository'
 import { createMockRareIdentificationRepository } from '@lily/api/__tests__/mocks/rare-identification.repository'
 import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.repository'
 import { createMockScanRepository } from '@lily/api/__tests__/mocks/scan.repository'
@@ -61,6 +62,7 @@ const worldWith = (plant: ReturnType<typeof createTestPlant>) => {
         Layer.mergeAll(
           createMockStoredRefRepository(),
           createMockRoomRepository([]),
+          createMockPlantCreateKeyRepository(),
           createMockPlantRepository({ plants: [plant] }),
           createMockCanopyRepository([]),
           createMockDelegationRepository({}),

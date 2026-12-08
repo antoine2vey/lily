@@ -37,6 +37,7 @@ import { DeviceTokenRepositoryLive } from '@lily/api/repositories/device-token.r
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
 import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
+import { PlantCreateKeyRepositoryLive } from '@lily/api/repositories/plant-create-key.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
 import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
 import { StoredRefRepositoryLive } from '@lily/api/repositories/stored-ref.repository'
@@ -82,6 +83,7 @@ const ReposLive = Layer.mergeAll(
   NotificationDeliveryLive,
   ReminderStoreLive,
   PlantRepositoryLive,
+  PlantCreateKeyRepositoryLive,
   StoredRefRepositoryLive,
   RefreshTokenRepositoryLive,
   RoomRepositoryLive,
@@ -301,7 +303,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     describe('creating a plant', () => {
       it('commits the plant, its schedules and one planted fact, and asks Reminders for nothing', async () => {
-        const created = await done(
+        const { plant: created } = await done(
           alex,
           createPlant({ ...request, mistingFrequencyDays: 3 })
         )
@@ -375,7 +377,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
 
       it('stores reminders off when the request turns them off', async () => {
-        const created = await done(
+        const { plant: created } = await done(
           alex,
           createPlant({ ...request, remindersEnabled: false })
         )
@@ -388,7 +390,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
 
       it('turns reminders on when the request does not say', async () => {
-        const created = await done(alex, createPlant(request))
+        const { plant: created } = await done(alex, createPlant(request))
 
         const rows = await db.select().from(schema.plants)
         expect(
@@ -397,7 +399,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
 
       it('puts a Canopy plant in the Canopy and records who created it', async () => {
-        const created = await done(
+        const { plant: created } = await done(
           alex,
           createPlant({ ...request, owner: 'canopy' })
         )
@@ -420,7 +422,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           .set({ timezone })
           .where(eq(schema.users.id, alex))
 
-        const created = await done(alex, createPlant(request))
+        const { plant: created } = await done(alex, createPlant(request))
 
         expect(todayIn(timezone)).not.toBe(todayIn(ZoneName.make('UTC')))
         expect(created.careTimezone).toBe(timezone)
@@ -436,7 +438,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           .set({ timezone })
           .where(eq(schema.canopies.id, canopyId))
 
-        const created = await done(
+        const { plant: created } = await done(
           alex,
           createPlant({ ...request, owner: 'canopy' })
         )

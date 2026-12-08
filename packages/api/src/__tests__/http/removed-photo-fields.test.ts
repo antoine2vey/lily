@@ -17,6 +17,7 @@ import { createInMemoryGCS } from '@lily/api/__tests__/mocks/gcs.service'
 import { MockLimitCheckerLive } from '@lily/api/__tests__/mocks/limit-checker'
 import { MockOutboxLive } from '@lily/api/__tests__/mocks/outbox'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
+import { createMockPlantCreateKeyRepository } from '@lily/api/__tests__/mocks/plant-create-key.repository'
 import { createMockRareIdentificationRepository } from '@lily/api/__tests__/mocks/rare-identification.repository'
 import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.repository'
 import { createMockScanRepository } from '@lily/api/__tests__/mocks/scan.repository'
@@ -167,6 +168,7 @@ describe('a plant edit from a build that still sends imageUrl', () => {
           Layer.mergeAll(
             createMockStoredRefRepository(),
             createMockRoomRepository([]),
+            createMockPlantCreateKeyRepository(),
             createMockPlantRepository({
               plants: rows,
               sharesPlantsArray: true,

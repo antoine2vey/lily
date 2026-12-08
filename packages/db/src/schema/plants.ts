@@ -125,3 +125,26 @@ export const plantRatingBackfill = pgTable(
   },
   (table) => [primaryKey({ columns: [table.plantId, table.rating] })]
 )
+
+// One row per Idempotency-Key a user sent with a plant create, for 24 hours.
+export const plantCreateKeys = pgTable(
+  'plant_create_keys',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    plantId: uuid('plant_id')
+      .notNull()
+      .references(() => plants.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    index('plant_create_keys_plant_id_idx').on(table.plantId),
+  ]
+)

@@ -5,7 +5,10 @@ import { aiIdentify } from '@lily/api/services/plants/endpoints/ai-identify'
 import { careMultiplePlants } from '@lily/api/services/plants/endpoints/care-multiple-plants'
 import { carePlant } from '@lily/api/services/plants/endpoints/care-plant'
 import { correctCareDates } from '@lily/api/services/plants/endpoints/correct-care-dates'
-import { createPlant } from '@lily/api/services/plants/endpoints/create-plant'
+import {
+  createPlant,
+  PlantCreation,
+} from '@lily/api/services/plants/endpoints/create-plant'
 import { deletePlant } from '@lily/api/services/plants/endpoints/delete-plant'
 import { deletePlantPhoto } from '@lily/api/services/plants/endpoints/delete-plant-photo'
 import { detect } from '@lily/api/services/plants/endpoints/detect'
@@ -26,6 +29,10 @@ import { sharePlantWithCanopy } from '@lily/api/services/plants/endpoints/share-
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
 import { updatePlant } from '@lily/api/services/plants/endpoints/update-plant'
 import { uploadPlantPhoto } from '@lily/api/services/plants/endpoints/upload-plant-photo'
+import {
+  createClaimOf,
+  settleClaim,
+} from '@lily/api/services/plants/helpers/create-claim'
 import { imageWithinGrant } from '@lily/api/services/plants/helpers/image-within-grant'
 import { awardRareIdentification } from '@lily/api/services/plants/helpers/rare-identification'
 import { withScanPhoto } from '@lily/api/services/plants/helpers/scan-photo'
@@ -37,7 +44,14 @@ import {
 } from '@lily/api/services/plants/helpers/with-plant-access'
 import { parsePaginationParams } from '@lily/shared'
 import { Effect, Match, Option, pipe } from 'effect'
+import { HttpEffect, HttpServerResponse } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
+
+const markReplayed = HttpEffect.appendPreResponseHandler((_, response) =>
+  Effect.succeed(
+    HttpServerResponse.setHeader(response, 'idempotent-replayed', 'true')
+  )
+)
 
 export const PlantsApiLive = (api: Api) =>
   HttpApiBuilder.group(api, 'plants', (handlers) =>
@@ -64,15 +78,29 @@ export const PlantsApiLive = (api: Api) =>
           includeCanopy: urlParams.includeCanopy === 'true',
         }).pipe(withInfraErrorsAsDefect)
       )
-      .handle('createPlant', ({ payload }) =>
-        withinConnectionLimits('createPlant')(payload).pipe(
-          Effect.andThen(withScanPhoto(payload, createPlant)),
-          Effect.tap((plant) =>
-            awardRareIdentification(plant.id, payload.imageUrl)
+      .handle('createPlant', ({ payload, headers }) => {
+        const claim = createClaimOf(payload, headers['idempotency-key'])
+        const finish = (plantId: string) =>
+          Effect.andThen(
+            awardRareIdentification(plantId, payload.imageUrl),
+            settleClaim(claim)
+          )
+        return withinConnectionLimits('createPlant')(payload).pipe(
+          Effect.andThen(
+            withScanPhoto(payload, (request) => createPlant(request, claim))
           ),
+          Effect.tap(
+            PlantCreation.$match({
+              Created: ({ plant }) => finish(plant.id),
+              Resumed: ({ plant }) =>
+                Effect.andThen(markReplayed, finish(plant.id)),
+              Replayed: () => markReplayed,
+            })
+          ),
+          Effect.map(({ plant }) => plant),
           withInfraErrorsAsDefect
         )
-      )
+      })
       .handle('detect', ({ payload: { images, locale } }) =>
         detect(images, locale).pipe(withInfraErrorsAsDefect)
       )

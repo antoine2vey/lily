@@ -24,6 +24,7 @@ import {
 import {
   AlreadyCaredTodayError,
   FutureDateNotAllowedError,
+  IdempotencyKeyReusedError,
   PlantAlreadyDeadError,
   PlantIsDeadError,
   PlantNotAuthorizedError,
@@ -36,6 +37,7 @@ import {
   CareMultiplePlantsResponse,
   DetectResponse,
   EnhancedPlantCreateRequest,
+  IdempotencyKey,
   Plant,
   PlantCareRequest,
   PlantCorrectCareDatesRequest,
@@ -73,6 +75,10 @@ export const PlantsQueryParams = Schema.Struct({
 
 export type PlantsQueryParams = typeof PlantsQueryParams.Type
 
+export const CreatePlantHeaders = Schema.Struct({
+  'idempotency-key': Schema.optional(IdempotencyKey),
+})
+
 export const PlantsApi = HttpApiGroup.make('plants')
   .add(
     HttpApiEndpoint.get('getPlants', '/', {
@@ -85,9 +91,11 @@ export const PlantsApi = HttpApiGroup.make('plants')
   )
   .add(
     HttpApiEndpoint.post('createPlant', '/', {
+      headers: CreatePlantHeaders,
       payload: EnhancedPlantCreateRequest,
       success: Plant.pipe(HttpApiSchema.status(201)),
       error: [
+        IdempotencyKeyReusedError,
         RoomNotFoundError,
         LimitExceededError,
         CanopyNotFoundError,

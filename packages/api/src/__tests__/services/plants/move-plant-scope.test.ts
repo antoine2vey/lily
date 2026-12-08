@@ -18,6 +18,7 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { notificationMocks } from '@lily/api/__tests__/mocks/notification-table'
 import { DeliveringOutboxLive } from '@lily/api/__tests__/mocks/outbox'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
+import { createMockPlantCreateKeyRepository } from '@lily/api/__tests__/mocks/plant-create-key.repository'
 import { createMockRoomRepository } from '@lily/api/__tests__/mocks/room.repository'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
@@ -173,6 +174,7 @@ const world = (options: {
         sharesPlantsArray: true,
         memberships: store.members.map((m) => ({ ...m, canopyName: 'Home' })),
       }),
+      createMockPlantCreateKeyRepository(),
       createMockCanopyRepository(store),
       createMockRoomRepository([]),
       delegations,
@@ -497,7 +499,7 @@ describe('createPlant with owner canopy', () => {
     )
     expect(Exit.isSuccess(exit)).toBe(true)
     if (!Exit.isSuccess(exit)) return
-    expect(exit.value).toMatchObject({
+    expect(exit.value.plant).toMatchObject({
       ownership: 'canopy',
       canopyId: mockCanopyId,
       userId: null,

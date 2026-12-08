@@ -41,6 +41,7 @@ import { DiagnosisRepositoryLive } from '@lily/api/repositories/diagnosis.reposi
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
 import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
+import { PlantCreateKeyRepositoryLive } from '@lily/api/repositories/plant-create-key.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
 import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
 import { StoredRefRepositoryLive } from '@lily/api/repositories/stored-ref.repository'
@@ -80,6 +81,7 @@ const RepositoriesLive = Layer.mergeAll(
   NotificationDeliveryLive,
   ReminderStoreLive,
   PlantRepositoryLive,
+  PlantCreateKeyRepositoryLive,
   StoredRefRepositoryLive,
   RefreshTokenRepositoryLive,
   RoomRepositoryLive,
