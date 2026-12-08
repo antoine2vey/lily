@@ -239,6 +239,10 @@ describe('ClientMetadata.resolve', () => {
         token_endpoint_auth_methods_supported: ['private_key_jwt'],
       },
     ],
+    [
+      'no method and a list without none',
+      { token_endpoint_auth_methods_supported: ['private_key_jwt'] },
+    ],
     ['no authorization_code grant', { grant_types: ['client_credentials'] }],
     ['no code response type', { response_types: ['token'] }],
     ['no redirect URI', { redirect_uris: [] }],

@@ -84,16 +84,16 @@ const containing = (required: string) =>
   )
 
 // The only token endpoint authentication Lily runs is none, so a client must
-// be able to use it: as its method, or among the methods it lists. ChatGPT
-// names private_key_jwt as its method and lists none beside it, and uses
-// none with a server that advertises only none.
+// be able to use it: among the methods it lists, or as its method when it
+// lists none. ChatGPT names private_key_jwt as its method and lists none
+// beside it.
 const usesNone = (document: {
   readonly token_endpoint_auth_method?: string
   readonly token_endpoint_auth_methods_supported?: ReadonlyArray<string>
 }) =>
-  document.token_endpoint_auth_method === undefined ||
-  document.token_endpoint_auth_method === 'none' ||
-  Array.contains(document.token_endpoint_auth_methods_supported ?? [], 'none')
+  document.token_endpoint_auth_methods_supported === undefined
+    ? (document.token_endpoint_auth_method ?? 'none') === 'none'
+    : Array.contains(document.token_endpoint_auth_methods_supported, 'none')
 
 // The draft forbids a secret in the document. A grant or response type list
 // must leave something Lily serves after filtering.
