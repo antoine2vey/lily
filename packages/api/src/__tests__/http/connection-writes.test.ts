@@ -23,6 +23,7 @@ import { MockLimitCheckerLive } from '@lily/api/__tests__/mocks/limit-checker'
 import { notificationMocks } from '@lily/api/__tests__/mocks/notification-table'
 import { DeliveringOutboxLive } from '@lily/api/__tests__/mocks/outbox'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
+import { createMockPlantCreateKeyRepository } from '@lily/api/__tests__/mocks/plant-create-key.repository'
 import { createMockRareIdentificationRepository } from '@lily/api/__tests__/mocks/rare-identification.repository'
 import { createMockRateLimiterService } from '@lily/api/__tests__/mocks/rate-limiter.service'
 import { createMockRefreshTokenRepository } from '@lily/api/__tests__/mocks/refresh-token.repository'
@@ -54,6 +55,7 @@ describe('a plant picture sent by a connection, through Authentication', () => {
           Layer.mergeAll(
             createMockStoredRefRepository(),
             createMockRoomRepository([]),
+            createMockPlantCreateKeyRepository(),
             createMockPlantRepository({
               plants: rows,
               sharesPlantsArray: true,

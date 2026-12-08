@@ -127,3 +127,21 @@ export class PlantNotDeadError extends Schema.TaggedError<
   },
   { httpApiStatus: 409 }
 ) {}
+
+export class IdempotencyKeyReusedError extends Schema.TaggedError<
+  IdempotencyKeyReusedError,
+  { readonly brand: unique symbol }
+>()(
+  'IdempotencyKeyReusedError',
+  {
+    message: Schema.String.pipe(
+      Schema.withDecodingDefaultType(
+        Effect.succeed('This idempotency key was sent with another request')
+      ),
+      Schema.withConstructorDefault(
+        Effect.succeed('This idempotency key was sent with another request')
+      )
+    ),
+  },
+  { httpApiStatus: 422 }
+) {}

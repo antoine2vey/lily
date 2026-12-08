@@ -206,6 +206,7 @@ export function ManualAddScheduleScreen() {
   const handleFinish = () => {
     createPlant(
       {
+        headers: {},
         payload: {
           name: basicInfo.name,
           category: basicInfo.category || undefined,

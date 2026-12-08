@@ -112,7 +112,10 @@ export function AddPlantStep({
     async (plant: CatalogPlant) => {
       setAddingPlantId(plant.id)
       try {
-        await createPlant({ payload: catalogPlantToCreateRequest(plant) })
+        await createPlant({
+          headers: {},
+          payload: catalogPlantToCreateRequest(plant),
+        })
         onPlantAdded({
           plantName: plant.name,
           plantDays: plant.wateringFrequencyDays,

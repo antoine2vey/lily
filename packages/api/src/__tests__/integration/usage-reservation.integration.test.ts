@@ -16,6 +16,7 @@ import { GiftCodeRepositoryLive } from '@lily/api/repositories/gift-code.reposit
 import { NotificationRepositoryLive } from '@lily/api/repositories/notification.repository'
 import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
+import { PlantCreateKeyRepositoryLive } from '@lily/api/repositories/plant-create-key.repository'
 import { RoomRepositoryLive } from '@lily/api/repositories/room.repository'
 import {
   SubscriptionRepository,
@@ -94,6 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         SubscriptionRepositoryLive,
         GiftCodeRepositoryLive,
         PlantRepositoryLive,
+        PlantCreateKeyRepositoryLive,
         CareScheduleRepositoryLive,
         CareReadsLive,
         AchievementRepositoryLive,

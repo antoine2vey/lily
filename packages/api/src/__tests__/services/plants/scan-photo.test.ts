@@ -6,6 +6,7 @@ import {
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { PlantRepository } from '@lily/api/repositories/plant.repository'
+import { PlantCreation } from '@lily/api/services/plants/endpoints/create-plant'
 import { withScanPhoto } from '@lily/api/services/plants/helpers/scan-photo'
 import type { EnhancedPlantCreateRequest, Plant } from '@lily/shared/plant'
 import { Effect, Layer } from 'effect'
@@ -38,7 +39,7 @@ const createFrom = async (
     Effect.gen(function* () {
       const plant = yield* withScanPhoto(request(imageUrl), (asking) => {
         asked.push(asking)
-        return Effect.succeed(created)
+        return Effect.succeed(PlantCreation.Created({ plant: created }))
       })
       const repo = yield* PlantRepository
       const row = yield* repo.findById(created.id)
@@ -56,7 +57,7 @@ const createFrom = async (
 
   return {
     askedFor: asked.map((asking) => asking.imageUrl),
-    answered: plant.imageUrl,
+    answered: plant.plant.imageUrl,
     saved,
     published: [...gcs.objects.plant],
   }

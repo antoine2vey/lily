@@ -2,8 +2,10 @@ import type { Canopy } from '@lily/api/contexts/canopy'
 import { PlantLife } from '@lily/api/contexts/care'
 import { EntityMutationDefect } from '@lily/api/errors/defects'
 import type { Outbox } from '@lily/api/kernel/outbox'
+import type { OwnerHeld } from '@lily/api/kernel/owner'
 import type { CanopyRepository } from '@lily/api/repositories/canopy.repository'
 import { PlantRepository } from '@lily/api/repositories/plant.repository'
+import { PlantCreateKeyRepository } from '@lily/api/repositories/plant-create-key.repository'
 import type { RoomRepository } from '@lily/api/repositories/room.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { assertRoomFits } from '@lily/api/services/plants/helpers/assert-room-fits'
@@ -22,23 +24,85 @@ import {
   Rating,
   wateringRatingFromFrequency,
 } from '@lily/shared'
+import { IdempotencyKeyReusedError } from '@lily/shared/errors/plant'
 import type { UnauthorizedError } from '@lily/shared/errors/user'
 import { DEFAULT_HUMIDITY_RATING } from '@lily/shared/indoor-demand'
-import type { EnhancedPlantCreateRequest, Plant } from '@lily/shared/plant'
-import { Effect, Option, pipe } from 'effect'
+import type {
+  EnhancedPlantCreateRequest,
+  IdempotencyKey,
+  Plant,
+} from '@lily/shared/plant'
+import { Clock, Data, Duration, Effect, Option, pipe } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
 
+export type PlantCreation = Data.TaggedEnum<{
+  Created: { readonly plant: Plant }
+  Replayed: { readonly plant: Plant }
+}>
+
+export const PlantCreation = Data.taggedEnum<PlantCreation>()
+
+export interface CreateClaim {
+  readonly key: IdempotencyKey
+  readonly requestHash: string
+}
+
+const KEY_LIFETIME = Duration.hours(24)
+
+/**
+ * Runs `create` once per key: a key the user sent with the same request
+ * answers its plant, and one sent with another request is refused. Runs
+ * under the owner lock, so two creates with one key and one owner never
+ * both reach `create`.
+ */
+const createOnce = <E, R>(
+  userId: string,
+  { key, requestHash }: CreateClaim,
+  create: Effect.Effect<Plant, E, R>
+) =>
+  Effect.gen(function* () {
+    const keys = yield* PlantCreateKeyRepository
+    const repo = yield* PlantRepository
+    const now = yield* Clock.currentTimeMillis
+
+    yield* keys.deleteOlderThan(
+      userId,
+      new Date(now - Duration.toMillis(KEY_LIFETIME))
+    )
+    const prior = yield* keys.find(userId, key)
+    if (prior !== null) {
+      if (prior.requestHash !== requestHash) {
+        return yield* new IdempotencyKeyReusedError()
+      }
+      const plant = yield* repo.findById(prior.plantId)
+      if (plant) return PlantCreation.Replayed({ plant })
+    }
+
+    const plant = yield* create
+    const claimed = yield* keys.claim({
+      userId,
+      key,
+      requestHash,
+      plantId: plant.id,
+    })
+    if (!claimed) return yield* new IdempotencyKeyReusedError()
+    return PlantCreation.Created({ plant })
+  })
+
 export const createPlant = (
-  request: Omit<EnhancedPlantCreateRequest, 'imageUrl'>
+  request: Omit<EnhancedPlantCreateRequest, 'imageUrl'>,
+  claim: Option.Option<CreateClaim> = Option.none()
 ): Effect.Effect<
-  Plant,
+  PlantCreation,
   | SqlError
+  | IdempotencyKeyReusedError
   | LimitExceededError
   | RoomNotFoundError
   | CanopyNotFoundError
   | UnauthorizedError,
   | PlantRepository
+  | PlantCreateKeyRepository
   | CanopyRepository
   | Canopy
   | RoomRepository
@@ -61,7 +125,7 @@ export const createPlant = (
         ? yield* canopyOwnerOf(userId)
         : { _tag: 'User', userId }
 
-    return yield* withOwnerLock(owner)((held) =>
+    const insert = (held: OwnerHeld) =>
       Effect.gen(function* () {
         const roomId = yield* assertRoomFits(request.roomId, owner)
         yield* limitChecker.checkPlantLimit(owner)
@@ -118,6 +182,13 @@ export const createPlant = (
           )
         }
         return created
+      })
+
+    return yield* withOwnerLock(owner)((held) =>
+      Option.match(claim, {
+        onNone: () =>
+          Effect.map(insert(held), (plant) => PlantCreation.Created({ plant })),
+        onSome: (claim) => createOnce(userId, claim, insert(held)),
       })
     )
   }).pipe(Effect.withSpan('PlantsService.createPlant'))

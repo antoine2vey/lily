@@ -35,6 +35,15 @@ const RoomIdField = Schema.String.check(
   Schema.isGUID({ message: 'A room ID is a UUID' })
 )
 
+/**
+ * The `Idempotency-Key` header of a plant create. A repeated create with the
+ * same key and body answers the first plant instead of adding another.
+ */
+export const IdempotencyKey = StoredText.check(
+  Schema.isBetweenLength(1, 255)
+).pipe(Schema.brand('IdempotencyKey'))
+export type IdempotencyKey = typeof IdempotencyKey.Type
+
 export const PET_TOXICITY_RATING = {
   petSafe: Rating.make(0),
   notMarkedSafe: Rating.make(100),

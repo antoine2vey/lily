@@ -60,6 +60,7 @@ import {
   PlantRepository,
   PlantRepositoryLive,
 } from '@lily/api/repositories/plant.repository'
+import { PlantCreateKeyRepositoryLive } from '@lily/api/repositories/plant-create-key.repository'
 import { RefreshTokenRepositoryLive } from '@lily/api/repositories/refresh-token.repository'
 import {
   type IRoomRepository,
@@ -131,6 +132,7 @@ const BaseLive = Layer.mergeAll(
   NotificationDeliveryLive,
   ReminderStoreLive,
   PlantRepositoryLive,
+  PlantCreateKeyRepositoryLive,
   RefreshTokenRepositoryLive,
   RoomRepositoryLive,
   DeadLetterRepositoryLive,

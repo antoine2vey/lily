@@ -305,6 +305,7 @@ export function UnifiedScannerScreen() {
 
     createPlant(
       {
+        headers: {},
         payload: {
           name: result.name,
           category: Option.getOrUndefined(

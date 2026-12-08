@@ -33,6 +33,7 @@ import { OAuthCodeRepositoryLive } from '@lily/api/repositories/oauth-code.repos
 import { OAuthIdentityRepositoryLive } from '@lily/api/repositories/oauth-identity.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { PlantCatalogRepositoryLive } from '@lily/api/repositories/plant-catalog.repository'
+import { PlantCreateKeyRepositoryLive } from '@lily/api/repositories/plant-create-key.repository'
 import { ProcessedChunkRepositoryLive } from '@lily/api/repositories/processed-chunk.repository'
 import { RareIdentificationRepositoryLive } from '@lily/api/repositories/rare-identification.repository'
 import { RawDocumentRepositoryLive } from '@lily/api/repositories/raw-document.repository'
@@ -131,6 +132,7 @@ const RepositoriesGroup2 = Layer.mergeAll(
   OAuthIdentityRepositoryLive,
   ScanRepositoryLive,
   RareIdentificationRepositoryLive,
+  PlantCreateKeyRepositoryLive,
   SubscriptionRepositoryLive,
   UserRepositoryLive,
   WeatherRepositoryLive,

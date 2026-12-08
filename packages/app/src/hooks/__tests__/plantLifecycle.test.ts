@@ -131,7 +131,7 @@ describe('plant lifecycle writes', () => {
       luxNeeded: 1000,
       petToxicityRating: Rating.make(1),
     }
-    await act(() => result.current.write.mutateAsync({ payload }))
+    await act(() => result.current.write.mutateAsync({ headers: {}, payload }))
 
     expect(writesOf(api.sent)).toEqual([
       { method: 'POST', path: '/plants', body: payload },

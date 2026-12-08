@@ -167,6 +167,11 @@ export const USER_DEPENDENTS = {
     purge: Cascade(),
     departure: personal,
   },
+  'plant_create_keys.user_id': {
+    release: notActive,
+    purge: Cascade(),
+    departure: personal,
+  },
   'plant_photos.uploaded_by_user_id': {
     release: history,
     purge: Reassign(),
