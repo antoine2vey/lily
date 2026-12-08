@@ -870,6 +870,33 @@ describe('OAuthService', () => {
         expect(apiJwtOf(read)).toBe(readJwt)
       })
 
+      it('gives a client signed in with its metadata document the challenge in the tool result', async () => {
+        const DOCUMENT_CLIENT = {
+          userId: 'user-1',
+          clientId: 'https://chatgpt.com/oauth/client.json',
+        }
+        repoMock.getState().clients.push({
+          client_id: DOCUMENT_CLIENT.clientId,
+          redirect_uris: [],
+        })
+        connect('token-document', DOCUMENT_CLIENT, READ)
+
+        const admission = await run(admitCall('token-document', CARE_PLANT))
+        if (admission._tag !== 'Admitted') {
+          throw new Error(`Expected Admitted, got ${admission._tag}`)
+        }
+        const access = await Effect.runPromise(
+          authorizeCall(CARE_PLANT).pipe(
+            Effect.provideService(Connection, admission.connection)
+          )
+        )
+
+        expect(failureOf(access)).toMatchObject({
+          _tag: 'MetaChallenge',
+          scope: ['plants:read', 'plants:write'],
+        })
+      })
+
       it('gives ChatGPT the challenge in the tool result for a scope the narrowed session does not carry', async () => {
         repoMock.getState().clients.push({
           client_id: CHATGPT.clientId,

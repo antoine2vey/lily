@@ -12,7 +12,7 @@ import {
   PHOTO_URL,
 } from '@lily/mcp/__tests__/mocks/file-network'
 import { identification } from '@lily/mcp/__tests__/mocks/identification'
-import { featuresOf } from '@lily/mcp/client-features'
+import { authFeaturesOf, featuresOf } from '@lily/mcp/client-features'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import {
   Array,
@@ -228,4 +228,36 @@ describe('the tool call log line', () => {
       ),
     ])
   })
+})
+
+describe('authFeaturesOf', () => {
+  const REGISTERED = 'c6b1a8e2-0d1f-4f53-9a7e-1d2c3b4a5f60'
+  it.each([
+    [
+      REGISTERED,
+      ['https://chatgpt.com/connector_platform_oauth_redirect'],
+      true,
+    ],
+    [REGISTERED, ['https://sub.chatgpt.com/cb'], true],
+    [REGISTERED, ['http://127.0.0.1:1/cb', 'https://chatgpt.com/cb'], true],
+    ['https://chatgpt.com/oauth/client.json', [], true],
+    [REGISTERED, ['https://claude.ai/api/mcp/auth_callback'], false],
+    ['https://claude.ai/oauth/mcp-oauth-client-metadata', [], false],
+    [REGISTERED, ['https://notchatgpt.com/cb'], false],
+    ['https://chatgpt.com.evil.example/client.json', [], false],
+    [
+      'https://evil.example/chatgpt.com',
+      ['https://evil.example/chatgpt.com/cb'],
+      false,
+    ],
+    [REGISTERED, ['myagent://chatgpt.com.callback', 'not a uri'], false],
+    [REGISTERED, [], false],
+  ] as const)(
+    'reads client %s with redirects %j: resultChallenges %s',
+    (clientId, redirectUris, inResult) => {
+      expect(authFeaturesOf({ clientId, redirectUris })).toEqual(
+        inResult ? ['resultChallenges'] : []
+      )
+    }
+  )
 })

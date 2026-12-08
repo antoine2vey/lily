@@ -53,6 +53,53 @@ export class RequiresFeatures extends Context.Service<
   ReadonlyArray<ClientFeature>
 >()('@lily/mcp/RequiresFeatures') {}
 
+/**
+ * What a client declared when it registered for OAuth. The ID of a client
+ * that signs in with a metadata document is that document's URL.
+ */
+export type OAuthClient = {
+  readonly clientId: string
+  readonly redirectUris: ReadonlyArray<string>
+}
+
+/**
+ * What an OAuth client does beyond the authorization spec, read from the
+ * access token before the transport reads a message. `resultChallenges`: the
+ * client starts a new authorization from a scope challenge that a tool result
+ * carries in `_meta["mcp/www_authenticate"]`, and not from an HTTP 403.
+ */
+export type AuthFeature = 'resultChallenges'
+
+const isChatGptHost = (hostname: string) =>
+  hostname === 'chatgpt.com' ||
+  pipe(hostname, EffectString.endsWith('.chatgpt.com'))
+
+const hostOf = (uri: string): Option.Option<string> =>
+  URL.canParse(uri) ? Option.some(new URL(uri).hostname) : Option.none()
+
+const hostMatches =
+  (matches: (hostname: string) => boolean) => (client: OAuthClient) =>
+    Array.some([client.clientId, ...client.redirectUris], (uri) =>
+      Option.exists(hostOf(uri), matches)
+    )
+
+/** The only code that reads which OAuth client a connection is. */
+const AUTH_FEATURE_DETECTORS: Record<
+  AuthFeature,
+  (client: OAuthClient) => boolean
+> = {
+  // ChatGPT declares no capability for the challenge it reads. Its client
+  // metadata document and its registered redirect URIs live on chatgpt.com.
+  resultChallenges: hostMatches(isChatGptHost),
+}
+
+export const authFeaturesOf = (
+  client: OAuthClient
+): ReadonlyArray<AuthFeature> =>
+  Array.filter(Record.keys(AUTH_FEATURE_DETECTORS), (feature) =>
+    AUTH_FEATURE_DETECTORS[feature](client)
+  )
+
 const MAX_LOGGED_LENGTH = 64
 
 // The client names itself, so its text is bounded and stripped to a safe
