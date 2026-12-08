@@ -773,6 +773,54 @@ describe('magic link binding', () => {
       }
     )
 
+    it.each([
+      [
+        'en',
+        'a domain without a dot',
+        'foo@bar',
+        'Enter a valid email address.',
+      ],
+      [
+        'fr',
+        'a domain without a dot',
+        'foo@bar',
+        'Saisissez une adresse e-mail valide.',
+      ],
+      [
+        'en',
+        'an address past 254 characters',
+        `${'a'.repeat(250)}@b.co`,
+        'Enter a valid email address.',
+      ],
+    ])(
+      'answers 400 in %s to %s, which the API refuses, without asking the API for a link',
+      async (language, _, email, sentence) => {
+        const harness = makeHarness()
+
+        const response = await harness.confirm(authorizationParams, email, {
+          form: { language },
+        })
+
+        expect(response.status).toBe(400)
+        expect(JSON.parse(await bodyText(response))).toEqual({
+          error: sentence,
+        })
+        expect(harness.magicLinks).toEqual([])
+      }
+    )
+
+    it('asks the API for a link for an address with spaces around it, which the API trims', async () => {
+      const harness = makeHarness()
+
+      const response = await harness.confirm(
+        authorizationParams,
+        ' alice@example.com '
+      )
+
+      expect(response.status).toBe(200)
+      expect(harness.magicLinks).toHaveLength(1)
+    })
+
     it('answers 500 when the API fails for another reason', async () => {
       const harness = makeHarness({
         sendFails: Option.some(apiFailure(503)),
@@ -874,6 +922,11 @@ describe('magic link binding', () => {
         sendFails: Option.none(),
         expected: (messages) => messages.emailRequired,
       },
+      invalidEmail: {
+        email: 'foo@bar',
+        sendFails: Option.none(),
+        expected: (messages) => messages.invalidEmail,
+      },
       tooManyLinks: {
         email: 'alice@example.com',
         sendFails: Option.some(
@@ -932,6 +985,10 @@ describe('magic link binding', () => {
         {
           en: 'Email is required',
           fr: 'L’adresse e-mail est obligatoire',
+        },
+        {
+          en: 'Enter a valid email address.',
+          fr: 'Saisissez une adresse e-mail valide.',
         },
         {
           en: 'Too many sign-in links were requested. Wait 5 minutes, then try again.',
@@ -1074,27 +1131,50 @@ describe('magic link binding', () => {
     )
 
     it.each([
-      [401, 'Code invalide ou expiré'],
-      [404, 'Code invalide ou expiré'],
-      [400, 'Erreur de l’API (400)'],
+      [401, 'fr', 'Code invalide ou expiré'],
+      [404, 'fr', 'Code invalide ou expiré'],
+      [400, 'fr', 'Code invalide ou expiré'],
+      [400, 'en', 'Invalid or expired code'],
+      [409, 'en', 'Service unavailable. Please try again.'],
+      [503, 'fr', 'Service indisponible. Veuillez réessayer.'],
     ])(
-      'answers an API %s in the language the consent page sent',
-      async (statusCode, message) => {
+      'answers an API %s in the language the consent page sent (%s), without the status',
+      async (statusCode, lang, message) => {
         const harness = makeHarness({
           issueFails: Option.some(apiFailure(statusCode)),
         })
 
         const response = await harness.signIn(authorizationParams, 'magic-1', {
-          language: 'fr',
+          language: lang,
         })
 
         expect(await pageText(response)).toEqual({
           status: 400,
-          lang: 'fr',
+          lang,
           message,
         })
+        expect(await bodyText(response)).not.toContain(`${statusCode}`)
       }
     )
+
+    it('logs an API failure the page does not show, and not a spent code', async () => {
+      const failing = makeHarness({
+        issueFails: Option.some(apiFailure(503)),
+      })
+      const spent = makeHarness({
+        issueFails: Option.some(apiFailure(400)),
+      })
+
+      await failing.signIn(authorizationParams, 'magic-1')
+      await spent.signIn(authorizationParams, 'magic-1')
+
+      const verifyErrors = (logs: ReadonlyArray<string>) =>
+        Arr.filter(logs, (line) => line.includes('GET /verify failed'))
+      expect(verifyErrors(failing.logs)).toEqual([
+        expect.stringContaining('non 2xx status code (503)'),
+      ])
+      expect(verifyErrors(spent.logs)).toEqual([])
+    })
 
     it('says the French failure texts in French', () => {
       expect(

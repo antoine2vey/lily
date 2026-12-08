@@ -35,11 +35,19 @@ describe('errorPage', () => {
       errorPage({ language: 'fr', heading: 'Échec', message: 'Plus tard' })
     ).text()
 
-    expect(html).toContain(
-      '<html lang="fr"><head><meta charset="UTF-8"></head>'
-    )
+    expect(html).toContain('<html lang="fr">')
     expect(html).toContain('<p>Fermez cette fenêtre, puis réessayez.</p>')
     expect(html).not.toContain('<code>')
+  })
+
+  it('lays the page out at the width of the device, as the consent page does', async () => {
+    const html = await HttpServerResponse.toWeb(
+      errorPage({ language: 'en', heading: 'Failed', message: 'Later' })
+    ).text()
+
+    expect(html).toMatch(
+      /<head>.*<meta name="viewport" content="width=device-width, initial-scale=1.0">.*<\/head>/s
+    )
   })
 
   it('answers with the status it is given, as UTF-8 HTML', () => {
