@@ -21,6 +21,7 @@ import {
 } from '@lily/shared/care-log'
 import {
   type EnhancedPlantCreateRequest,
+  type IdempotencyKey,
   Plant,
   type PlantDeathCause,
   PlantDetail,
@@ -108,6 +109,22 @@ export class ApiRefusedError extends Schema.TaggedError<
 type WriteFailure = ExternalServiceError | ApiRefusedError
 
 /**
+ * The plant a create answers. `replayed` is true when the API answered an
+ * earlier create sent with the same Idempotency-Key, and added nothing.
+ */
+export interface PlantCreated {
+  readonly plant: Plant
+  readonly replayed: boolean
+}
+
+const PlantCreatedResponse = Schema.Struct({
+  headers: Schema.Struct({
+    'idempotent-replayed': Schema.optional(Schema.String),
+  }),
+  body: Plant,
+})
+
+/**
  * A wait the API gives for a spent limit, in whole seconds, at most the hour
  * of its longest window. Any other value is no wait at all.
  */
@@ -189,8 +206,9 @@ export interface IApiClient {
   ) => Effect.Effect<PlantDetail, ExternalServiceError, CurrentJwt>
 
   readonly createPlant: (
-    body: EnhancedPlantCreateRequest
-  ) => Effect.Effect<Plant, WriteFailure, CurrentJwt>
+    body: EnhancedPlantCreateRequest,
+    key: IdempotencyKey
+  ) => Effect.Effect<PlantCreated, WriteFailure, CurrentJwt>
 
   readonly getCareLogs: (
     plantId: string,
@@ -550,7 +568,7 @@ export const ApiClientLive = Layer.unwrap(
               ),
           })
 
-        const send =
+        const sendReading =
           <R, E = never>(
             client: HttpClient.HttpClient.With<
               HttpClientError.HttpClientError,
@@ -560,16 +578,23 @@ export const ApiClientLive = Layer.unwrap(
               err: HttpClientError.HttpClientError
             ) => Effect.Effect<never, ExternalServiceError | E> = failWith
           ) =>
-          <S extends Schema.Decoder<unknown>>(schema: S) =>
+          <A>(
+            read: (
+              response: HttpClientResponse.HttpClientResponse
+            ) => Effect.Effect<
+              A,
+              HttpClientError.HttpClientError | Schema.SchemaError
+            >
+          ) =>
           (
             request: HttpClientRequest.HttpClientRequest,
             timeout: Duration.Duration = API_TIMEOUT
-          ): Effect.Effect<S['Type'], ExternalServiceError | E, R> =>
+          ): Effect.Effect<A, ExternalServiceError | E, R> =>
             pipe(
               request,
               client.execute,
               Effect.flatMap(HttpClientResponse.filterStatusOk),
-              Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+              Effect.flatMap(read),
               Effect.catchTags({
                 HttpClientError: onHttpError,
                 SchemaError: (err) =>
@@ -596,6 +621,22 @@ export const ApiClientLive = Layer.unwrap(
                   ),
               })
             )
+
+        const send =
+          <R, E = never>(
+            client: HttpClient.HttpClient.With<
+              HttpClientError.HttpClientError,
+              R
+            >,
+            onHttpError?: (
+              err: HttpClientError.HttpClientError
+            ) => Effect.Effect<never, ExternalServiceError | E>
+          ) =>
+          <S extends Schema.Decoder<unknown>>(schema: S) =>
+            sendReading(
+              client,
+              onHttpError
+            )(HttpClientResponse.schemaBodyJson(schema))
 
         // X-Service-Secret auth
         const internal = send(internalClient)
@@ -644,10 +685,22 @@ export const ApiClientLive = Layer.unwrap(
               `${baseUrl}${API_PREFIX}/plants/${encodeURIComponent(plantId)}`
             ).pipe(authed(PlantDetail), Effect.withSpan('ApiClient.getPlant')),
 
-          createPlant: (body) =>
+          createPlant: (body, key) =>
             HttpClientRequest.post(`${baseUrl}${API_PREFIX}/plants`).pipe(
+              HttpClientRequest.setHeader('idempotency-key', key),
               HttpClientRequest.bodyJsonUnsafe(body),
-              authedWrite(Plant),
+              sendReading(
+                authedClient,
+                refusedWithReason
+              )((response) =>
+                Effect.map(
+                  HttpClientResponse.schemaJson(PlantCreatedResponse)(response),
+                  ({ headers, body }) => ({
+                    plant: body,
+                    replayed: headers['idempotent-replayed'] === 'true',
+                  })
+                )
+              ),
               Effect.withSpan('ApiClient.createPlant')
             ),
 

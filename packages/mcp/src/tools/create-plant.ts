@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { clientFor } from '@lily/mcp/api-access'
 import { FrequencyDays } from '@lily/mcp/tools/definitions'
 import {
@@ -19,7 +20,7 @@ import {
   LUMINOSITY_LUX_VALUES,
   PET_TOXICITY_RATING,
 } from '@lily/shared'
-import { CARE_INTERVAL_MAX_DAYS } from '@lily/shared/plant'
+import { CARE_INTERVAL_MAX_DAYS, IdempotencyKey } from '@lily/shared/plant'
 import { Array, Effect, Match, Option, pipe, Schema } from 'effect'
 
 export class CreatePlantRefusedError extends Schema.TaggedError<
@@ -255,6 +256,35 @@ const uncheckedPetSafety = (petSafe: boolean | undefined): string =>
     )
   )}.`
 
+/**
+ * Hashes the arguments as the model sent them, so a host retry or a repeated
+ * call lands on the plant the first one added. The API scopes keys per user
+ * and keeps them 24 hours.
+ */
+const idempotencyKeyOf = ({
+  name,
+  wateringFrequencyDays,
+  species,
+  petSafe,
+  canopy,
+}: {
+  name: string
+  wateringFrequencyDays: number
+  species?: string
+  petSafe?: boolean
+  canopy?: boolean
+}): IdempotencyKey =>
+  IdempotencyKey.make(
+    `mcp-${createHash('sha256')
+      .update(
+        JSON.stringify([name, wateringFrequencyDays, species, petSafe, canopy])
+      )
+      .digest('hex')}`
+  )
+
+const alreadyAdded = (name: string, plantId: string): string =>
+  `**${escapeInlineMarkdown(name)}** (ID: ${plantId}) was already added by an identical create_plant call, so Lily added nothing. To add another identical plant, call create_plant again with a different name, such as "${escapeInlineMarkdown(name)} 2".`
+
 export const createPlantEffect = Effect.fn('MCP.createPlant')(
   function* (params: {
     name: string
@@ -297,18 +327,21 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
         : Option.none()
     )
 
-    const plant = yield* apiClient
-      .createPlant({
-        name: params.name,
-        wateringFrequencyDays: params.wateringFrequencyDays,
-        luxNeeded: BRIGHT_INDIRECT_LUX,
-        petToxicityRating: petToxicity(params.petSafe),
-        ...Option.match(found, {
-          onNone: () => ({}),
-          onSome: (entry) => careFrom(entry, params.petSafe),
-        }),
-        owner: canopy ? 'canopy' : 'me',
-      })
+    const { plant, replayed } = yield* apiClient
+      .createPlant(
+        {
+          name: params.name,
+          wateringFrequencyDays: params.wateringFrequencyDays,
+          luxNeeded: BRIGHT_INDIRECT_LUX,
+          petToxicityRating: petToxicity(params.petSafe),
+          ...Option.match(found, {
+            onNone: () => ({}),
+            onSome: (entry) => careFrom(entry, params.petSafe),
+          }),
+          owner: canopy ? 'canopy' : 'me',
+        },
+        idempotencyKeyOf(params)
+      )
       .pipe(
         Effect.catchTag('ExternalServiceError', (error) =>
           pipe(
@@ -332,10 +365,22 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
                 })
               )
             ),
+            Match.when(422, () =>
+              Effect.fail(
+                new CreatePlantRefusedError({
+                  message:
+                    'Lily already added a plant from a create_plant call with these arguments in the last 24 hours, so it added nothing. list_plants shows it. To add another identical plant, call create_plant again with a different name.',
+                })
+              )
+            ),
             Match.orElse(() => Effect.fail(error))
           )
         )
       )
+
+    if (replayed) {
+      return { text: alreadyAdded(plant.name, plant.id) }
+    }
 
     return {
       text: Array.join(

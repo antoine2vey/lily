@@ -181,6 +181,8 @@ export default {
   },
   errors: {
     createFailed: 'Failed to create plant. Please try again.',
+    mayBeAdded:
+      'This plant may already be in your collection. Check your plants before you add it again.',
     photoUploadFailed:
       "Plant was created but the photo couldn't upload. You can add it from the plant's page.",
   },

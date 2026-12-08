@@ -113,7 +113,6 @@ export function AddPlantStep({
       setAddingPlantId(plant.id)
       try {
         await createPlant({
-          headers: {},
           payload: catalogPlantToCreateRequest(plant),
         })
         onPlantAdded({

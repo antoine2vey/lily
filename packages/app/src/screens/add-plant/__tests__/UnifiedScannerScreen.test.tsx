@@ -271,5 +271,23 @@ describe('UnifiedScannerScreen', () => {
 
       expect(payload.petToxicityRating).toBe(20)
     })
+
+    it('tells the user the plant may be in their collection when the API refuses a reused key', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+      await quickAddIdentified(null)
+      const { onError } = mockCreatePlant.mock.calls[0][1]
+
+      act(() =>
+        onError({
+          _tag: 'IdempotencyKeyReusedError',
+          message: 'This idempotency key was sent with another request',
+        })
+      )
+
+      expect(alert).toHaveBeenCalledWith(
+        'Error',
+        'This plant may already be in your collection. Check your plants before you add it again.'
+      )
+    })
   })
 })

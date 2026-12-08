@@ -11,7 +11,7 @@ import {
   Rating,
   SubscriptionInfo,
 } from '@lily/shared'
-import { Plant } from '@lily/shared/plant'
+import { IdempotencyKey, Plant } from '@lily/shared/plant'
 import { UserSettings } from '@lily/shared/user'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -103,13 +103,16 @@ describe('MCP API client plant scope', () => {
 
   it('sends the plant owner in the POST /plants body', async () => {
     await run((api) =>
-      api.createPlant({
-        name: 'Fern',
-        wateringFrequencyDays: 7,
-        luxNeeded: 2000,
-        petToxicityRating: Rating.make(100),
-        owner: 'canopy',
-      })
+      api.createPlant(
+        {
+          name: 'Fern',
+          wateringFrequencyDays: 7,
+          luxNeeded: 2000,
+          petToxicityRating: Rating.make(100),
+          owner: 'canopy',
+        },
+        IdempotencyKey.make('key-1')
+      )
     )
 
     expect(requests[0]?.method).toBe('POST')

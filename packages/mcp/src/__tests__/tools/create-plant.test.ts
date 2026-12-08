@@ -1,7 +1,7 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { catalogEntry, servedCatalog } from '@lily/mcp/__tests__/mocks/catalog'
 import { canopyPlant, makePlant } from '@lily/mcp/__tests__/mocks/plant'
-import type { IApiClient } from '@lily/mcp/api-client'
+import type { IApiClient, PlantCreated } from '@lily/mcp/api-client'
 import { Connection } from '@lily/mcp/auth/resolve-user'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import {
@@ -12,6 +12,7 @@ import {
 import {
   CARE_INTERVAL_MAX_DAYS,
   type EnhancedPlantCreateRequest,
+  type Plant,
 } from '@lily/shared/plant'
 import { CATALOG } from '@lily/shared/plant-catalog'
 import { Array, Effect, Layer, Option, pipe, Result, String } from 'effect'
@@ -82,6 +83,8 @@ const callTool = (
     })
   )
 
+const added = (plant: Plant): PlantCreated => ({ plant, replayed: false })
+
 const callCreatePlant = (
   args: Record<string, unknown>,
   createPlant: IApiClient['createPlant'],
@@ -96,7 +99,7 @@ describe('create_plant tool', () => {
       { name: 'Shared Fern', wateringFrequencyDays: 5, canopy: true },
       (body) => {
         sent.push(body)
-        return Effect.succeed(canopyPlant)
+        return Effect.succeed(added(canopyPlant))
       }
     )
 
@@ -120,7 +123,7 @@ describe('create_plant tool', () => {
       { name: 'Monstera', wateringFrequencyDays: 7, petSafe: true },
       (body) => {
         sent.push(body)
-        return Effect.succeed(makePlant())
+        return Effect.succeed(added(makePlant()))
       }
     )
 
@@ -193,7 +196,7 @@ describe('create_plant tool', () => {
       { name: '  Fern  ', wateringFrequencyDays: 7 },
       (body) => {
         sent.push(body)
-        return Effect.succeed(makePlant())
+        return Effect.succeed(added(makePlant()))
       }
     )
 
@@ -207,7 +210,7 @@ describe('create_plant tool', () => {
       { name: ` ${'x'.repeat(100)} `, wateringFrequencyDays: 7 },
       (body) => {
         sent.push(body)
-        return Effect.succeed(makePlant())
+        return Effect.succeed(added(makePlant()))
       }
     )
 
@@ -225,7 +228,7 @@ describe('create_plant tool', () => {
       { name, wateringFrequencyDays: 7 },
       (body) => {
         sent.push(body)
-        return Effect.succeed(makePlant())
+        return Effect.succeed(added(makePlant()))
       }
     )
 
@@ -293,7 +296,7 @@ const recording =
   (sent: EnhancedPlantCreateRequest[]) =>
   (body: EnhancedPlantCreateRequest) => {
     sent.push(body)
-    return Effect.succeed(makePlant({ id: ADDED_ID, name: body.name }))
+    return Effect.succeed(added(makePlant({ id: ADDED_ID, name: body.name })))
   }
 
 const addWithSpecies = async (
@@ -550,7 +553,7 @@ describe('create_plant with a species', () => {
 
     const result = await callCreatePlant(
       { name: 'Fern', wateringFrequencyDays: 5 },
-      () => Effect.succeed(makePlant()),
+      () => Effect.succeed(added(makePlant())),
       catalogAnswering(servedCatalog('en'), queries)
     )
 
@@ -992,4 +995,80 @@ describe('create_plant with a candidate it printed', () => {
     },
     30_000
   )
+})
+
+/**
+ * The API's keyed create: a key sent again with the same body answers the
+ * plant it first added, and a key sent with another body is refused with 422.
+ */
+const keyedApi = () => {
+  const keys: string[] = []
+  const firsts = new Map<string, { body: string; plant: Plant }>()
+  const createPlant: IApiClient['createPlant'] = (body, key) => {
+    keys.push(key)
+    const sent = JSON.stringify(body)
+    const first = firsts.get(key)
+    if (first === undefined) {
+      const plant = makePlant({
+        id: `plant-${firsts.size + 1}`,
+        name: body.name,
+      })
+      firsts.set(key, { body: sent, plant })
+      return Effect.succeed({ plant, replayed: false })
+    }
+    return first.body === sent
+      ? Effect.succeed({ plant: first.plant, replayed: true })
+      : Effect.fail(apiRefusal(422))
+  }
+  return { keys, firsts, createPlant }
+}
+
+describe('create_plant called again', () => {
+  it('adds one plant for two identical calls and says the second added nothing', async () => {
+    const api = keyedApi()
+    const pothos = { name: 'Pothos', wateringFrequencyDays: 7 }
+
+    await callCreatePlant(pothos, api.createPlant)
+    const again = await callCreatePlant(pothos, api.createPlant)
+
+    expect(api.keys).toEqual([api.keys[0], api.keys[0]])
+    expect(api.firsts.size).toBe(1)
+    expect(again).toEqual({
+      isError: false,
+      text: `**Pothos** (ID: plant-1) was already added by an identical create_plant call, so Lily added nothing. To add another identical plant, call create_plant again with a different name, such as "Pothos 2".`,
+    })
+  })
+
+  it.each([
+    ['name', { name: 'Pothos 2' }],
+    ['watering interval', { wateringFrequencyDays: 8 }],
+    ['species', { species: 'Epipremnum aureum' }],
+    ['pet safety', { petSafe: true }],
+    ['owner', { canopy: true }],
+  ])('adds a second plant for a call with another %s', async (_, change) => {
+    const api = keyedApi()
+    const pothos = { name: 'Pothos', wateringFrequencyDays: 7 }
+
+    await callCreatePlant(pothos, api.createPlant)
+    const second = await callCreatePlant(
+      { ...pothos, ...change },
+      api.createPlant
+    )
+
+    expect(new Set(api.keys).size).toBe(2)
+    expect(api.firsts.size).toBe(2)
+    expect(second.text).toContain('Added **')
+  })
+
+  it('refuses a call whose key the API saw with another body', async () => {
+    const result = await callCreatePlant(
+      { name: 'Pothos', wateringFrequencyDays: 7 },
+      () => Effect.fail(apiRefusal(422))
+    )
+
+    expect(result).toEqual({
+      isError: true,
+      text: 'Lily already added a plant from a create_plant call with these arguments in the last 24 hours, so it added nothing. list_plants shows it. To add another identical plant, call create_plant again with a different name.',
+    })
+  })
 })

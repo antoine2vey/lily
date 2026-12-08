@@ -206,7 +206,6 @@ export function ManualAddScheduleScreen() {
   const handleFinish = () => {
     createPlant(
       {
-        headers: {},
         payload: {
           name: basicInfo.name,
           category: basicInfo.category || undefined,
@@ -265,6 +264,12 @@ export function ManualAddScheduleScreen() {
             Match.value(error),
             Match.tag('LimitExceededError', (e) =>
               showPlantLimitAlert(e, t('addPlant:scanner.plantLimitReached'), t)
+            ),
+            Match.tag('IdempotencyKeyReusedError', () =>
+              Alert.alert(
+                t('common:errors.generic'),
+                t('addPlant:errors.mayBeAdded')
+              )
             ),
             Match.orElse(() =>
               Alert.alert(
