@@ -132,8 +132,9 @@ export const oauthConnectionApiCredentials = pgTable(
 
 /**
  * The MCP server's API session per user, shared by every connection, from
- * before `oauthConnectionApiCredentials`. No code reads or writes it. It stays
- * until no running release reads it, and its refresh tokens are app sessions.
+ * before `oauthConnectionApiCredentials`. No code reads or writes it.
+ * `0103_revoke_legacy_mcp_api_sessions.sql` emptied it and ended the app
+ * sessions its refresh tokens held. It stays until #590 drops it.
  */
 export const oauthUserApiCredentials = pgTable('oauth_user_api_credentials', {
   userId: uuid('user_id')
