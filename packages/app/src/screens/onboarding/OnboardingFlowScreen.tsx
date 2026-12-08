@@ -1,4 +1,5 @@
-import { Array as Arr, Effect, Match, Option, pipe, Record } from 'effect'
+import type { UserSettingsUpdateRequest } from '@lily/shared'
+import { Array as Arr, Effect, Match, Option, pipe, Struct } from 'effect'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
@@ -26,23 +27,23 @@ const TIME_MAP: Record<TimeOfDay, string> = {
 
 export async function savePreferences(data: OnboardingData) {
   try {
-    const payload: Record<string, unknown> = {}
-
-    if (data.preferredTime) {
-      payload.notifications = {
-        preferredNotificationTime: TIME_MAP[data.preferredTime],
-      }
+    const payload: UserSettingsUpdateRequest = {
+      ...Option.match(Option.fromNullishOr(data.preferredTime), {
+        onNone: () => ({}),
+        onSome: (time) => ({ preferredNotificationTime: TIME_MAP[time] }),
+      }),
+      ...(data.weatherEnabled && data.latitude && data.longitude
+        ? {
+            weather: {
+              enabled: true,
+              latitude: data.latitude,
+              longitude: data.longitude,
+            },
+          }
+        : {}),
     }
 
-    if (data.weatherEnabled && data.latitude && data.longitude) {
-      payload.weather = {
-        enabled: true,
-        latitude: data.latitude,
-        longitude: data.longitude,
-      }
-    }
-
-    if (Record.keys(payload).length > 0) {
+    if (Struct.keys(payload).length > 0) {
       await apiEffectRunner('users', 'updateUserSettings', {
         payload,
       })
