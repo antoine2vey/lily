@@ -5,6 +5,12 @@ import { LanguageCode, UserRole, UserStatus } from '../user/schema'
 
 export * from './scopes'
 
+/** An address a magic link may go to, once trimmed and lower-cased. */
+export const EmailAddress = Schema.String.check(
+  Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+  Schema.isMaxLength(254)
+)
+
 export const MagicLinkRequest = Schema.Struct({
   email: Schema.String,
   language: Schema.optional(LanguageCode),

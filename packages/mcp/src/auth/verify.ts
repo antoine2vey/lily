@@ -20,7 +20,6 @@ export const FAILURES = {
     sameBrowser:
       'This link must be opened in the same browser where you started connecting. Go back to that browser and request a new link.',
     invalidCode: 'Invalid or expired code',
-    apiError: (status: number) => `API error (${status})`,
     unavailable: 'Service unavailable. Please try again.',
   },
   fr: {
@@ -29,7 +28,6 @@ export const FAILURES = {
     sameBrowser:
       'Ce lien doit être ouvert dans le navigateur où vous avez commencé la connexion. Retournez dans ce navigateur et demandez un nouveau lien.',
     invalidCode: 'Code invalide ou expiré',
-    apiError: (status: number) => `Erreur de l’API (${status})`,
     unavailable: 'Service indisponible. Veuillez réessayer.',
   },
 } satisfies Record<LanguageCode, unknown>
@@ -102,14 +100,15 @@ export const verifyHandler = Effect.gen(function* () {
     ),
     Effect.catchTags({
       SessionScopeMismatch: () => Effect.succeed(failure(failures.unavailable)),
-      ExternalServiceError: ({ statusCode }) =>
-        Effect.succeed(
-          failure(
-            Match.value(statusCode).pipe(
-              Match.when(401, () => failures.invalidCode),
-              Match.when(404, () => failures.invalidCode),
-              Match.when(Match.number, failures.apiError),
-              Match.orElse(() => failures.unavailable)
+      ExternalServiceError: (err) =>
+        Match.value(err.statusCode).pipe(
+          Match.whenOr(400, 401, 404, () =>
+            Effect.succeed(failure(failures.invalidCode))
+          ),
+          Match.orElse(() =>
+            Effect.as(
+              Effect.logError('GET /verify failed', { error: err.message }),
+              failure(failures.unavailable)
             )
           )
         ),
