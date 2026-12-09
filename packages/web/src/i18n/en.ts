@@ -1213,7 +1213,7 @@ export const en = {
           title: 'Scopes',
           list: scopeLines('en'),
         },
-        'A client that asks for no scope gets all seven. Only identify_plant needs photos:write.',
+        'A client that asks for no scope gets all seven. Only identify_plant and set_plant_photo need photos:write.',
       ],
     },
     metadata: {
@@ -1330,6 +1330,11 @@ export const en = {
           tool: 'identify_plant',
           scope: 'photos:write',
           does: "Identifies the plant in a photo you attach in ChatGPT and lists the likely species, so the assistant can add it with create_plant. Each identification counts toward your plan's monthly identifications.",
+        },
+        {
+          tool: 'set_plant_photo',
+          scope: 'photos:write',
+          does: "Makes a photo you attach in ChatGPT the photo of one of your plants, the one the app shows on its card. The assistant uses it after adding a plant from your photo. It uses none of your plan's monthly identifications.",
         },
       ],
     },

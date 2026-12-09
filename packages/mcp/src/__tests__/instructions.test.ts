@@ -1,6 +1,11 @@
 import { startApp } from '@lily/mcp/__tests__/app'
 import { SERVER_INSTRUCTIONS } from '@lily/mcp/instructions'
-import { SearchPlantCatalog } from '@lily/mcp/tools/definitions'
+import {
+  CreatePlant,
+  IdentifyPlant,
+  PHOTO_AFTER_CREATE,
+  SearchPlantCatalog,
+} from '@lily/mcp/tools/definitions'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import { Array, Record } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -66,4 +71,15 @@ describe('server instructions', () => {
     expect(named).toContain('identify_plant')
     expect(Array.difference(named, Record.keys(TOOL_SCOPES))).toEqual([])
   })
+
+  it.each([
+    ['the instructions', SERVER_INSTRUCTIONS],
+    ['the create_plant description', CreatePlant.description ?? ''],
+    ['the identify_plant description', IdentifyPlant.description ?? ''],
+  ])(
+    'send an attached photo to set_plant_photo after create_plant in %s',
+    (_, text) => {
+      expect(text).toContain(PHOTO_AFTER_CREATE)
+    }
+  )
 })

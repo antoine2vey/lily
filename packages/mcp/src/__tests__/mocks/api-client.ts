@@ -54,6 +54,7 @@ export const createMockApiClient = (
     getSubscription: Effect.die(new Error('Not mocked')),
     refreshToken: () => Effect.die(new Error('Not mocked')),
     identifyPlant: () => Effect.die(new Error('Not mocked')),
+    setPlantImage: () => Effect.die(new Error('Not mocked')),
   }
   const client = { ...defaults, ...overrides }
   // A tool or resource run on its own reads its narrowed client.

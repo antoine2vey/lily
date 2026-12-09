@@ -27,9 +27,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const EVERY_TOOL = Array.sort(Record.keys(TOOL_SCOPES), Order.String)
+const FILE_LINK_TOOLS = ['identify_plant', 'set_plant_photo']
 const WITHOUT_FILE_LINKS = Array.filter(
   EVERY_TOOL,
-  (name) => name !== 'identify_plant'
+  (name) => !Array.contains(FILE_LINK_TOOLS, name)
 )
 
 const PHOTO = { image: { download_url: PHOTO_URL, file_id: 'file-1' } }
@@ -92,11 +93,14 @@ describe('tools/list by client feature', () => {
       'a name of control characters',
       { clientInfo: { name: '\u0000\u001b', version: '1.0.0' } },
     ],
-  ])('lists every tool but identify_plant to %s', async (_label, client) => {
-    const tools = await listToolsAs(client)
+  ])(
+    'lists every tool but identify_plant and set_plant_photo to %s',
+    async (_label, client) => {
+      const tools = await listToolsAs(client)
 
-    expect(namesOf(tools)).toEqual(WITHOUT_FILE_LINKS)
-  })
+      expect(namesOf(tools)).toEqual(WITHOUT_FILE_LINKS)
+    }
+  )
 })
 
 // Effect refuses an initialize without clientInfo, so no such session lists

@@ -8,7 +8,9 @@ import { Effect, Option } from 'effect'
 /**
  * `PUT /plants/:id` opens to `plants:write`, whose consent text names editing
  * a plant and not uploading a photo, which `photos:write` covers. So a
- * connection may change the plant but not send its picture. The app may.
+ * connection may change the plant but not send its picture here. It sends
+ * the picture to `PUT /plants/:id/image` (`setPlantImage`), which opens to
+ * `photos:write`. The app may send it here.
  */
 export const imageWithinGrant = <Image>(
   image: Image | undefined

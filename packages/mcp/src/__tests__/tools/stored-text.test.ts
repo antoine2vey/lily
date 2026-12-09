@@ -98,6 +98,22 @@ const CASES: ReadonlyArray<
       },
     },
   ],
+  ...Array.map(
+    ['download_url', 'file_id', 'mime_type', 'file_name'],
+    (field): (typeof CASES)[number] => [
+      'set_plant_photo',
+      `image.${field}`,
+      ['setPlantImage'],
+      {
+        plantId: PLANT_ID,
+        image: {
+          download_url: 'https://files.example/a.jpg',
+          file_id: 'file-1',
+          [field]: NUL,
+        },
+      },
+    ]
+  ),
 ]
 
 /** Inputs whose own format (a day, a time of day) already refuses U+0000. */

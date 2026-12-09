@@ -30,6 +30,7 @@ export const CLIENT_METHODS = {
   'vacation.cancelVacation': 'cancelVacation',
   'users.updateUserSettings': 'updateReminders',
   'plants.aiIdentify': 'identifyPlant',
+  'plants.setPlantImage': 'setPlantImage',
 } as const satisfies { readonly [E in McpEndpoint]: keyof IApiClient }
 
 export const API_ACCESS = { ...TOOL_ACCESS, ...RESOURCE_ACCESS }

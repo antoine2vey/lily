@@ -95,6 +95,16 @@ const cases: ReadonlyArray<{
     deadline: Duration.seconds(100),
   },
   {
+    name: 'authed setPlantImage',
+    call: (api) =>
+      api.setPlantImage('3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f', {
+        bytes: Uint8Array.from([0xff, 0xd8, 0xff]),
+        contentType: 'image/jpeg',
+        extension: 'jpg',
+      }),
+    deadline: Duration.seconds(60),
+  },
+  {
     name: 'unauthenticated refreshToken',
     call: (api) => api.refreshToken('refresh'),
     deadline: Duration.seconds(15),

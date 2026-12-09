@@ -19,7 +19,7 @@ exports[`GET /consent > the words of the page > renders the English page 1`] = `
       <li>Read your plants and rooms, their photos, care schedules and care history, what is due or overdue, and search the plant catalog <code>plants:read</code></li>
       <li>Log a care action, add and edit a plant, look up its species in the plant catalog, and create a room <code>plants:write</code></li>
       <li>Delete a plant, mark a plant as dead, and delete a care log <code>plants:delete</code></li>
-      <li>Identify a plant from a photo, which uses one of your monthly plant identifications <code>photos:write</code></li>
+      <li>Set the photo of one of your plants, and identify a plant from a photo, which uses one of your monthly plant identifications <code>photos:write</code></li>
       <li>Search Lily&#39;s plant care knowledge base <code>knowledge:read</code></li>
       <li>Read your profile, your settings, your vacation and your subscription plan <code>account:read</code></li>
       <li>Change your reminder settings and your vacation <code>account:write</code></li>
@@ -109,7 +109,7 @@ exports[`GET /consent > the words of the page > renders the French page 1`] = `
       <li>Lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes <code>plants:read</code></li>
       <li>Noter un soin, ajouter et modifier une plante, chercher son espèce dans le catalogue de plantes, et créer une pièce <code>plants:write</code></li>
       <li>Supprimer une plante, la déclarer morte, et supprimer un soin noté <code>plants:delete</code></li>
-      <li>Identifier une plante à partir d’une photo, ce qui utilise une de vos identifications de plantes du mois <code>photos:write</code></li>
+      <li>Changer la photo d’une de vos plantes, et identifier une plante à partir d’une photo, ce qui utilise une de vos identifications de plantes du mois <code>photos:write</code></li>
       <li>Chercher dans la base de connaissances de Lily <code>knowledge:read</code></li>
       <li>Lire votre profil, vos réglages, vos vacances et votre abonnement <code>account:read</code></li>
       <li>Modifier vos réglages de rappels et vos vacances <code>account:write</code></li>

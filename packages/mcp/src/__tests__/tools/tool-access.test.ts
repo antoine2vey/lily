@@ -118,6 +118,9 @@ const BODIES: Record<McpEndpoint, unknown> = {
     Schema.toCodecJson(SubscriptionInfo)
   )(subscription(FREE_TIER)),
   'plants.aiIdentify': identification(),
+  'plants.setPlantImage': Schema.encodeSync(Schema.toCodecJson(Plant))(
+    makePlant()
+  ),
 }
 
 /** Arguments that reach every branch of each tool that calls the API. */
@@ -152,6 +155,12 @@ const CASES: {
   undo_care_log: [{ plantId: PLANT_ID, careLogId: CARE_LOG_ID }],
   delete_plant: [{ plantId: PLANT_ID }],
   identify_plant: [{ image: { download_url: PHOTO_URL, file_id: 'file-1' } }],
+  set_plant_photo: [
+    {
+      plantId: PLANT_ID,
+      image: { download_url: PHOTO_URL, file_id: 'file-1' },
+    },
+  ],
 }
 
 const routeMatches = (route: string, method: string, path: string) => {

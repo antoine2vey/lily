@@ -82,6 +82,7 @@ export const ENDPOINT_SCOPES: Readonly<
     careMultiplePlants: 'app-only',
     getPlant: 'plants:read',
     updatePlant: 'plants:write',
+    setPlantImage: 'photos:write',
     deletePlant: 'plants:delete',
     markPlantDead: 'plants:delete',
     revivePlant: 'app-only',
