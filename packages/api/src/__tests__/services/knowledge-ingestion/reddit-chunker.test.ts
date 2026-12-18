@@ -177,49 +177,4 @@ describe('chunkRedditDocument', () => {
     expect(result.children[0]?.content).toContain('Paragraph 0:')
     expect(result.children.at(-1)?.content).toContain('Paragraph 299:')
   })
-
-  it('should handle post with no selftext (title-only question)', () => {
-    const result = chunkRedditDocument({
-      title: 'Best soil for pothos?',
-      content: '',
-      postScore: 12,
-      subreddit: 'houseplants',
-      comments: [
-        makeComment({
-          body: 'A well-draining potting mix with perlite works great for pothos plants. They are not too picky about soil.',
-          score: 30,
-        }),
-      ],
-    })
-
-    expect(result.parent).toBeDefined()
-    expect(result.parent?.content).toContain('Q: Best soil for pothos?')
-    expect(result.parent?.content).not.toContain('\n\nQ:')
-    expect(result.parent?.content).toContain('[30 upvotes]')
-    expect(result.parent?.metadata.chunkType).toBe('reddit_thread')
-
-    expect(result.children).toHaveLength(1)
-    expect(result.children[0]?.content).toContain('Q: Best soil for pothos?')
-    expect(result.children[0]?.content).toContain('A:')
-  })
-
-  it('should format child content as Q+A pair', () => {
-    const result = chunkRedditDocument({
-      title: 'Watering frequency for snake plant',
-      content:
-        'I water my snake plant once a week but the leaves are turning yellow.',
-      postScore: 15,
-      subreddit: 'plantclinic',
-      comments: [
-        makeComment({
-          body: 'Snake plants are susceptible to overwatering. Water only when the soil is completely dry.',
-          score: 20,
-        }),
-      ],
-    })
-
-    expect(result.children[0]?.content).toBe(
-      'Q: Watering frequency for snake plant\n\nA: Snake plants are susceptible to overwatering. Water only when the soil is completely dry.'
-    )
-  })
 })

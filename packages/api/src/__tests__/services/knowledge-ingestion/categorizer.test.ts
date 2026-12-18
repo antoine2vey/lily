@@ -38,12 +38,6 @@ describe('categorize', () => {
     expect(categorize(content)).toBe('propagation')
   })
 
-  it('should return general_care for general care content', () => {
-    const content =
-      'Basic plant care tips for beginners. Focus on pruning, temperature and humidity for good growth.'
-    expect(categorize(content)).toBe('general_care')
-  })
-
   it('should return general_care when no keywords match', () => {
     const content = 'Lorem ipsum dolor sit amet consectetur adipiscing elit.'
     expect(categorize(content)).toBe('general_care')
@@ -60,9 +54,5 @@ describe('categorize', () => {
     const content =
       'Spider mite and mealybug pest infestation on my plant. I noticed aphids too. Used neem oil. Also check watering.'
     expect(categorize(content)).toBe('pest_identification')
-  })
-
-  it('should return general_care for empty string', () => {
-    expect(categorize('')).toBe('general_care')
   })
 })

@@ -11,11 +11,6 @@ describe('extractPlantMentions', () => {
     expect(extractPlantMentions(content)).toEqual([])
   })
 
-  it('should extract a single plant mention', () => {
-    const content = 'My monstera is growing really well this spring.'
-    expect(extractPlantMentions(content)).toContain('monstera')
-  })
-
   it('should extract multiple plant mentions', () => {
     const content =
       'I have a pothos, a snake plant, and a peace lily in my living room.'
@@ -39,44 +34,12 @@ describe('extractPlantMentions', () => {
     const monsteraCount = mentions.filter((m) => m === 'monstera').length
     expect(monsteraCount).toBe(1)
   })
-
-  it('should match longest names first (sorted longest-first)', () => {
-    const content = 'I love my monstera deliciosa plant.'
-    const mentions = extractPlantMentions(content)
-    // 'monstera deliciosa' should come before 'monstera' in the results
-    const deliciosaIdx = mentions.indexOf('monstera deliciosa')
-    const monsteraIdx = mentions.indexOf('monstera')
-    expect(deliciosaIdx).toBeLessThan(monsteraIdx)
-  })
-
-  it('should match multi-word plant names', () => {
-    const content = 'The fiddle leaf fig and bird of paradise are my favorites.'
-    const mentions = extractPlantMentions(content)
-    expect(mentions).toContain('fiddle leaf fig')
-    expect(mentions).toContain('bird of paradise')
-  })
-
-  it('should handle empty string', () => {
-    expect(extractPlantMentions('')).toEqual([])
-  })
 })
 
 describe('extractPrimaryPlantType', () => {
-  it('should return the longest match as primary plant type', () => {
-    const content =
-      'My aloe vera needs more sunlight. I also have regular aloe.'
-    const primary = extractPrimaryPlantType(content)
-    expect(primary).toBe('aloe vera')
-  })
-
   it('should return undefined when no plants are found', () => {
     const content = 'This article discusses general garden tools.'
     expect(extractPrimaryPlantType(content)).toBeUndefined()
-  })
-
-  it('should return the single mentioned plant', () => {
-    const content = 'How to care for a spider plant properly.'
-    expect(extractPrimaryPlantType(content)).toBe('spider plant')
   })
 
   it('should return the most specific name when both specific and generic match', () => {

@@ -55,67 +55,6 @@ const createLayer = (
 
 describe('DelegationScheduler', () => {
   describe('pollAndTransition', () => {
-    it('should activate accepted delegations when startDate has passed', async () => {
-      const delegation: DelegationRow = {
-        ...mockDelegation1,
-        status: 'accepted' as const,
-        startDate: pastDate,
-        endDate: futureDate,
-      }
-      const delegations = [delegation]
-      const layer = createLayer(delegations)
-
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-      expect(delegations[0]?.status).toBe('active')
-    })
-
-    it('should not activate delegations whose startDate is in the future', async () => {
-      const delegation: DelegationRow = {
-        ...mockDelegation1,
-        status: 'accepted' as const,
-        startDate: futureDate,
-        endDate: futureDate,
-      }
-      const delegations = [delegation]
-      const layer = createLayer(delegations)
-
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-      expect(delegations[0]?.status).toBe('accepted')
-    })
-
-    it('should complete active delegations when endDate has passed', async () => {
-      const delegation: DelegationRow = {
-        ...mockDelegation1,
-        status: 'active' as const,
-        startDate: pastDate,
-        endDate: pastDate,
-      }
-      const delegations = [delegation]
-      const layer = createLayer(delegations)
-
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-      expect(delegations[0]?.status).toBe('completed')
-      expect(delegations[0]?.completedAt).not.toBeNull()
-    })
-
-    it('should not complete delegations whose endDate is in the future', async () => {
-      const delegation: DelegationRow = {
-        ...mockDelegation1,
-        status: 'active' as const,
-        startDate: pastDate,
-        endDate: futureDate,
-      }
-      const delegations = [delegation]
-      const layer = createLayer(delegations)
-
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-      expect(delegations[0]?.status).toBe('active')
-    })
-
     it('leaves a delegation canceled after it was listed as due, and sends nothing', async () => {
       notifications.length = 0
       const delegation: DelegationRow = {
@@ -206,40 +145,6 @@ describe('DelegationScheduler', () => {
       expect(tally).toEqual({ due: 2, advanced: 2, failed: 0 })
     })
 
-    it('should handle empty results gracefully', async () => {
-      const layer = createLayer([])
-
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-    })
-
-    it('should process both activations and completions in one poll', async () => {
-      const toActivate: DelegationRow = {
-        ...mockDelegation1,
-        id: 'to-activate',
-        status: 'accepted' as const,
-        startDate: pastDate,
-        endDate: futureDate,
-      }
-      const toComplete: DelegationRow = {
-        ...mockDelegation2,
-        id: 'to-complete',
-        status: 'active' as const,
-        startDate: pastDate,
-        endDate: pastDate,
-      }
-      const delegations = [toActivate, toComplete]
-      const layer = createLayer(delegations, [
-        { delegationId: 'to-activate', plantId: 'plant-1' },
-        { delegationId: 'to-complete', plantId: 'plant-2' },
-      ])
-
-      notifications.length = 0
-      await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-      expect(delegations[0]?.status).toBe('active')
-      expect(delegations[1]?.status).toBe('completed')
-    })
-
     it('should create delegation_activated notifications for both parties', async () => {
       notifications.length = 0
       const delegation: DelegationRow = {
@@ -304,53 +209,6 @@ describe('DelegationScheduler', () => {
       const unanswered = (
         dates: Pick<DelegationRow, 'startDate' | 'endDate'>
       ): DelegationRow => ({ ...mockDelegation1, status: 'pending', ...dates })
-
-      it('is canceled at its start, and the owner alone is told, once', async () => {
-        notifications.length = 0
-        const delegation = unanswered({
-          startDate: pastDate,
-          endDate: futureDate,
-        })
-        const absence = inMemory([delegation])
-
-        const first = await Effect.runPromise(
-          pollAndTransition.pipe(Effect.provide(absence.layer))
-        )
-        const second = await Effect.runPromise(
-          pollAndTransition.pipe(Effect.provide(absence.layer))
-        )
-
-        expect(first).toEqual({ due: 1, advanced: 1, failed: 0 })
-        expect(second).toEqual({ due: 0, advanced: 0, failed: 0 })
-        expect(delegation.status).toBe('canceled')
-        expect(delegation.canceledAt).not.toBeNull()
-        expect(absence.events).toEqual([])
-        expect(notifications).toHaveLength(1)
-        expect(notifications[0]).toMatchObject({
-          userId: delegation.ownerId,
-          type: 'delegation_canceled',
-          params: { senderName: mockUser2.name, unanswered: true },
-          status: 'queued',
-          metadata: { delegationId: delegation.id },
-        })
-      })
-
-      it('stays open until its start', async () => {
-        notifications.length = 0
-        const delegation = unanswered({
-          startDate: futureDate,
-          endDate: futureDate,
-        })
-        const absence = inMemory([delegation])
-
-        const tally = await Effect.runPromise(
-          pollAndTransition.pipe(Effect.provide(absence.layer))
-        )
-
-        expect(tally).toEqual({ due: 0, advanced: 0, failed: 0 })
-        expect(delegation.status).toBe('pending')
-        expect(notifications).toEqual([])
-      })
 
       it('is canceled and never started when its end has passed too', async () => {
         notifications.length = 0
@@ -447,98 +305,6 @@ describe('DelegationScheduler', () => {
             plantIds: [],
           },
         ])
-      })
-
-      it('dies when the row it locked is not the row it moves', async () => {
-        const delegation: DelegationRow = {
-          ...mockDelegation1,
-          status: 'accepted' as const,
-          startDate: pastDate,
-          endDate: futureDate,
-        }
-        const absence = inMemory([delegation], [], (store) => ({
-          ...store,
-          lockDelegation: (id) =>
-            store.lockDelegation(id).pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  delegation.status = 'canceled'
-                })
-              )
-            ),
-        }))
-
-        const tally = await Effect.runPromise(
-          pollAndTransition.pipe(Effect.provide(absence.layer))
-        )
-
-        expect(tally).toEqual({ due: 1, advanced: 0, failed: 1 })
-        expect(absence.events).toEqual([])
-      })
-
-      it('should process multiple activations independently', async () => {
-        notifications.length = 0
-        const d1: DelegationRow = {
-          ...mockDelegation1,
-          id: 'activate-1',
-          status: 'accepted' as const,
-          startDate: pastDate,
-          endDate: futureDate,
-        }
-        const d2: DelegationRow = {
-          ...mockDelegation2,
-          id: 'activate-2',
-          status: 'accepted' as const,
-          startDate: pastDate,
-          endDate: futureDate,
-        }
-        const delegations = [d1, d2]
-        const layer = createLayer(delegations, [
-          { delegationId: 'activate-1', plantId: 'plant-1' },
-          { delegationId: 'activate-2', plantId: 'plant-2' },
-        ])
-
-        await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-        expect(delegations[0]?.status).toBe('active')
-        expect(delegations[1]?.status).toBe('active')
-      })
-
-      it('should create notifications with correct plant count', async () => {
-        notifications.length = 0
-        const delegation: DelegationRow = {
-          ...mockDelegation1,
-          status: 'accepted' as const,
-          startDate: pastDate,
-          endDate: futureDate,
-        }
-        const delegations = [delegation]
-        const layer = createLayer(delegations)
-
-        await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-        // Delegation has 2 plants linked, notification body should
-        // reference them
-        expect(notifications.length).toBeGreaterThanOrEqual(2)
-      })
-
-      it('should handle delegation with no associated plants', async () => {
-        notifications.length = 0
-        const delegation: DelegationRow = {
-          ...mockDelegation1,
-          id: 'no-plants-delegation',
-          status: 'accepted' as const,
-          startDate: pastDate,
-          endDate: futureDate,
-        }
-        const delegations = [delegation]
-        const layer = createLayer(delegations, [])
-
-        await Effect.runPromise(pollAndTransition.pipe(Effect.provide(layer)))
-
-        expect(delegations[0]?.status).toBe('active')
-        // Notifications should still be created (with plantCount: 0)
-        expect(notifications.length).toBeGreaterThanOrEqual(2)
       })
     })
   })

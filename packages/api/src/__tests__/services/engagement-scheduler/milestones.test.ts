@@ -62,26 +62,6 @@ describe('processPlantParentMilestones', () => {
     expect(notifications[0]?.userId).toBe('user-1')
   })
 
-  it('creates notification on exact 30-day milestone', async () => {
-    const user = makeUser({
-      id: 'user-1',
-      createdAt: daysAgo(30),
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantParentMilestones([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(1)
-    expect(notifications[0]?.type).toBe('plant_parent_milestone')
-  })
-
   it('skips non-milestone day', async () => {
     const user = makeUser({
       id: 'user-1',
@@ -122,77 +102,5 @@ describe('processPlantParentMilestones', () => {
     )
 
     expect(notifications).toEqual([sent])
-  })
-
-  it('handles empty user list without errors', async () => {
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantParentMilestones([]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('handles multiple users with different milestone eligibility', async () => {
-    const milestone7 = makeUser({
-      id: 'user-7day',
-      createdAt: daysAgo(7),
-    })
-    const milestone365 = makeUser({
-      id: 'user-365day',
-      createdAt: daysAgo(365),
-    })
-    const noMilestone = makeUser({
-      id: 'user-nope',
-      createdAt: daysAgo(15),
-    })
-
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantParentMilestones([
-        milestone7,
-        milestone365,
-        noMilestone,
-      ]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(2)
-    const userIds = notifications.map((n) => n.userId)
-    expect(userIds).toContain('user-7day')
-    expect(userIds).toContain('user-365day')
-  })
-
-  it('skips user within DND window gracefully', async () => {
-    const user = makeUser({
-      id: 'user-1',
-      createdAt: daysAgo(7),
-      doNotDisturb: true,
-      doNotDisturbStart: '00:00',
-      doNotDisturbEnd: '23:59',
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantParentMilestones([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
   })
 })

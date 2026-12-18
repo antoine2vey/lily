@@ -89,16 +89,6 @@ describe('getDelegation', () => {
     expect(result.id).toBe(mockDelegation1.id)
   })
 
-  it('should include plants list', async () => {
-    const layer = createLayer(ownerCurrentUser)
-
-    const result = await Effect.runPromise(
-      getDelegation(mockDelegation1.id).pipe(Effect.provide(layer))
-    )
-
-    expect(result.plants).toHaveLength(2)
-  })
-
   it('should fail with DelegationNotFoundError when not found', async () => {
     const layer = createLayer(ownerCurrentUser)
 

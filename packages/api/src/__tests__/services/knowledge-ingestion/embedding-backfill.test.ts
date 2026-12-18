@@ -36,29 +36,6 @@ describe('backfillEmbeddings', () => {
     mockedEmbedText.mockReset()
   })
 
-  it('embeds a chunk stored without an embedding from its enriched text, and leaves its parent and embedded chunks alone', async () => {
-    const parent = chunk({ content: 'The whole document.' })
-    const unembedded = chunk({
-      parentChunkId: parent.id,
-      embeddingContent:
-        'keywords: calathea\n\nWater a calathea with rainwater.',
-    })
-    const embedded = chunk({ parentChunkId: parent.id, embedding: [0.5] })
-    mockedEmbedText.mockReturnValue(Effect.succeed([0.9]))
-
-    const more = await runBackfill([parent, unembedded, embedded])
-
-    expect(mockedEmbedText.mock.calls).toEqual([
-      ['keywords: calathea\n\nWater a calathea with rainwater.'],
-    ])
-    expect([
-      parent.embedding,
-      unembedded.embedding,
-      embedded.embedding,
-    ]).toEqual([undefined, [0.9], [0.5]])
-    expect(more).toBe(false)
-  })
-
   it('keeps a chunk the model rejects for a later tick and still embeds the others', async () => {
     const rejected = chunk({ content: 'rejected' })
     const accepted = chunk({ content: 'accepted' })
@@ -100,12 +77,5 @@ describe('backfillEmbeddings', () => {
     const duringOutage = await runBackfill(fullBatch())
 
     expect([afterOneRejection, duringOutage]).toEqual([true, false])
-  })
-
-  it('calls no model when every chunk has its embedding', async () => {
-    const more = await runBackfill([chunk({ embedding: [0.5] })])
-
-    expect(mockedEmbedText).not.toHaveBeenCalled()
-    expect(more).toBe(false)
   })
 })

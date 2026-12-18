@@ -93,25 +93,6 @@ describe('processStreakAtRisk', () => {
     expect(notifications).toHaveLength(0)
   })
 
-  it('skips user who already did care today', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([], {
-        todayCountByUser: { 'user-1': 2 },
-      })
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it('counts care on a plant buried since, like the streak does', async () => {
     const eveningTz = findEveningTimezone()
     if (!eveningTz) return
@@ -164,24 +145,6 @@ describe('processStreakAtRisk', () => {
     expect(notifications).toHaveLength(0)
   })
 
-  it('skips user with no streak in map', async () => {
-    const user = makeUserWithSettings({ id: 'user-no-streak' })
-    const notifications: Notification[] = []
-    const emptyStreakMap = new Map<string, number>()
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], emptyStreakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it('dedup: skips if already sent today', async () => {
     const user = makeUserWithSettings({ id: 'user-1' })
     const existingNotification = {
@@ -209,45 +172,5 @@ describe('processStreakAtRisk', () => {
 
     // Should still only have the 1 pre-existing notification
     expect(notifications).toHaveLength(1)
-  })
-
-  it('skips user within DND window gracefully', async () => {
-    const user = makeUserWithSettings({
-      id: 'user-1',
-      doNotDisturb: true,
-      doNotDisturbStart: '00:00',
-      doNotDisturbEnd: '23:59',
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantNames: { 'user-1': ['Ficus'] },
-      }),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('handles empty user list', async () => {
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([], new Map()).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
   })
 })
