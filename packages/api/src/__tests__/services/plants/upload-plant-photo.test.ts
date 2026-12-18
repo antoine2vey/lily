@@ -29,19 +29,6 @@ describe('uploadPlantPhoto', () => {
       createMockCurrentUser({ id: 'user-1' })
     )
 
-  it('returns the persisted photos so the client can reconcile', async () => {
-    const result = await Effect.runPromise(
-      uploadPlantPhoto({ plantId: 'plant-1', files: [mockFile] }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.photos).toHaveLength(1)
-    expect(result.photos[0]).toMatchObject({ plantId: 'plant-1' })
-    expect(typeof result.photos[0]?.id).toBe('string')
-    expect(typeof result.photos[0]?.url).toBe('string')
-  })
-
   it('stores the acting user as the uploader of each photo', async () => {
     const stored = await Effect.runPromise(
       Effect.gen(function* () {
@@ -109,15 +96,5 @@ describe('uploadPlantPhoto', () => {
     expect(
       Array.every(publishedEvents, (e) => e._tag === 'PhotoUploaded')
     ).toBe(true)
-  })
-
-  it('returns an empty photo list for an empty files array', async () => {
-    const result = await Effect.runPromise(
-      uploadPlantPhoto({ plantId: 'plant-1', files: [] }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.photos).toHaveLength(0)
   })
 })

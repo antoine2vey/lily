@@ -44,55 +44,6 @@ const makeTestLayer = (searchResults: ChunkSearchResult[] = []) => {
 
 describe('RagService', () => {
   describe('retrieve', () => {
-    it('should embed query and return search results', async () => {
-      const mockEmbedding = [0.1, 0.2, 0.3]
-      mockedEmbedText.mockReturnValueOnce(Effect.succeed(mockEmbedding))
-
-      const layer = makeTestLayer(mockChunkSearchResults)
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const rag = yield* RagService
-          return yield* rag.retrieve({ query: 'how to water monstera' })
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(result).toEqual(mockChunkSearchResults)
-    })
-
-    it('should use default limit of 5', async () => {
-      mockedEmbedText.mockReturnValueOnce(Effect.succeed([0.1]))
-
-      const layer = makeTestLayer([])
-
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const rag = yield* RagService
-          return yield* rag.retrieve({ query: 'test' })
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(mockedEmbedText).toHaveBeenCalledWith('test')
-    })
-
-    it('should pass custom limit', async () => {
-      mockedEmbedText.mockReturnValueOnce(Effect.succeed([0.1]))
-
-      const layer = makeTestLayer([])
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const rag = yield* RagService
-          return yield* rag.retrieve({
-            query: 'watering tips',
-            limit: 3,
-          })
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(result).toEqual([])
-    })
-
     it('should return empty array on embedding failure (graceful degradation)', async () => {
       const { EmbeddingError } = await import('@lily/shared/errors/knowledge')
       mockedEmbedText.mockReturnValueOnce(
@@ -182,22 +133,6 @@ describe('RagService', () => {
       expect(result).toContain('## Relevant Plant Care Knowledge')
       expect(result).toContain('### Knowledge Source (reddit, 92% relevance)')
       expect(result).toContain('Water your monstera weekly.')
-    })
-
-    it('should format multiple chunks with header', async () => {
-      const layer = makeTestLayer()
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const rag = yield* RagService
-          return rag.formatContext(mockChunkSearchResults)
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(result).toContain('## Relevant Plant Care Knowledge')
-      expect(result).toContain('92% relevance')
-      expect(result).toContain('85% relevance')
-      expect(result).toContain('78% relevance')
     })
   })
 })

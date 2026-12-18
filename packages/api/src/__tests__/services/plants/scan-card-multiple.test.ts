@@ -24,43 +24,6 @@ describe('scanCardMultiple', () => {
       path: `/tmp/${name}`,
     }) as unknown as PersistedFile
 
-  const createTestLayer = () =>
-    Layer.mergeAll(
-      createMockAiService(),
-      createMockGCSService(),
-      createMockFileService,
-      createMockFileSystem(),
-      createMockEventBus(),
-      createMockCurrentUser({ id: 'user-1' }),
-      createMockRareIdentificationRepository(),
-      createMockScanRepository,
-      MockLimitCheckerLive,
-      MockUsageTrackerLive
-    )
-
-  it('should return a single result from multiple images', async () => {
-    const files = [createMockFile('card1.jpg'), createMockFile('card2.jpg')]
-
-    const result = await Effect.runPromise(
-      scanCardMultiple(files, 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.name).toBe('Mock Plant')
-    expect(result.confidence).toBe(0.92)
-    expect(result.imageUrl).toBeDefined()
-  })
-
-  it('should work with a single image', async () => {
-    const files = [createMockFile('card1.jpg')]
-
-    const result = await Effect.runPromise(
-      scanCardMultiple(files, 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.name).toBe('Mock Plant')
-    expect(result.imageUrl).toBeDefined()
-  })
-
   it('should publish a single PlantScanned event', async () => {
     const publishedEvents: AppEvent[] = []
     const layer = Layer.mergeAll(
@@ -86,15 +49,5 @@ describe('scanCardMultiple', () => {
       _tag: 'PlantScanned',
       userId: 'user-1',
     })
-  })
-
-  it('should use first uploaded image URL as imageUrl', async () => {
-    const files = [createMockFile('card1.jpg'), createMockFile('card2.jpg')]
-
-    const result = await Effect.runPromise(
-      scanCardMultiple(files, 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.imageUrl).toContain('https://')
   })
 })

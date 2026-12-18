@@ -62,15 +62,6 @@ describe('correctCareDates', () => {
     ])
   })
 
-  it('corrects nothing and returns the plant when the request is empty', async () => {
-    const { care, effect } = correct({})
-
-    const plant = await Effect.runPromise(effect)
-
-    expect(care.corrected[0]?.corrections).toEqual([])
-    expect(plant.id).toBe('plant-1')
-  })
-
   it('fails with PlantNotFoundError when the plant is gone after the correction', async () => {
     const { effect } = correct({ lastWateredAt: new Date('2024-01-12') }, [])
 

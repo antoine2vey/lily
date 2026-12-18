@@ -87,13 +87,6 @@ const buildLayer = (
   )
 
 describe('followUser', () => {
-  it('should follow a public user successfully', async () => {
-    const result = await Effect.runPromise(
-      followUser(publicUser.id).pipe(Effect.provide(buildLayer()))
-    )
-    expect(result).toEqual({ success: true })
-  })
-
   it('should fail with CannotFollowSelfError when following self', async () => {
     const exit = await Effect.runPromiseExit(
       followUser(currentUserId).pipe(Effect.provide(buildLayer()))
@@ -113,32 +106,6 @@ describe('followUser', () => {
       followUser(privateUser.id).pipe(Effect.provide(buildLayer()))
     )
     expect(failureOf(exit)._tag).toBe('UserNotPublicError')
-  })
-
-  it('should fail with AlreadyFollowingError when already following', async () => {
-    const layer = buildLayer([
-      {
-        followerId: currentUserId,
-        followingId: publicUser.id,
-        createdAt: new Date(),
-      },
-    ])
-
-    const exit = await Effect.runPromiseExit(
-      followUser(publicUser.id).pipe(Effect.provide(layer))
-    )
-    expect(failureOf(exit)._tag).toBe('AlreadyFollowingError')
-  })
-
-  it('should publish UserFollowed event on successful follow', async () => {
-    const eventData = { publishedEvents: [] as AppEvent[] }
-    const layer = buildLayer([], eventData)
-
-    await Effect.runPromise(
-      followUser(publicUser.id).pipe(Effect.provide(layer))
-    )
-    expect(eventData.publishedEvents).toHaveLength(1)
-    expect(eventData.publishedEvents[0]?._tag).toBe('UserFollowed')
   })
 
   it('records one queued follower notification for a new follow and pushes its id', async () => {

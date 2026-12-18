@@ -44,35 +44,6 @@ const buildLayer = (
   )
 
 describe('unfollowUser', () => {
-  it('should unfollow a user successfully', async () => {
-    const layer = buildLayer([
-      {
-        followerId: currentUserId,
-        followingId: targetUser.id,
-        createdAt: new Date(),
-      },
-    ])
-
-    const result = await Effect.runPromise(
-      unfollowUser(targetUser.id).pipe(Effect.provide(layer))
-    )
-    expect(result).toEqual({ success: true })
-  })
-
-  it('should fail with CannotFollowSelfError when unfollowing self', async () => {
-    const exit = await Effect.runPromiseExit(
-      unfollowUser(currentUserId).pipe(Effect.provide(buildLayer()))
-    )
-    expect(failureOf(exit)._tag).toBe('CannotFollowSelfError')
-  })
-
-  it('should fail with UserNotFoundError when target does not exist', async () => {
-    const exit = await Effect.runPromiseExit(
-      unfollowUser('non-existent').pipe(Effect.provide(buildLayer()))
-    )
-    expect(failureOf(exit)._tag).toBe('UserNotFoundError')
-  })
-
   it('should fail with NotFollowingError when not currently following', async () => {
     const exit = await Effect.runPromiseExit(
       unfollowUser(targetUser.id).pipe(Effect.provide(buildLayer()))

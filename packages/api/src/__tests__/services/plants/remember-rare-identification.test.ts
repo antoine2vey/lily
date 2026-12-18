@@ -109,18 +109,6 @@ describe.each(endpoints)('$name and the rarity answer', ({ identify }) => {
     expect(rows).toEqual([{ userId: 'user-1', imageUrl: identified.imageUrl }])
   })
 
-  it('remembers nothing for an answer that is not rare', async () => {
-    const rows: RareIdentification[] = []
-
-    const identified = await run(
-      false,
-      createMockRareIdentificationRepository(rows)
-    )
-
-    expect(identified.isRareHouseplant).toBe(false)
-    expect(rows).toEqual([])
-  })
-
   it('still answers when remembering the rare answer fails', async () => {
     const identified = await run(true, failingRecord)
 

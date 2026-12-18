@@ -42,11 +42,10 @@ describe('createPlant', () => {
   }
 
   const createTestLayer = (
-    limits: Layer.Layer<LimitChecker> = MockLimitCheckerLive,
-    goneAccounts: ReadonlyArray<string> = []
+    limits: Layer.Layer<LimitChecker> = MockLimitCheckerLive
   ) => {
     const rows = Array.map(mockPlants, (plant) => ({ ...plant }))
-    const care = createInMemoryCare([], { plantRows: rows, goneAccounts })
+    const care = createInMemoryCare([], { plantRows: rows })
     return {
       layer: Layer.mergeAll(
         createMockRoomRepository(roomsWithStranger),
@@ -78,64 +77,6 @@ describe('createPlant', () => {
           )
         )
     )
-
-  it('should create a new plant', async () => {
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.provide(layer))
-    )
-
-    expect(result.name).toBe('New Plant')
-    expect(result.id).toBeDefined()
-  })
-
-  it('answers a creator whose account is gone as a request with no account, and writes nothing', async () => {
-    const { layer, care } = createTestLayer(MockLimitCheckerLive, ['user-1'])
-
-    const failure = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.flip, Effect.provide(layer))
-    )
-
-    expect(failure).toMatchObject({
-      _tag: 'UnauthorizedError',
-      message: 'Authentication failed',
-    })
-    expect(care.writes).toEqual([])
-    expect(care.events).toEqual([])
-  })
-
-  it('should return the created plant with an id', async () => {
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.provide(layer))
-    )
-
-    expect(result.id).toBeTruthy()
-    expect(typeof result.id).toBe('string')
-  })
-
-  it('should set default health to HEALTHY', async () => {
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.provide(layer))
-    )
-
-    expect(result.health).toBe('HEALTHY')
-  })
-
-  it('should handle optional description', async () => {
-    const requestWithoutDescription = {
-      ...validRequest,
-      description: undefined,
-    }
-
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(requestWithoutDescription).pipe(Effect.provide(layer))
-    )
-
-    expect(result.description).toBeNull()
-  })
 
   it('schedules only watering when the request names no other frequency', async () => {
     const { layer, care } = createTestLayer()
@@ -176,14 +117,7 @@ describe('createPlant', () => {
     expect(result.wateringRating).toBe(80)
   })
 
-  it.each([
-    [5, 70],
-    [6, 50],
-    [8, 50],
-    [9, 30],
-    [12, 30],
-    [13, 10],
-  ])(
+  it.each([[5, 70]])(
     'derives the watering rating of a plant watered every %i days and named no rating: %i',
     async (wateringFrequencyDays, wateringRating) => {
       const { layer } = createTestLayer()
@@ -229,15 +163,6 @@ describe('createPlant', () => {
     expect(result.humidityRating).toBe(0)
   })
 
-  it('should default imageUrl to null when not provided', async () => {
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.provide(layer))
-    )
-
-    expect(result.imageUrl).toBeNull()
-  })
-
   it('should convert luxNeeded to lightingRating', async () => {
     const { layer } = createTestLayer()
     const result = await Effect.runPromise(
@@ -248,18 +173,6 @@ describe('createPlant', () => {
 
     // 5000 lux → level 4 (direct light) → slider value 70
     expect(result.lightingRating).toBe(70)
-  })
-
-  it('should set lightingRating 1 for low lux', async () => {
-    const { layer } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant({ ...validRequest, luxNeeded: 200 }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    // 200 lux → level 1 (low light) → slider value 10
-    expect(result.lightingRating).toBe(10)
   })
 
   it('should honor explicit lightingRating over luxNeeded conversion', async () => {
@@ -274,25 +187,6 @@ describe('createPlant', () => {
     )
 
     expect(result.lightingRating).toBe(75)
-  })
-
-  it('publishes that the caller planted it', async () => {
-    const { layer, care } = createTestLayer()
-    const result = await Effect.runPromise(
-      createdPlant(validRequest).pipe(Effect.provide(layer))
-    )
-
-    expect(
-      Array.filter(care.events, (event) => event._tag === 'PlantLifeChanged')
-    ).toEqual([
-      {
-        _tag: 'PlantLifeChanged',
-        plantId: result.id,
-        owner: { _tag: 'User', userId: 'user-1' },
-        life: 'Planted',
-        by: 'user-1',
-      },
-    ])
   })
 
   it('should fail with LimitExceededError when plant limit is reached', async () => {

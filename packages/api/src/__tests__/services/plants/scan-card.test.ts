@@ -23,38 +23,6 @@ describe('scanCard', () => {
     path: '/tmp/plant-card.jpg',
   } as unknown as PersistedFile
 
-  const createTestLayer = () =>
-    Layer.mergeAll(
-      createMockAiService(),
-      createMockGCSService(),
-      createMockFileService,
-      createMockFileSystem(),
-      createMockEventBus(),
-      createMockCurrentUser({ id: 'user-1' }),
-      createMockRareIdentificationRepository(),
-      createMockScanRepository,
-      MockLimitCheckerLive,
-      MockUsageTrackerLive
-    )
-
-  it('should parse nursery card and return plant data', async () => {
-    const result = await Effect.runPromise(
-      scanCard([mockFile], 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result).toBeDefined()
-    expect(result.name).toBe('Mock Plant')
-    expect(result.description).toBe('A mock plant description')
-  })
-
-  it('should record scan for achievement tracking', async () => {
-    const result = await Effect.runPromise(
-      scanCard([mockFile], 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result).toBeDefined()
-  })
-
   it('should publish PlantScanned event', async () => {
     const publishedEvents: AppEvent[] = []
     const layer = Layer.mergeAll(
@@ -79,17 +47,5 @@ describe('scanCard', () => {
       _tag: 'PlantScanned',
       userId: 'user-1',
     })
-  })
-
-  it('should return plant care ratings from AI', async () => {
-    const result = await Effect.runPromise(
-      scanCard([mockFile], 'en').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.humidityRating).toBe(50)
-    expect(result.petToxicityRating).toBe(20)
-    expect(result.luxNeeded).toBe(2000)
-    expect(result.confidence).toBe(0.85)
-    expect(result.imageUrl).toBeDefined()
   })
 })

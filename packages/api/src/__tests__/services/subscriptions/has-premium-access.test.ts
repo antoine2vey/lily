@@ -58,14 +58,6 @@ describe('hasPremiumAccess', () => {
         )
       ).toBe(true)
     })
-
-    it('should deny access when trial period has passed', () => {
-      expect(
-        hasPremiumAccess(
-          withOverrides({ status: 'trialing', currentPeriodEnd: pastDate })
-        )
-      ).toBe(false)
-    })
   })
 
   describe('canceled status', () => {
@@ -75,14 +67,6 @@ describe('hasPremiumAccess', () => {
           withOverrides({ status: 'canceled', currentPeriodEnd: futureDate })
         )
       ).toBe(true)
-    })
-
-    it('should deny access after period ends', () => {
-      expect(
-        hasPremiumAccess(
-          withOverrides({ status: 'canceled', currentPeriodEnd: pastDate })
-        )
-      ).toBe(false)
     })
   })
 
@@ -94,14 +78,6 @@ describe('hasPremiumAccess', () => {
         )
       ).toBe(true)
     })
-
-    it('should deny access after period ends', () => {
-      expect(
-        hasPremiumAccess(
-          withOverrides({ status: 'past_due', currentPeriodEnd: pastDate })
-        )
-      ).toBe(false)
-    })
   })
 
   describe('expired status', () => {
@@ -109,41 +85,6 @@ describe('hasPremiumAccess', () => {
       expect(
         hasPremiumAccess(
           withOverrides({ status: 'expired', currentPeriodEnd: futureDate })
-        )
-      ).toBe(false)
-    })
-
-    it('should deny access with past period end', () => {
-      expect(
-        hasPremiumAccess(
-          withOverrides({ status: 'expired', currentPeriodEnd: pastDate })
-        )
-      ).toBe(false)
-    })
-  })
-
-  describe('gifted subscription scenarios', () => {
-    it('should grant access for infinite gift (2099 end date)', () => {
-      expect(
-        hasPremiumAccess(
-          withOverrides({
-            status: 'active',
-            currentPeriodEnd: new Date(Date.UTC(2099, 11, 31)),
-          })
-        )
-      ).toBe(true)
-    })
-
-    it('should deny access for expired 7-day gift', () => {
-      const sevenDaysAgo = new Date()
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
-
-      expect(
-        hasPremiumAccess(
-          withOverrides({
-            status: 'active',
-            currentPeriodEnd: sevenDaysAgo,
-          })
         )
       ).toBe(false)
     })

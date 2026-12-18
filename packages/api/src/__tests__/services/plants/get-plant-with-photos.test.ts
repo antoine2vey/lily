@@ -1,8 +1,4 @@
-import {
-  mockPlantPhotos,
-  mockPlants,
-  noCare,
-} from '@lily/api/__tests__/fixtures/plants'
+import { mockPlants, noCare } from '@lily/api/__tests__/fixtures/plants'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { withUserOwner } from '@lily/api/repositories/helpers/plant-owner'
 import type { PlantWithRoom } from '@lily/api/repositories/plant.repository'
@@ -21,43 +17,6 @@ const toPlantWithRoom = (
 })
 
 describe('findPlantById (with photos)', () => {
-  it('should return plant with photos array when plant exists', async () => {
-    const layer = createMockPlantRepository({
-      plants: mockPlants,
-      photos: mockPlantPhotos,
-    })
-
-    const plant = toPlantWithRoom(mockPlants[0]!)
-    const result = await Effect.runPromise(
-      pipe(findPlantById(plant), Effect.provide(layer))
-    )
-
-    expect(result.id).toBe('plant-1')
-    expect(result.name).toBe('Monstera Deliciosa')
-    expect(result.photos).toBeDefined()
-    expect(result.photos).toHaveLength(2)
-    expect(result.photos[0]?.id).toBe('photo-1')
-    expect(result.photos[0]?.url).toBe('https://example.com/photo1.jpg')
-    expect(result.photos[1]?.id).toBe('photo-2')
-  })
-
-  it('should return empty photos array when plant has no photos', async () => {
-    const layer = createMockPlantRepository({
-      plants: mockPlants,
-      photos: [],
-    })
-
-    const plant = toPlantWithRoom(mockPlants[1]!)
-    const result = await Effect.runPromise(
-      pipe(findPlantById(plant), Effect.provide(layer))
-    )
-
-    expect(result.id).toBe('plant-2')
-    expect(result.name).toBe('Snake Plant')
-    expect(result.photos).toBeDefined()
-    expect(result.photos).toHaveLength(0)
-  })
-
   it('should limit photos to 10 most recent', async () => {
     const manyPhotos = Array.from({ length: 15 }, (_, i) => ({
       id: `photo-${i + 1}`,

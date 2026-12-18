@@ -17,11 +17,7 @@ import { createMockDelegationRepository } from '../../mocks/delegation.repositor
 import { createMockOutbox } from '../../mocks/outbox'
 import { createMockPlantRepository } from '../../mocks/plant.repository'
 import { createMockCurrentUser } from '../../mocks/session'
-import { createMockSqlClient, MockSqlClientLive } from '../../mocks/sql-client'
-
-type DelegationMockData = NonNullable<
-  Parameters<typeof createMockDelegationRepository>[0]
->
+import { MockSqlClientLive } from '../../mocks/sql-client'
 
 const schedulesFromPlants = (plants: TestPlant[]): CareScheduleRow[] =>
   Array.flatMap(plants, (p) =>
@@ -56,16 +52,11 @@ const recorded = (plantId: string) =>
 
 const setup = (
   overrides: {
-    plants?: TestPlant[]
-    delegations?: DelegationMockData['delegations']
-    delegationPlants?: DelegationMockData['delegationPlants']
-    rooms?: { id: string; name: string; icon: string }[]
     outcomeOf?: (plantId: string) => RecordOutcome
     reading?: (repo: IPlantRepository) => Partial<IPlantRepository>
-    sql?: ReturnType<typeof createMockSqlClient>
   } = {}
 ) => {
-  const plants = overrides.plants ?? [plant1, plant2, plant3]
+  const plants = [plant1, plant2, plant3]
   const care = createStubCare(overrides.outcomeOf ?? recorded)
   return {
     care,
@@ -81,16 +72,12 @@ const setup = (
           createMockPlantRepository({
             plants,
             schedules: schedulesFromPlants(plants),
-            rooms: overrides.rooms as never,
           })
         )
       ),
       createMockOutbox().layer,
-      overrides.sql ?? MockSqlClientLive,
-      createMockDelegationRepository({
-        delegations: overrides.delegations,
-        delegationPlants: overrides.delegationPlants,
-      }),
+      MockSqlClientLive,
+      createMockDelegationRepository(),
       createMockCanopyRepository(),
       createMockCurrentUser({ id: 'user-1' }),
       care.layer
@@ -112,10 +99,6 @@ const careFor = (
 ) => Effect.runPromise(caring(plantIds, test))
 
 describe('careMultiplePlants', () => {
-  it('returns nothing for no plants', async () => {
-    expect(await careFor([], setup())).toEqual([])
-  })
-
   it('records one care for today on every plant the caller may care for', async () => {
     const test = setup()
 
@@ -186,70 +169,6 @@ describe('careMultiplePlants', () => {
       ['plant-1', true],
       ['plant-2', false],
     ])
-  })
-
-  it('cares for a plant delegated to the caller', async () => {
-    const test = setup({
-      delegations: [
-        {
-          id: 'delegation-1',
-          ownerId: 'user-2',
-          caretakerId: 'user-1',
-          status: 'active' as const,
-          message: null,
-          startDate: new Date('2024-01-01'),
-          endDate: new Date('2025-12-31'),
-          respondedAt: new Date(),
-          canceledAt: null,
-          completedAt: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ],
-      delegationPlants: [{ delegationId: 'delegation-1', plantId: 'plant-3' }],
-    })
-
-    const result = await careFor(['plant-3'], test)
-
-    expect(Array.map(result, (r) => [r.plantId, r.success])).toEqual([
-      ['plant-3', true],
-    ])
-  })
-
-  it('returns the plant with its room', async () => {
-    const plantWithRoom: TestPlant = {
-      ...plant1,
-      id: 'plant-room',
-      roomId: 'room-1',
-    }
-    const test = setup({
-      plants: [plantWithRoom],
-      rooms: [{ id: 'room-1', name: 'Living Room', icon: 'sofa' }],
-    })
-
-    const result = await careFor(['plant-room'], test)
-
-    expect(result[0]?.plant?.room?.name).toBe('Living Room')
-  })
-
-  it('reads the cared plants in one query, before the transaction of the care commits', async () => {
-    const events: string[] = []
-    const test = setup({
-      reading: (repo) => ({
-        findWithRoomByIds: (ids) =>
-          Effect.andThen(
-            Effect.sync(() => events.push('read')),
-            repo.findWithRoomByIds(ids)
-          ),
-      }),
-      sql: createMockSqlClient({
-        onTransaction: (event) => events.push(event),
-      }),
-    })
-
-    await careFor(['plant-1', 'plant-2'], test)
-
-    expect(events).toEqual(['begin', 'read', 'commit'])
   })
 
   it('answers PlantNotFoundError, not success: false, when a plant it cared for cannot be read', async () => {

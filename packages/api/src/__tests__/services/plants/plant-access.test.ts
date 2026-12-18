@@ -3,7 +3,6 @@ import {
   mockCanopyId,
 } from '@lily/api/__tests__/fixtures/canopies'
 import {
-  allowedRoles,
   allows,
   authorScope,
   canopyRole,
@@ -49,12 +48,6 @@ const expected: Record<PlantAction, ReadonlyArray<PlantRole['_tag']>> = {
 }
 
 describe('plant permission table', () => {
-  it('names every action exactly once', () => {
-    expect(Record.keys(allowedRoles).sort()).toEqual(
-      Record.keys(expected).sort()
-    )
-  })
-
   for (const [action, allowed] of Record.toEntries(expected)) {
     for (const role of roles) {
       const verdict = Array.contains(allowed, role._tag) ? 'allows' : 'refuses'

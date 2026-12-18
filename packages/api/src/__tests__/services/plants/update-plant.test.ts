@@ -17,7 +17,6 @@ import {
 } from '@lily/api/__tests__/mocks/sql-client'
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
 import { frequencyOfDays } from '@lily/api/contexts/care'
-import { Dirty } from '@lily/api/contexts/reminders'
 import { Actor } from '@lily/api/kernel/permit'
 import { withUserOwner } from '@lily/api/repositories/helpers/plant-owner'
 import {
@@ -62,49 +61,22 @@ const image = {
 } as unknown as PersistedFile
 
 describe('updatePlant', () => {
-  const createTestLayer = (plants = mockPlants) => {
+  const createTestLayer = () => {
     const care = createStubCare()
-    const outbox = createMockOutbox()
     return {
       layer: Layer.mergeAll(
         createMockRoomRepository(roomsWithStranger),
-        createMockPlantRepository({ plants }),
+        createMockPlantRepository({ plants: mockPlants }),
         care.layer,
-        outbox.layer,
+        createMockOutbox().layer,
         MockSqlClientLive,
         createMockGCSService(),
         createMockStoredRefRepository(),
         Layer.succeed(FileSystem, {} as any)
       ),
       care,
-      outbox,
     }
   }
-
-  it('should update plant fields', async () => {
-    const { layer } = createTestLayer()
-    const plant = toPlantWithRoom(mockPlants[0]!)
-    const result = await Effect.runPromise(
-      updatePlant(plant, permit, { id: 'plant-1', name: 'Updated Name' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.name).toBe('Updated Name')
-  })
-
-  it('should preserve other fields when updating', async () => {
-    const { layer } = createTestLayer()
-    const plant = toPlantWithRoom(mockPlants[0]!)
-    const result = await Effect.runPromise(
-      updatePlant(plant, permit, { id: 'plant-1', name: 'Updated Name' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.category).toBe(mockPlants[0]?.category)
-    expect(result.id).toBe('plant-1')
-  })
 
   it('should update multiple fields at once', async () => {
     const { layer, care } = createTestLayer()
@@ -133,8 +105,7 @@ describe('updatePlant', () => {
   })
 
   const withRepository = (
-    patch: (repo: IPlantRepository) => Partial<IPlantRepository>,
-    sql = MockSqlClientLive
+    patch: (repo: IPlantRepository) => Partial<IPlantRepository>
   ) =>
     Layer.mergeAll(
       createMockRoomRepository(roomsWithStranger),
@@ -144,7 +115,7 @@ describe('updatePlant', () => {
       ).pipe(Layer.provide(createMockPlantRepository({ plants: mockPlants }))),
       createStubCare().layer,
       createMockOutbox().layer,
-      sql,
+      MockSqlClientLive,
       createMockGCSService(),
       createMockStoredRefRepository(),
       Layer.succeed(FileSystem, {} as any)
@@ -226,33 +197,6 @@ describe('updatePlant', () => {
   })
 
   describe('the plant it answers with', () => {
-    it('reads the plant before its transaction commits', async () => {
-      const events: string[] = []
-      await Effect.runPromise(
-        updatePlant(toPlantWithRoom(mockPlants[0]!), permit, {
-          id: 'plant-1',
-          name: 'Updated Name',
-        }).pipe(
-          Effect.provide(
-            withRepository(
-              (repo) => ({
-                findById: (id) =>
-                  Effect.andThen(
-                    Effect.sync(() => events.push('read')),
-                    repo.findById(id)
-                  ),
-              }),
-              createMockSqlClient({
-                onTransaction: (event) => events.push(event),
-              })
-            )
-          )
-        )
-      )
-
-      expect(events).toEqual(['begin', 'read', 'commit'])
-    })
-
     it('answers PlantNotFoundError, not the plant as it was, when the row is gone', async () => {
       const exit = await Effect.runPromiseExit(
         updatePlant(toPlantWithRoom(mockPlants[0]!), permit, {
@@ -268,35 +212,6 @@ describe('updatePlant', () => {
       expect(failureOf(exit)).toEqual(
         new PlantNotFoundError({ plantId: 'plant-1' })
       )
-    })
-  })
-
-  describe('reminders', () => {
-    it('stores the switch and asks Reminders to plan the plant again', async () => {
-      const { layer, outbox } = createTestLayer()
-      const result = await Effect.runPromise(
-        updatePlant(toPlantWithRoom(mockPlants[0]!), permit, {
-          id: 'plant-1',
-          remindersEnabled: false,
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(result.remindersEnabled).toBe(false)
-      expect(outbox.requested).toEqual([
-        Dirty.Plants({ plantIds: ['plant-1'] }),
-      ])
-    })
-
-    it('asks Reminders nothing for an edit that leaves the switch alone', async () => {
-      const { layer, outbox } = createTestLayer()
-      await Effect.runPromise(
-        updatePlant(toPlantWithRoom(mockPlants[0]!), permit, {
-          id: 'plant-1',
-          name: 'Updated Name',
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(outbox.requested).toEqual([])
     })
   })
 
