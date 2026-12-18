@@ -75,7 +75,3 @@ export const createMockRateLimiterService = (
 
   return Layer.succeed(RateLimiterService, service)
 }
-
-export const clearRateLimitState = () => {
-  rateLimitState.clear()
-}

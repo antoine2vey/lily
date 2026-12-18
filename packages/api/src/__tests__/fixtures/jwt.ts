@@ -7,13 +7,6 @@ export const mockJWTPayload: JWTPayload = {
   status: 'active',
 }
 
-export const mockAdminJWTPayload: JWTPayload = {
-  sub: 'admin-1',
-  email: 'admin@example.com',
-  role: 'admin',
-  status: 'active',
-}
-
 export const mockSuspendedUserPayload: JWTPayload = {
   sub: 'user-suspended',
   email: 'suspended@example.com',

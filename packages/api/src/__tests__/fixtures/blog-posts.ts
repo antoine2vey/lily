@@ -30,7 +30,7 @@ export const mockBlogPost1: BlogPost = {
   updatedAt: new Date('2026-03-05T10:00:00Z'),
 }
 
-export const mockBlogPost2: BlogPost = {
+const mockBlogPost2: BlogPost = {
   id: 'blog-2',
   slug: 'indoor-plants-low-light',
   title: {

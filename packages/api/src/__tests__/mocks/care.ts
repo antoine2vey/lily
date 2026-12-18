@@ -6,7 +6,6 @@ import {
   type CarePlanRows,
   createCarePlanRows,
 } from '@lily/api/__tests__/mocks/care-plan.repository'
-import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { mintPermit } from '@lily/api/__tests__/mocks/permits'
 import { createMockSqlClient } from '@lily/api/__tests__/mocks/sql-client'
 import {
@@ -30,7 +29,6 @@ import type { Plan } from '@lily/api/contexts/care/domain/plan'
 import { PlantLifeLive } from '@lily/api/contexts/care/plant-life'
 import { CareStore } from '@lily/api/contexts/care/store'
 import { WeatherAdvisor } from '@lily/api/contexts/care/weather'
-import { eventBusForwarder } from '@lily/api/events/care-forwarder'
 import { Outbox } from '@lily/api/kernel/outbox'
 import type { OwnerHeld } from '@lily/api/kernel/owner'
 import {
@@ -42,8 +40,6 @@ import {
   ownerColumns,
   withOwner,
 } from '@lily/api/repositories/helpers/plant-owner'
-import type { EventBus } from '@lily/api/services/event-bus/service'
-import type { AppEvent } from '@lily/api/services/event-bus/types'
 import type { plants as plantsTable } from '@lily/db/schema'
 import {
   CareDays,
@@ -71,20 +67,6 @@ export const permitTo = <A extends PlantAction>(
   plantId: string,
   userId = 'user-1'
 ): PlantPermit<A> => mintPermit(plantId, action, Actor.User({ userId }))
-
-export const toldToTheApp = async (
-  events: ReadonlyArray<CareEvent>
-): Promise<ReadonlyArray<AppEvent>> => {
-  const publishedEvents: AppEvent[] = []
-  await Effect.runPromise(
-    Effect.flatMap(Effect.context<EventBus>(), (context) =>
-      Effect.forEach(events, eventBusForwarder(context).handle, {
-        discard: true,
-      })
-    ).pipe(Effect.provide(createMockEventBus({ publishedEvents })))
-  )
-  return publishedEvents
-}
 
 export const ownerHeld = (owner: PlantOwner): OwnerHeld =>
   ({ owner }) as OwnerHeld

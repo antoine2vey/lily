@@ -11,17 +11,6 @@ export const mockRefreshToken: RefreshToken = {
   createdAt: new Date(),
 }
 
-export const mockExpiredRefreshToken: RefreshToken = {
-  id: 'refresh-token-2',
-  userId: 'user-1',
-  tokenHash:
-    'expired-hash-abcdef1234567890abcdef1234567890abcdef1234567890abcdef12345678',
-  expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000), // Expired 1 day ago
-  revokedAt: null,
-  scopes: Option.none(),
-  createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
-}
-
 export const mockRevokedRefreshToken: RefreshToken = {
   id: 'refresh-token-3',
   userId: 'user-1',

@@ -59,5 +59,3 @@ export const createMockRevenueCatProvider = (
 
   return Layer.succeed(RevenueCatProvider, provider)
 }
-
-export const MockRevenueCatProviderLive = createMockRevenueCatProvider()

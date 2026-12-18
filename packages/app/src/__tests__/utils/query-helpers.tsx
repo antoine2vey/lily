@@ -191,48 +191,6 @@ export function mockQueryLoading<T = unknown>() {
 }
 
 /**
- * Mock an error query state - returns type compatible with useEffectQuery
- * With typed errors, API errors are returned via apiError field
- */
-export function mockQueryError<T = unknown>(
-  error: Error = new Error('Query failed')
-) {
-  const rejectedPromise = Promise.reject(error)
-  rejectedPromise.catch(() => {})
-
-  return {
-    data: undefined as T | undefined,
-    result: undefined,
-    apiError: { _tag: 'UnknownError' as const, message: error.message },
-    isApiError: true as const,
-    dataUpdatedAt: 0,
-    error: null,
-    errorUpdatedAt: mockEpochMillis(),
-    errorUpdateCount: 1,
-    failureCount: 1,
-    failureReason: error,
-    fetchStatus: 'idle' as const,
-    isError: false as const,
-    isFetched: true as const,
-    isFetchedAfterMount: true as const,
-    isFetching: false as const,
-    isInitialLoading: false as const,
-    isLoading: false as const,
-    isLoadingError: false as const,
-    isPaused: false as const,
-    isPending: false as const,
-    isPlaceholderData: false as const,
-    isRefetchError: false as const,
-    isRefetching: false as const,
-    isStale: false as const,
-    isSuccess: true as const,
-    refetch: jest.fn(),
-    status: 'success' as const,
-    promise: rejectedPromise,
-  }
-}
-
-/**
  * Mock a successful mutation - returns type compatible with useEffectMutation
  */
 export function mockMutationSuccess<TData = unknown, TVariables = unknown>() {
