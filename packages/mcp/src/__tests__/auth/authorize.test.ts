@@ -83,7 +83,7 @@ const validParams = {
   scope: 'plants:read',
 }
 
-const authorize = (params: Record<string, string>) =>
+const authorize = (params: Record<string, string> | Array<[string, string]>) =>
   handler(
     new Request(
       `${SERVER_URL}/oauth/authorize?${new URLSearchParams(params)}`,
@@ -141,6 +141,53 @@ describe('GET /oauth/authorize', () => {
     expect(`${location.origin}${location.pathname}`).toBe(
       `${SERVER_URL}/consent`
     )
+  })
+
+  it('sends a request that names this server twice as its resource to the consent page', async () => {
+    const response = await authorize([
+      ...Object.entries(validParams),
+      ['resource', `${SERVER_URL}/mcp`],
+      ['resource', SERVER_URL],
+    ])
+
+    expect(response.status).toBe(302)
+  })
+
+  it('refuses a request whose second resource is another server', async () => {
+    const response = await authorize([
+      ...Object.entries(validParams),
+      ['resource', `${SERVER_URL}/mcp`],
+      ['resource', 'https://evil.example/mcp'],
+    ])
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_target',
+      error_description: 'The resource is not this server',
+    })
+  })
+
+  it.each([
+    ['client_id', 'missing'],
+    ['redirect_uri', 'https://elsewhere.example/callback'],
+    ['response_type', 'token'],
+    ['code_challenge', 'challenge-2'],
+    ['code_challenge_method', 'S256'],
+    ['scope', 'plants:write'],
+    ['state', 'state-2'],
+  ])('refuses a request that sends %s twice', async (name, second) => {
+    const response = await authorize([
+      ...Object.entries(validParams),
+      [name, second],
+    ])
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_request',
+      error_description: `${name} was sent more than once`,
+    })
   })
 
   it('refuses an unknown client', async () => {

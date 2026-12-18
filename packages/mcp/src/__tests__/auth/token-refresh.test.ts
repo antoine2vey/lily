@@ -67,18 +67,24 @@ const startServer = () => {
     { disableLogger: true }
   )
 
-  const grantRefresh = (refreshToken: string, clientId: string) =>
+  const postForm = (
+    path: string,
+    fields: Record<string, string> | Array<[string, string]>
+  ) =>
     handler(
-      new Request(`${SERVER_URL}/oauth/token`, {
+      new Request(`${SERVER_URL}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'refresh_token',
-          refresh_token: refreshToken,
-          client_id: clientId,
-        }).toString(),
+        body: new URLSearchParams(fields).toString(),
       })
     )
+
+  const grantRefresh = (refreshToken: string, clientId: string) =>
+    postForm('/oauth/token', {
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: clientId,
+    })
 
   const mcp = (
     accessToken: string,
@@ -134,18 +140,12 @@ const startServer = () => {
     callListPlants(accessToken, await openSession(accessToken))
 
   const revoke = (token: string, tokenTypeHint?: string) =>
-    handler(
-      new Request(`${SERVER_URL}/oauth/revoke`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          token,
-          ...(tokenTypeHint === undefined
-            ? {}
-            : { token_type_hint: tokenTypeHint }),
-        }).toString(),
-      })
-    )
+    postForm('/oauth/revoke', {
+      token,
+      ...(tokenTypeHint === undefined
+        ? {}
+        : { token_type_hint: tokenTypeHint }),
+    })
 
   /** A signed-in connection whose API JWT expired, with its MCP refresh token. */
   const connect = async (
@@ -175,6 +175,7 @@ const startServer = () => {
 
   return {
     dispose,
+    postForm,
     grantRefresh,
     openSession,
     callListPlants,
@@ -366,5 +367,70 @@ describe('POST /oauth/revoke', () => {
       (await server.grantRefresh(phone.refresh_token, PHONE.clientId)).status
     ).toBe(400)
     expect((await server.listPlants(phone.access_token)).status).toBe(401)
+  })
+})
+
+describe('an OAuth form that sends a parameter twice', () => {
+  let server: ReturnType<typeof startServer>
+
+  beforeEach(async () => {
+    server = startServer()
+    await server.connect(PHONE, 'mcp-refresh-phone', 'api-refresh-phone')
+  })
+
+  afterEach(() => server.dispose())
+
+  const refresh: Array<[string, string]> = [
+    ['grant_type', 'refresh_token'],
+    ['refresh_token', 'mcp-refresh-phone'],
+    ['client_id', PHONE.clientId],
+  ]
+
+  const exchange: Array<[string, string]> = [
+    ['grant_type', 'authorization_code'],
+    ['code', 'code-1'],
+    ['code_verifier', 'verifier-1'],
+    ['client_id', PHONE.clientId],
+  ]
+
+  it.each([
+    ['grant_type', refresh, 'authorization_code'],
+    ['refresh_token', refresh, 'mcp-refresh-laptop'],
+    ['client_id', refresh, LAPTOP.clientId],
+    ['code', exchange, 'code-2'],
+    ['code_verifier', exchange, 'verifier-2'],
+  ])(
+    'refuses POST /oauth/token with %s twice and keeps the refresh token',
+    async (name, fields, second) => {
+      const response = await server.postForm('/oauth/token', [
+        ...fields,
+        [name, second],
+      ])
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: 'invalid_request',
+        error_description: `${name} was sent more than once`,
+      })
+      expect(
+        (await server.grantRefresh('mcp-refresh-phone', PHONE.clientId)).status
+      ).toBe(200)
+    }
+  )
+
+  it('refuses POST /oauth/revoke with token twice and revokes neither', async () => {
+    const response = await server.postForm('/oauth/revoke', [
+      ['token', 'mcp-refresh-phone'],
+      ['token', 'mcp-refresh-laptop'],
+    ])
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: 'invalid_request',
+      error_description: 'token was sent more than once',
+    })
+    expect(
+      (await server.grantRefresh('mcp-refresh-phone', PHONE.clientId)).status
+    ).toBe(200)
   })
 })
