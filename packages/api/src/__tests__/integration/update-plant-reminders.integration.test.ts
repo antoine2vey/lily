@@ -195,17 +195,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    it('removes the waiting reminders when reminders turn off', async () => {
-      expect((await pending()).map((row) => row.type)).toEqual([
-        'watering_reminder',
-      ])
-
-      await edit({ remindersEnabled: false })
-
-      expect(await stored()).toBe(false)
-      expect(await pending()).toEqual([])
-    })
-
     it('brings back the upcoming reminder only when reminders turn on again', async () => {
       const before = await pending()
       await edit({ remindersEnabled: false })

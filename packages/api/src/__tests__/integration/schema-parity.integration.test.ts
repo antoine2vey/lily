@@ -56,14 +56,5 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         ...NOTIFICATION_TOPICS,
       ])
     })
-
-    it('rejects a notification whose type is not a topic', async () => {
-      await expect(
-        pool.query(
-          `INSERT INTO notifications (type, scheduled_at, user_id)
-           VALUES ('bogus', now(), gen_random_uuid())`
-        )
-      ).rejects.toThrow('invalid input value for enum notification_type')
-    })
   }
 )

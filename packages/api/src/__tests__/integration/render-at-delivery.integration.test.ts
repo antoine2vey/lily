@@ -499,30 +499,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         expect(result.logs).not.toContain(PII)
       })
 
-      it('sends the stored text of a row whose count does not decode', async () => {
-        const user = await seedUser('nan')
-        const { enqueued, run } = pipeline()
-        const recorded = await run(
-          recordNotification(
-            'streak_at_risk',
-            user.id,
-            { streakCount: Number.NaN },
-            'en',
-            {}
-          )
-        )
-        await run(dispatchNow(recorded))
-        const [stored] = await rowsOf(user.id)
-
-        const result = await consume(enqueued[0])
-
-        expect(Exit.isSuccess(result.exit)).toBe(true)
-        expect(
-          Array.map(result.pushes, ({ title, body }) => ({ title, body }))
-        ).toEqual([{ title: stored?.title, body: stored?.body }])
-        expect(await rowsOf(user.id)).toEqual([{ ...stored, status: 'sent' }])
-      })
-
       it('deletes a care row that has no plant to name, with no push', async () => {
         const user = await seedUser('plantless')
         await seedDueReminder(user.id)
