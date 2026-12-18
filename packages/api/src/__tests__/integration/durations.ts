@@ -93,8 +93,6 @@ export const MEASURED_MS: Readonly<Record<string, number>> = {
   'schema-parity.integration.test.ts': 34,
   'social-hidden-accounts.integration.test.ts': 309,
   'stored-refs.integration.test.ts': 454,
-  'subscription-limits.integration.test.ts': 414,
-  'throwaway-database.integration.test.ts': 166,
   'timezone-alias.integration.test.ts': 248,
   'tip-fatigue-read.integration.test.ts': 351,
   'update-plant-reminders.integration.test.ts': 495,
