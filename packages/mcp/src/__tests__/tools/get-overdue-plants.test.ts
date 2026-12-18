@@ -92,7 +92,7 @@ describe('getOverduePlants MCP tool', () => {
       '- **Shared Fern**: watering overdue since 2024-06-12 | Canopy: Maple House (ID: plant-canopy)'
     )
     expect(result.text).toContain(
-      '- **Borrowed Pothos**: watering overdue since 2024-06-12 | Caretaking for Alex (ID: plant-delegated)'
+      '- **Borrowed Pothos**: watering overdue since 2024-06-12 | Caretaking for `Alex` (ID: plant-delegated)'
     )
   })
 

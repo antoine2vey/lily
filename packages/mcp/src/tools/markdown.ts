@@ -1,8 +1,5 @@
-import {
-  ownershipLabel,
-  type PlantOwnershipFields,
-} from '@lily/mcp/widgets/mappers'
-import { Array, Option, pipe, String } from 'effect'
+import type { PlantOwnershipFields } from '@lily/mcp/widgets/mappers'
+import { Array, Match, Option, pipe, String } from 'effect'
 
 const LINE_BREAKS = /[\n\v\f\r\u0085\u2028\u2029]+/g
 
@@ -23,6 +20,9 @@ const longestBacktickRun = (text: string): number =>
     Option.getOrElse(() => 0)
   )
 
+export const isBlank = (text: string): boolean =>
+  String.isEmpty(String.trim(String.replaceAll(LINE_BREAKS, ' ')(text)))
+
 /**
  * An identifier, such as an email or a username, as a code span. Markdown
  * escapes would reach a model that reads the raw text as part of the value,
@@ -31,8 +31,8 @@ const longestBacktickRun = (text: string): number =>
  * A blank value has no code span, so it reads "not set".
  */
 export const inlineCode = (text: string): string => {
+  if (isBlank(text)) return 'not set'
   const flat = String.replaceAll(LINE_BREAKS, ' ')(text)
-  if (String.isEmpty(String.trim(flat))) return 'not set'
   const fence = String.repeat(longestBacktickRun(flat) + 1)('`')
   const pad =
     String.startsWith('`')(flat) ||
@@ -43,9 +43,33 @@ export const inlineCode = (text: string): string => {
   return `${fence}${pad}${flat}${pad}${fence}`
 }
 
+export const ownershipText = (
+  plant: PlantOwnershipFields
+): Option.Option<string> =>
+  pipe(
+    Match.value(plant.ownership),
+    Match.when('owned', () => Option.none()),
+    Match.when('caretaking', () =>
+      Option.some(
+        `Caretaking for ${pipe(
+          Option.fromNullishOr(plant.ownerName),
+          Option.filter((name) => !isBlank(name)),
+          Option.match({ onNone: () => 'someone', onSome: inlineCode })
+        )}`
+      )
+    ),
+    Match.when('canopy', () =>
+      Option.map(
+        Option.fromNullishOr(plant.canopy),
+        (canopy) => `Canopy: ${escapeInlineMarkdown(canopy.name)}`
+      )
+    ),
+    Match.exhaustive
+  )
+
 export const ownershipSuffix = (plant: PlantOwnershipFields): string =>
   pipe(
-    ownershipLabel(plant),
-    Option.map((label) => ` | ${escapeInlineMarkdown(label)}`),
+    ownershipText(plant),
+    Option.map((text) => ` | ${text}`),
     Option.getOrElse(() => '')
   )

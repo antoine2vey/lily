@@ -63,6 +63,20 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
+    name: 'history prints "by not set" for a blank performer',
+    file: `${TOOLS}/get-care-history.ts`,
+    from: '    Option.filter((username) => !isBlank(username)),\n',
+    to: '',
+    suite: MCP,
+  },
+  {
+    name: 'ownership escapes the owner instead of a code span',
+    file: `${TOOLS}/markdown.ts`,
+    from: "Option.match({ onNone: () => 'someone', onSome: inlineCode })",
+    to: "Option.match({ onNone: () => 'someone', onSome: escapeInlineMarkdown })",
+    suite: MCP,
+  },
+  {
     name: 'account prints the reminder time unescaped',
     file: `${TOOLS}/get-account.ts`,
     from: '${escapeInlineMarkdown(orNotSet(settings.preferredNotificationTime))}',
@@ -254,7 +268,7 @@ const MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'inlineCode prints a blank value as bare backticks',
     file: `${TOOLS}/markdown.ts`,
-    from: "  if (String.isEmpty(String.trim(flat))) return 'not set'\n",
+    from: "  if (isBlank(text)) return 'not set'\n",
     to: '',
     suite: MCP,
   },
