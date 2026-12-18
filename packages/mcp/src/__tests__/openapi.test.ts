@@ -253,13 +253,25 @@ describe('the response schemas of /openapi.json', () => {
     }
   })
 
-  it('describe the refusal of a resource that is not this server', async () => {
+  it.each([
+    [
+      'a resource that is not this server',
+      { resource: 'https://evil.example/mcp' },
+      'invalid_target',
+    ],
+    [
+      'a response_type other than code',
+      { response_type: 'token' },
+      'unsupported_response_type',
+    ],
+  ])('describe the refusal of %s', async (_, sent, error) => {
     const { paths, components } = await getJson('/openapi.json')
     const params = new URLSearchParams({
       client_id: CLIENT.client_id,
       redirect_uri: 'https://client.example/callback',
+      response_type: 'code',
       code_challenge: 'challenge-1',
-      resource: 'https://evil.example/mcp',
+      ...sent,
     })
     const response = await handler(
       new Request(`${SERVER_URL}/oauth/authorize?${params}`)
@@ -273,7 +285,7 @@ describe('the response schemas of /openapi.json', () => {
     })
 
     expect(response.status).toBe(400)
-    expect(body.error).toBe('invalid_target')
+    expect(body.error).toBe(error)
     expect(check(body)).toBe(true)
   })
 
