@@ -2,6 +2,7 @@ import { ApiClient } from '@lily/mcp/api-client'
 import { isScopedTo } from '@lily/mcp/auth/api-jwt'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import type { PendingAuthorization } from '@lily/mcp/auth/pending-authorization'
+import { McpServerUrl } from '@lily/mcp/config'
 import { Effect, Schema } from 'effect'
 
 /** The API session does not carry the scopes the user granted. */
@@ -13,7 +14,7 @@ export class SessionScopeMismatch extends Schema.TaggedError<
 /**
  * Trades a magic link code for an API session and returns where the browser
  * goes next: the client's redirect URI with an authorization code that keeps
- * that session.
+ * that session, and Lily's issuer in `iss` (RFC 9207).
  */
 export const completeSignIn = (pending: PendingAuthorization, code: string) =>
   Effect.gen(function* () {
@@ -63,6 +64,7 @@ export const completeSignIn = (pending: PendingAuthorization, code: string) =>
     if (state) {
       redirectUrl.searchParams.set('state', state)
     }
+    redirectUrl.searchParams.set('iss', yield* McpServerUrl)
 
     return redirectUrl.toString()
   })

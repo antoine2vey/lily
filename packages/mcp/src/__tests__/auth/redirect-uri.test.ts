@@ -1,4 +1,4 @@
-import { RedirectUri } from '@lily/mcp/auth/client-metadata'
+import { RedirectUri } from '@lily/mcp/auth/redirect-uri'
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 

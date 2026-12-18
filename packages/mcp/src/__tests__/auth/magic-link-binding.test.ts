@@ -8,7 +8,12 @@ import {
   type OAuthClient,
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
-import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { authorizationServerMetadata } from '@lily/mcp/auth/oauth-routes'
+import {
+  OAuthService,
+  OAuthServiceLive,
+  TooManyDocumentFetches,
+} from '@lily/mcp/auth/oauth-service'
 import { verifyHandler } from '@lily/mcp/auth/verify'
 import { ExternalServiceError, type LanguageCode } from '@lily/shared'
 import {
@@ -357,6 +362,9 @@ describe('magic link binding', () => {
     const location = new URL(response.headers.location ?? '')
     expect(location.origin + location.pathname).toBe(REDIRECT_URI)
     expect(location.searchParams.get('state')).toBe('state-1')
+    expect(location.searchParams.get('iss')).toBe(
+      authorizationServerMetadata(SERVER_URL).issuer
+    )
     expect(harness.serviceTokenCalls).toEqual([
       { magicLinkCode: 'magic-1', scopes: ['plants:read'], language: 'en' },
     ])
@@ -399,6 +407,9 @@ describe('magic link binding', () => {
       const location = new URL(redirect)
       expect(location.origin + location.pathname).toBe(REDIRECT_URI)
       expect(location.searchParams.get('state')).toBe('state-1')
+      expect(location.searchParams.get('iss')).toBe(
+        authorizationServerMetadata(SERVER_URL).issuer
+      )
       expect(location.searchParams.get('code')).toBe(
         harness.authCodes[0]?.authorizationCode
       )
@@ -764,6 +775,80 @@ describe('magic link binding', () => {
         const web = HttpServerResponse.toWeb(response)
         expect(web.headers.get('retry-after')).toBeNull()
         expect(web.headers.get('set-cookie')).toBeNull()
+      }
+    )
+
+    it.each([
+      [
+        'en',
+        'Too many connections were started from this network. Try again later.',
+      ],
+      [
+        'fr',
+        'Trop de connexions ont été lancées depuis ce réseau. Réessayez plus tard.',
+      ],
+    ])(
+      'answers 429 in %s with the wait of the document fetch limit',
+      async (language, sentence) => {
+        const headers = {
+          'RateLimit-Policy': '"client-metadata-fetch";q=30;w=3600',
+          RateLimit: '"client-metadata-fetch";a=0;w=3540',
+          'Retry-After': '3540',
+        }
+        const response = await Effect.runPromise(
+          confirmHandler.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(
+                new Request(
+                  `${SERVER_URL}/confirm?${new URLSearchParams(authorizationParams)}`,
+                  {
+                    method: 'POST',
+                    headers: {
+                      'content-type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({
+                      email: 'alice@example.com',
+                      language,
+                    }).toString(),
+                  }
+                )
+              )
+            ),
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.mock(OAuthService)({
+                  getClient: () =>
+                    Effect.fail(new TooManyDocumentFetches({ headers })),
+                }),
+                createMockApiClient(),
+                ConfigProvider.layer(
+                  ConfigProvider.fromUnknown({
+                    MCP_SERVER_URL: SERVER_URL,
+                    SERVICE_TOKEN_SECRET: 'test-service-secret',
+                  })
+                )
+              )
+            )
+          )
+        )
+
+        expect(response.status).toBe(429)
+        expect(JSON.parse(await bodyText(response))).toEqual({
+          error: sentence,
+        })
+        const web = HttpServerResponse.toWeb(response)
+        expect({
+          retryAfter: web.headers.get('retry-after'),
+          rateLimit: web.headers.get('ratelimit'),
+          rateLimitPolicy: web.headers.get('ratelimit-policy'),
+          setCookie: web.headers.get('set-cookie'),
+        }).toEqual({
+          retryAfter: '3540',
+          rateLimit: '"client-metadata-fetch";a=0;w=3540',
+          rateLimitPolicy: '"client-metadata-fetch";q=30;w=3600',
+          setCookie: null,
+        })
       }
     )
 

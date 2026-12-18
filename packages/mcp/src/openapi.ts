@@ -722,6 +722,7 @@ ${toolScopeTable}`,
             token_endpoint_auth_methods_supported: strings({ const: 'none' }),
             code_challenge_methods_supported: strings({ const: 'S256' }),
             client_id_metadata_document_supported: { const: true },
+            authorization_response_iss_parameter_supported: { const: true },
           },
         },
         McpManifest: {
