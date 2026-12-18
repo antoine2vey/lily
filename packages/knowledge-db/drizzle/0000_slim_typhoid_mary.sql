@@ -1,3 +1,5 @@
+-- drizzle-kit migrate has no setup step, so the first migration creates the extension that provides halfvec.
+CREATE EXTENSION IF NOT EXISTS vector;--> statement-breakpoint
 CREATE TYPE "public"."content_category" AS ENUM('watering_advice', 'pest_identification', 'disease_diagnosis', 'light_requirements', 'soil_nutrients', 'propagation', 'general_care');--> statement-breakpoint
 CREATE TYPE "public"."ingest_job_status" AS ENUM('pending', 'in_progress', 'completed', 'failed');--> statement-breakpoint
 CREATE TABLE "ingest_jobs" (
