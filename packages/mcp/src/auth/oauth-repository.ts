@@ -247,6 +247,9 @@ const rowToRefreshToken = (
   ...(row.resource != null ? { resource: row.resource } : {}),
 })
 
+/** The api's advisory locks (`packages/api/src/kernel/locks.ts`) use keyspaces 1 to 3. */
+const CONNECTION_LOCK_KEYSPACE = 4
+
 export const OAuthRepositoryLive = Layer.effect(
   OAuthRepository,
   Effect.gen(function* () {
@@ -278,6 +281,11 @@ export const OAuthRepositoryLive = Layer.effect(
           expiresAt: token.expiresAt,
         })
         .pipe(Effect.withSpan('OAuthRepository.saveRefreshToken'))
+
+    // A rotation inserts a token that a concurrent revoke's delete could not
+    // see, so both take this lock first and run one after the other.
+    const lockConnection = ({ userId, clientId }: ConnectionKey) =>
+      sqlClient`SELECT pg_advisory_xact_lock(${CONNECTION_LOCK_KEYSPACE}::int4, hashtext(${`${userId}:${clientId}`}))`
 
     const replaceConnectionApiCredentials = (
       creds: ConnectionApiCredentials
@@ -460,44 +468,38 @@ export const OAuthRepositoryLive = Layer.effect(
       revokeRefreshTokenGrant: Effect.fn(
         'OAuthRepository.revokeRefreshTokenGrant'
       )(function* (refreshToken: string) {
-        yield* sqlClient.withTransaction(
-          Effect.gen(function* () {
-            // Waits for a rotation of this token in flight, so the deletes
-            // below see the tokens that rotation saved.
-            const revoked = yield* db
-              .delete(oauthRefreshTokens)
-              .where(eq(oauthRefreshTokens.token, refreshToken))
-              .returning({
-                userId: oauthRefreshTokens.userId,
-                clientId: oauthRefreshTokens.clientId,
-              })
-            yield* Effect.forEach(
-              revoked,
-              ({ userId, clientId }) =>
-                Effect.all(
-                  [
-                    db
-                      .delete(oauthRefreshTokens)
-                      .where(
-                        and(
-                          eq(oauthRefreshTokens.userId, userId),
-                          eq(oauthRefreshTokens.clientId, clientId)
-                        )
-                      ),
-                    db
-                      .delete(oauthAccessTokens)
-                      .where(
-                        and(
-                          eq(oauthAccessTokens.userId, userId),
-                          eq(oauthAccessTokens.clientId, clientId)
-                        )
-                      ),
-                  ],
-                  { discard: true }
-                ),
-              { discard: true }
-            )
+        const revoked = yield* db
+          .select({
+            userId: oauthRefreshTokens.userId,
+            clientId: oauthRefreshTokens.clientId,
           })
+          .from(oauthRefreshTokens)
+          .where(eq(oauthRefreshTokens.token, refreshToken))
+        yield* Effect.forEach(
+          revoked,
+          (connection) =>
+            sqlClient.withTransaction(
+              Effect.gen(function* () {
+                yield* lockConnection(connection)
+                yield* db
+                  .delete(oauthRefreshTokens)
+                  .where(
+                    and(
+                      eq(oauthRefreshTokens.userId, connection.userId),
+                      eq(oauthRefreshTokens.clientId, connection.clientId)
+                    )
+                  )
+                yield* db
+                  .delete(oauthAccessTokens)
+                  .where(
+                    and(
+                      eq(oauthAccessTokens.userId, connection.userId),
+                      eq(oauthAccessTokens.clientId, connection.clientId)
+                    )
+                  )
+              })
+            ),
+          { discard: true }
         )
       }),
 
@@ -505,6 +507,7 @@ export const OAuthRepositoryLive = Layer.effect(
         function* (used: string, { accessToken, refreshToken }: RotatedTokens) {
           return yield* sqlClient.withTransaction(
             Effect.gen(function* () {
+              yield* lockConnection(refreshToken)
               const spent = yield* db
                 .update(oauthRefreshTokens)
                 .set({ rotatedAt: DateTime.toDateUtc(DateTime.nowUnsafe()) })
