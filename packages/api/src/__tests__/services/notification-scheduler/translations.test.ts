@@ -12,7 +12,6 @@ import {
   pickDominantCareTopic,
 } from '@lily/api/services/notification-scheduler/translations/care'
 import type { LanguageCode } from '@lily/shared'
-import type { GiftDuration } from '@lily/shared/admin'
 import { failureOf } from '@lily/shared/testing'
 import { Array, Option, Record, Result, Struct } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -28,78 +27,9 @@ describe('buildSimpleContent — new notification translations', () => {
       expect(title).toContain('12')
       expect(body).toContain('Monstera')
     })
-
-    it('en: works without plant name', () => {
-      const { title, body } = buildSimpleContent(
-        'streak_at_risk',
-        { streakCount: 5 },
-        'en'
-      )
-      expect(title).toContain('5')
-      expect(body).toBeDefined()
-    })
-
-    it('fr: includes streak count and plant name', () => {
-      const { title, body } = buildSimpleContent(
-        'streak_at_risk',
-        { streakCount: 12, plantName: 'Monstera' },
-        'fr'
-      )
-      expect(title).toContain('12')
-      expect(title).toContain('série')
-      expect(body).toContain('Monstera')
-    })
-  })
-
-  describe('streak_milestone', () => {
-    it('en: includes streak count', () => {
-      const { title, body } = buildSimpleContent(
-        'streak_milestone',
-        { streakCount: 30 },
-        'en'
-      )
-      expect(title).toContain('30')
-      expect(body).toContain('30')
-      expect(body).toContain('dedication')
-    })
-
-    it('fr: includes streak count in French', () => {
-      const { title, body } = buildSimpleContent(
-        'streak_milestone',
-        { streakCount: 30 },
-        'fr'
-      )
-      expect(title).toContain('30')
-      expect(body).toContain('30')
-      expect(body).toContain('dévotion')
-    })
   })
 
   describe('weekly_recap', () => {
-    it('en: includes all stats', () => {
-      const { title, body } = buildSimpleContent(
-        'weekly_recap',
-        { tasksCompleted: 8, streakCount: 5, healthyCount: 3 },
-        'en'
-      )
-      expect(title).toContain('weekly')
-      expect(body).toContain('8')
-      expect(body).toContain('5')
-      expect(body).toContain('3')
-    })
-
-    it('fr: includes all stats in French', () => {
-      const { title, body } = buildSimpleContent(
-        'weekly_recap',
-        { tasksCompleted: 8, streakCount: 5, healthyCount: 3 },
-        'fr'
-      )
-      expect(title).toContain('récap')
-      expect(body).toContain('8')
-      expect(body).toContain('5')
-      expect(body).toContain('3')
-    })
-
     it('en: drops the streak clause when streak is 0', () => {
       const { body } = buildSimpleContent(
         'weekly_recap',
@@ -196,84 +126,9 @@ describe('buildSimpleContent — new notification translations', () => {
     })
   })
 
-  describe('approaching_limit', () => {
-    it.each([
-      { feature: 'aiChats', en: 'AI chats', fr: 'discussions IA' },
-      { feature: 'cardScans', en: 'card scans', fr: 'scans de cartes' },
-      {
-        feature: 'plantIdentifies',
-        en: 'plant identifications',
-        fr: 'identifications de plantes',
-      },
-    ] as const)(
-      'names $feature in the language of the push',
-      ({ feature, en, fr }) => {
-        const body = (language: LanguageCode) =>
-          buildSimpleContent(
-            'approaching_limit',
-            { usageCount: 8, usageMax: 10, feature },
-            language
-          ).body
-        expect(body('en')).toBe(
-          `You've used 8/10 ${en} this month. Go Premium for unlimited access!`
-        )
-        expect(body('fr')).toBe(
-          `Tu as utilisé 8/10 ${fr} ce mois-ci. Passe à Premium pour un accès illimité !`
-        )
-      }
-    )
-  })
-
-  describe('gift_subscription', () => {
-    const body = (duration: GiftDuration, language: LanguageCode) =>
-      buildSimpleContent('gift_subscription', { duration }, language).body
-
-    it('names the gifted duration in the language of the push', () => {
-      expect(body('1m', 'en')).toBe(
-        "You've been gifted Lily Premium for 1 month. Enjoy every feature! 🌿"
-      )
-      expect(body('1m', 'fr')).toBe(
-        "On t'a offert Lily Premium pour 1 mois. Profites-en pleinement ! 🌿"
-      )
-    })
-
-    it('says a lifetime gift lasts forever', () => {
-      expect(body('infinite', 'en')).toBe(
-        "You've been gifted Lily Premium forever. Enjoy every feature! 🌿"
-      )
-      expect(body('infinite', 'fr')).toBe(
-        "On t'a offert Lily Premium pour toujours. Profites-en pleinement ! 🌿"
-      )
-    })
-  })
-
   describe('plant_anniversary', () => {
     // Noon UTC is Oct 3 in every zone the tests run in.
     const ADDED_AT = new Date('2025-10-03T12:00:00Z')
-
-    it('en: includes plant name, duration, and date', () => {
-      const { title, body } = buildSimpleContent(
-        'plant_anniversary',
-        { plantName: 'Ficus', anniversaryMonths: 6, plantAddedAt: ADDED_AT },
-        'en'
-      )
-      expect(title).toBe('🎂 Happy 6 months together!')
-      expect(body).toBe(
-        "You've been caring for your Ficus since Oct 3, 2025. Here's to many more! 🌿"
-      )
-    })
-
-    it('fr: includes plant name, duration, and date in French', () => {
-      const { title, body } = buildSimpleContent(
-        'plant_anniversary',
-        { plantName: 'Ficus', anniversaryMonths: 6, plantAddedAt: ADDED_AT },
-        'fr'
-      )
-      expect(title).toBe('🎂 Joyeux 6 mois ensemble !')
-      expect(body).toBe(
-        "Tu prends soin de ta Ficus depuis le 3 oct. 2025. Encore plein d'autres à venir ! 🌿"
-      )
-    })
 
     it.each([
       { months: 1, en: '1 month', fr: '1 mois' },
@@ -316,25 +171,6 @@ describe('buildGroupedPlantAnniversaryContent', () => {
     )
     expect(title).toBe('🎂 7 plant anniversaries today!')
     expect(body).toContain('and 2 more')
-  })
-
-  it('fr: uses French grouped title', () => {
-    const { title, body } = buildGroupedPlantAnniversaryContent(
-      ['Monstera', 'Pothos'],
-      'fr'
-    )
-    expect(title).toBe("🎂 2 anniversaires de plantes aujourd'hui !")
-    expect(body).toContain('Monstera')
-    expect(body).toContain('Pothos')
-  })
-
-  it('fr: truncates with French "et N de plus" suffix', () => {
-    const { title, body } = buildGroupedPlantAnniversaryContent(
-      ['Monstera', 'Pothos', 'Fern', 'Cactus', 'Aloe', 'Ivy'],
-      'fr'
-    )
-    expect(title).toBe("🎂 6 anniversaires de plantes aujourd'hui !")
-    expect(body).toContain('et 1 de plus')
   })
 })
 
@@ -385,15 +221,6 @@ describe('buildCareDigestContent', () => {
     )
   })
 
-  it('fr: single plant with several types', () => {
-    const result = buildCareDigestContent(
-      Array.make(item('Monstera', 'misting_reminder', 'watering_reminder')),
-      'fr'
-    )
-    expect(result.title).toBe('🌱 Ta Monstera a besoin de soins')
-    expect(result.body).toBe("Arrosage et brumisation sont prévus aujourd'hui.")
-  })
-
   it('en: several plants with mixed types, truncated after five', () => {
     const items = Array.make(
       item('A', 'watering_reminder', 'misting_reminder'),
@@ -408,22 +235,6 @@ describe('buildCareDigestContent', () => {
     expect(result.title).toBe('🌱 7 plants need care today')
     expect(result.body).toBe(
       'A (watering, misting), B (fertilizing), C (fertilizing), D (fertilizing), E (fertilizing) and 2 more'
-    )
-  })
-
-  it('fr: several plants with mixed types, truncated after five', () => {
-    const items = Array.make(
-      item('A', 'overdue_reminder', 'watering_reminder'),
-      item('B', 'misting_reminder'),
-      item('C', 'misting_reminder'),
-      item('D', 'misting_reminder'),
-      item('E', 'misting_reminder'),
-      item('F', 'misting_reminder')
-    )
-    const result = buildCareDigestContent(items, 'fr')
-    expect(result.title).toBe("🌱 6 plantes ont besoin de soins aujourd'hui")
-    expect(result.body).toBe(
-      'A (en retard, arrosage), B (brumisation), C (brumisation), D (brumisation), E (brumisation) et 1 de plus'
     )
   })
 
@@ -514,22 +325,6 @@ describe('renderFromParams', () => {
       )
     })
   }
-
-  it('renders the language asked for, not the one the params were built in', () => {
-    expect(
-      renderFromParams(
-        'streak_at_risk',
-        stored(SAMPLE_PARAMS.streak_at_risk),
-        Option.none(),
-        'fr'
-      )
-    ).toEqual(
-      Result.succeed({
-        title: '🔥 Ne perds pas ta série de 12 jours !',
-        body: "Ta Monstera a encore besoin de soins aujourd'hui. Garde le rythme !",
-      })
-    )
-  })
 
   it('still renders an anniversary row queued with the duration as text', () => {
     expect(

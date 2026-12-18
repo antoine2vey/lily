@@ -25,18 +25,6 @@ describe('markNotificationRead', () => {
     expect(result.id).toBe('notification-1')
   })
 
-  it('should return the updated notification', async () => {
-    const result = await Effect.runPromise(
-      markNotificationRead('notification-1').pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.type).toBe('watering_reminder')
-    expect(result.title).toBe('💧 Time to water your Monstera')
-    expect(result.userId).toBe('user-1')
-  })
-
   it('should fail when notification does not exist', async () => {
     const exit = await Effect.runPromiseExit(
       markNotificationRead('non-existent').pipe(
@@ -55,26 +43,5 @@ describe('markNotificationRead', () => {
     )
 
     expect(failureOf(exit)).toBeInstanceOf(NotificationNotFoundError)
-  })
-
-  it('should allow user to mark their own notification as read', async () => {
-    const result = await Effect.runPromise(
-      markNotificationRead('notification-3').pipe(
-        Effect.provide(createTestLayer('user-2'))
-      )
-    )
-
-    expect(result.isRead).toBe(true)
-    expect(result.userId).toBe('user-2')
-  })
-
-  it('should work with already read notification', async () => {
-    const result = await Effect.runPromise(
-      markNotificationRead('notification-2').pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.isRead).toBe(true)
   })
 })

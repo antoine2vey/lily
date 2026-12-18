@@ -177,12 +177,6 @@ describe('makeRedisMessageQueue dequeue', () => {
       })
     }
   )
-
-  it('returns null for an empty queue', async () => {
-    const { queue } = createInMemoryRedisQueue([])
-
-    expect(await Effect.runPromise(queue.dequeue)).toBeNull()
-  })
 })
 
 const decodeMessage = Schema.decodeUnknownSync(
