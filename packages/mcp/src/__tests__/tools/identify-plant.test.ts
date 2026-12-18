@@ -37,7 +37,7 @@ import { identifyPlantEffect } from '@lily/mcp/tools/identify-plant'
 import {
   type AIIdentifyResponse,
   API_PREFIX,
-  ExternalServiceError,
+  type ExternalServiceError,
   type LanguageCode,
   MAX_FILE_SIZE_BYTES,
 } from '@lily/shared'
@@ -49,6 +49,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -587,36 +588,8 @@ describe('identify_plant and the scan quota', () => {
   })
 })
 
-const NOT_IDENTIFIED = `Lily could not identify this photo, so it used none of your monthly identifications. ${YOURSELF}`
-
-describe('identify_plant when the API fails after a good download', () => {
-  it.each([
-    [
-      'no answer within its time',
-      Effect.fail(
-        new ExternalServiceError({
-          service: 'lily-api',
-          method: 'POST',
-          url: `http://api.test${API_PREFIX}/plants/ai-identify`,
-          message: 'No response within 1m 40s',
-        })
-      ),
-    ],
-  ])('says none was used and offers the fallback on %s', async (_, failure) => {
-    const { result, sent } = await identify(
-      image(PHOTO_URL),
-      fakeFileNetwork(),
-      () => failure
-    )
-
-    expect(sent).toHaveLength(1)
-    expect(result).toEqual({ isError: true, text: NOT_IDENTIFIED })
-    expect(result.text).not.toMatch(/try again|retry|later|minute/i)
-  })
-})
-
 /** The real API client on a fetch that answers ai-identify with `response`. */
-const apiAnswering = (response: () => Response) => {
+const apiAnswering = (response: () => Response | Promise<Response>) => {
   const requests: Request[] = []
   const layer = ApiClientLive.pipe(
     Layer.provide(FetchHttpClient.layer),
@@ -714,6 +687,8 @@ describe('the API client for ai-identify', () => {
   )
 })
 
+const MAY_HAVE_COUNTED = `Lily could not read its answer for this photo, and the identification may have counted toward your monthly identifications. ${YOURSELF}`
+
 describe('identify_plant when the API answers in a form the MCP cannot read', () => {
   it.each([
     [
@@ -735,7 +710,7 @@ describe('identify_plant when the API answers in a form the MCP cannot read', ()
       expect(api.requests).toHaveLength(1)
       expect(result).toEqual({
         isError: true,
-        text: `Lily could not read its answer for this photo, and the identification may have counted toward your monthly identifications. ${YOURSELF}`,
+        text: MAY_HAVE_COUNTED,
       })
       expect(result.text).not.toMatch(/used none|try again|retry|later/i)
     }
@@ -762,6 +737,45 @@ const stalledBody = () => {
 
 const downloaderOn = (network: ReturnType<typeof fakeFileNetwork>) =>
   imageDownloader.pipe(Effect.provide(fileEnvironment(network)))
+
+describe('identify_plant when the API gives no complete answer within 100 s', () => {
+  it.each([
+    ['no response', () => new Promise<Response>(() => {})],
+    [
+      'a 200 whose body never ends',
+      () =>
+        new Response(stalledBody(), {
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+  ])('says the identification may have counted on %s', (_, response) => {
+    const api = apiAnswering(response)
+    return Effect.gen(function* () {
+      const identifyPlant = identifyPlantEffect(
+        yield* downloaderOn(fakeFileNetwork())
+      )
+      const call = yield* Effect.forkChild(identifyPlant(image(PHOTO_URL)))
+      yield* Effect.yieldNow.pipe(
+        Effect.repeat({ until: () => api.requests.length === 1, times: 1000 })
+      )
+
+      yield* TestClock.adjust(Duration.millis(99_999))
+      expect(call.pollUnsafe()).toBeUndefined()
+      yield* TestClock.adjust(Duration.millis(1))
+      const exit = yield* Fiber.await(call)
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'IdentifyPlantRefusedError',
+        message: MAY_HAVE_COUNTED,
+      })
+    }).pipe(
+      Effect.provideServiceEffect(clientFor('identify_plant'), ApiClient),
+      Effect.provideService(CurrentJwt, 'api-jwt'),
+      Effect.provide(Layer.merge(api.layer, TestClock.layer())),
+      Effect.runPromise
+    )
+  })
+})
 
 describe('the downloads a process holds', () => {
   it('refuses a download still running after 20 s', () =>
@@ -792,11 +806,60 @@ describe('the downloads a process holds', () => {
       })
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
 
-  it('holds four photos at once, and a fifth call waits without losing its 20 s', () =>
+  it('refuses a fifth identification after 20 s without a permit, with no lookup and no API call', () =>
     Effect.gen(function* () {
       const inUse = yield* Queue.unbounded<void>()
       const release = yield* Deferred.make<void>()
       const network = fakeFileNetwork()
+      const { api, sent } = identifyingApi(() =>
+        Effect.andThen(
+          Queue.offer(inUse, undefined),
+          Effect.as(Deferred.await(release), identification())
+        )
+      )
+      const identifyPlant = identifyPlantEffect(yield* downloaderOn(network))
+      const identifyOnce = identifyPlant(image(PHOTO_URL)).pipe(
+        Effect.provideServiceEffect(clientFor('identify_plant'), ApiClient),
+        Effect.provide(createMockApiClient(api))
+      )
+      const holders = yield* Effect.forkChild(
+        Effect.all(
+          Array.makeBy(4, () => identifyOnce),
+          {
+            concurrency: 'unbounded',
+          }
+        )
+      )
+      yield* Effect.all(Array.makeBy(4, () => Queue.take(inUse)))
+      const fifth = yield* Effect.forkChild(identifyOnce)
+
+      yield* TestClock.adjust(Duration.millis(19_999))
+      expect(fifth.pollUnsafe()).toBeUndefined()
+      yield* TestClock.adjust(Duration.millis(1))
+      const exit = yield* Fiber.await(fifth)
+
+      expect(failureOf(exit)).toMatchObject({
+        _tag: 'IdentifyPlantRefusedError',
+        message: refusedText('Lily is busy with other photos right now'),
+      })
+      expect(network.lookups).toHaveLength(4)
+      expect(sent).toHaveLength(4)
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(holders)
+    }).pipe(
+      Effect.provideService(CurrentJwt, 'api-jwt'),
+      Effect.provide(TestClock.layer()),
+      Effect.runPromise
+    ))
+
+  it('gives a fifth call its own 20 s to download once a permit frees within 20 s', () =>
+    Effect.gen(function* () {
+      const inUse = yield* Queue.unbounded<void>()
+      const release = yield* Deferred.make<void>()
+      const network = fakeFileNetwork({
+        answer: () =>
+          Effect.as(Effect.sleep(Duration.seconds(10)), respond(JPEG)),
+      })
       const download = yield* downloaderOn(network)
       const holders = yield* Effect.forkChild(
         Effect.all(
@@ -811,18 +874,20 @@ describe('the downloads a process holds', () => {
           { concurrency: 'unbounded' }
         )
       )
+      yield* TestClock.adjust(Duration.seconds(10))
       yield* Effect.all(Array.makeBy(4, () => Queue.take(inUse)))
       const waiting = yield* Effect.forkChild(
         download(PHOTO_URL, (photo) => Effect.succeed(photo.type.extension))
       )
 
-      yield* TestClock.adjust(Duration.minutes(1))
+      yield* TestClock.adjust(Duration.seconds(15))
       expect(network.requests).toHaveLength(4)
       expect(waiting.pollUnsafe()).toBeUndefined()
 
       yield* Deferred.succeed(release, undefined)
-      expect(yield* Fiber.join(waiting)).toBe('jpg')
       yield* Fiber.join(holders)
+      yield* TestClock.adjust(Duration.seconds(10))
+      expect(yield* Fiber.join(waiting)).toBe('jpg')
       expect(network.requests).toHaveLength(5)
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
 
@@ -912,16 +977,31 @@ const listed = (env: Record<string, string>) =>
   )
 
 describe('identify_plant in tools/list', () => {
-  it('refuses to start with private addresses allowed in production', async () => {
-    const exit = await listed({
-      NODE_ENV: 'production',
-      MCP_FILE_ALLOW_PRIVATE_ADDRESSES: 'true',
-    })
+  it.each(['production', 'prod', 'Production', 'staging'])(
+    'refuses to start with private addresses allowed when NODE_ENV is %s',
+    async (nodeEnv) => {
+      const exit = await listed({
+        NODE_ENV: nodeEnv,
+        MCP_FILE_ALLOW_PRIVATE_ADDRESSES: 'true',
+      })
 
-    expect(defectOf(exit)).toBe(
-      'MCP_FILE_ALLOW_PRIVATE_ADDRESSES is for local development only'
-    )
-  })
+      expect(defectOf(exit)).toBe(
+        'MCP_FILE_ALLOW_PRIVATE_ADDRESSES is for local development only'
+      )
+    }
+  )
+
+  it.each(['development', 'test'])(
+    'starts with private addresses allowed when NODE_ENV is %s',
+    async (nodeEnv) => {
+      const exit = await listed({
+        NODE_ENV: nodeEnv,
+        MCP_FILE_ALLOW_PRIVATE_ADDRESSES: 'true',
+      })
+
+      expect(Exit.isSuccess(exit)).toBe(true)
+    }
+  )
 
   it('refuses to start with a malformed allowlist entry', async () => {
     const exit = await listed({ MCP_FILE_HOST_ALLOWLIST: '127.0.0.1' })

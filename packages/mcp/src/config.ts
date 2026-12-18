@@ -191,9 +191,19 @@ export const McpFileHostAllowlist = Config.schema(
 
 /**
  * Lets an allowlisted host resolve to a loopback or private address, as a
- * local HTTPS host does in a lane. The server refuses to start with it when
- * `NODE_ENV` is `production`.
+ * local HTTPS host does in a lane. The server refuses to start with it
+ * unless `LocalOnlyAllowed`.
  */
 export const McpFileAllowPrivateAddresses = Config.Boolean(
   'MCP_FILE_ALLOW_PRIVATE_ADDRESSES'
 ).pipe(Config.withDefault(false))
+
+/**
+ * Whether the local-only switches may run: only when `NODE_ENV` is
+ * `development`, the default, or `test`. Any other value, such as `prod`,
+ * refuses them.
+ */
+export const LocalOnlyAllowed = Config.String('NODE_ENV').pipe(
+  Config.withDefault('development'),
+  Config.map((env) => env === 'development' || env === 'test')
+)

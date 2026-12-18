@@ -112,8 +112,15 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: the server starts with private addresses allowed in production',
     file: DOWNLOAD,
-    from: "if (allowPrivate && nodeEnv === 'production') {",
+    from: 'if (allowPrivate && !(yield* LocalOnlyAllowed)) {',
     to: 'if (false) {',
+    suite: MCP,
+  },
+  {
+    name: 'identify: the local-only switches run unless NODE_ENV is exactly production',
+    file: CONFIG,
+    from: "Config.map((env) => env === 'development' || env === 'test')",
+    to: "Config.map((env) => env !== 'production')",
     suite: MCP,
   },
   {
@@ -505,7 +512,7 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: an answer with a wrong field reads as a failure',
     file: CLIENT,
-    from: "                  Effect.catchTag('SchemaError', (err) =>\n                    Effect.fail(\n                      new IdentifyUnreadableError({ message: err.message })\n                    )\n                  )\n",
+    from: "                  Effect.catchTag('SchemaError', (err) =>\n                    Effect.fail(\n                      new IdentifyOutcomeUnknownError({ message: err.message })\n                    )\n                  )\n",
     to: "                  Effect.catchTag('SchemaError', (err) =>\n                    Effect.fail(\n                      new ExternalServiceError({ service: 'lily-api', method: 'POST', url: 'ai-identify', message: err.message })\n                    )\n                  )\n",
     suite: MCP,
   },
@@ -519,8 +526,22 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: downloads without a permit',
     file: DOWNLOAD,
-    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
-    to: 'Effect.flatMap(fetchImage(url), use)',
+    from: '        Effect.acquireUseRelease(\n          takePermit,\n          () => Effect.flatMap(fetchImage(url), use),\n          () => held.release(1)\n        )\n',
+    to: '        Effect.flatMap(fetchImage(url), use)\n',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a call waits for a permit with no deadline',
+    file: DOWNLOAD,
+    from: "orElse: () => Effect.fail(refuse('busy')),",
+    to: 'orElse: () => Effect.never,',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a call without a permit reads as a failed download',
+    file: DOWNLOAD,
+    from: "orElse: () => Effect.fail(refuse('busy')),",
+    to: "orElse: () => Effect.fail(refuse('timeout')),",
     suite: MCP,
   },
   {
@@ -533,15 +554,22 @@ export const IDENTIFY_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'identify: the wait for a permit counts against the 20 s',
     file: DOWNLOAD,
-    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
-    to: "held.withPermit(Effect.flatMap(fetchImage(url), use)).pipe(Effect.timeoutOrElse({ duration: DOWNLOAD_TIMEOUT, orElse: () => Effect.fail(refuse('timeout')) }))",
+    from: '          () => Effect.flatMap(fetchImage(url), use),\n          () => held.release(1)\n        )\n',
+    to: "          () => Effect.flatMap(fetchImage(url), use),\n          () => held.release(1)\n        ).pipe(Effect.timeoutOrElse({ duration: DOWNLOAD_TIMEOUT, orElse: () => Effect.fail(refuse('timeout')) }))\n",
     suite: MCP,
   },
   {
     name: 'identify: the permit ends before the API answers',
     file: DOWNLOAD,
-    from: 'held.withPermit(Effect.flatMap(fetchImage(url), use))',
-    to: 'Effect.flatMap(held.withPermit(fetchImage(url)), use)',
+    from: '        Effect.acquireUseRelease(\n          takePermit,\n          () => Effect.flatMap(fetchImage(url), use),\n          () => held.release(1)\n        )\n',
+    to: '        Effect.flatMap(\n          Effect.acquireUseRelease(\n            takePermit,\n            () => fetchImage(url),\n            () => held.release(1)\n          ),\n          use\n        )\n',
+    suite: MCP,
+  },
+  {
+    name: 'identify: a timeout says none was used',
+    file: CLIENT,
+    from: '          identifyRefused,\n          identifyOutcomeUnknown\n',
+    to: '          identifyRefused\n',
     suite: MCP,
   },
   {

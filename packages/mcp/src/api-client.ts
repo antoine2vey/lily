@@ -153,14 +153,16 @@ export class IdentifyLimitError extends Schema.TaggedError<
 >()('IdentifyLimitError', { limit: Schema.Finite }) {}
 
 /**
- * The API answered an identification, so it spent one of the month's
- * identifications, but the MCP cannot read the answer. The API and the MCP
- * deploy separately, so the answer's schema can change under the MCP.
+ * The API answered an identification, or may still answer it, and the MCP
+ * cannot read the result: the answer has a form the MCP does not know, or no
+ * complete answer arrived within `IDENTIFY_TIMEOUT`. Either way the
+ * identification may have counted. The API and the MCP deploy separately,
+ * so the answer's schema can change under the MCP.
  */
-export class IdentifyUnreadableError extends Schema.TaggedError<
-  IdentifyUnreadableError,
+export class IdentifyOutcomeUnknownError extends Schema.TaggedError<
+  IdentifyOutcomeUnknownError,
   { readonly brand: unique symbol }
->()('IdentifyUnreadableError', { message: Schema.String }) {}
+>()('IdentifyOutcomeUnknownError', { message: Schema.String }) {}
 
 /** A photo to send to the API, with the type its first bytes name. */
 export interface PlantPhoto {
@@ -331,7 +333,7 @@ export interface IApiClient {
     locale: LanguageCode
   ) => Effect.Effect<
     AIIdentifyResponse,
-    WriteFailure | IdentifyLimitError | IdentifyUnreadableError,
+    WriteFailure | IdentifyLimitError | IdentifyOutcomeUnknownError,
     CurrentJwt
   >
 
@@ -496,6 +498,31 @@ export const ApiClientLive = Layer.unwrap(
         const failWith = (err: HttpClientError.HttpClientError) =>
           Effect.fail(wrapHttpError(err))
 
+        const noResponse = (
+          request: HttpClientRequest.HttpClientRequest,
+          timeout: Duration.Duration
+        ) =>
+          Effect.fail(
+            new ExternalServiceError({
+              service: 'lily-api',
+              method: request.method,
+              url: request.url,
+              message: `No response within ${Duration.format(timeout)}`,
+            })
+          )
+
+        // The API may still finish the identification, and a 200 whose body
+        // stalls has already counted it.
+        const identifyOutcomeUnknown = (
+          _: HttpClientRequest.HttpClientRequest,
+          timeout: Duration.Duration
+        ) =>
+          Effect.fail(
+            new IdentifyOutcomeUnknownError({
+              message: `No complete answer within ${Duration.format(timeout)}`,
+            })
+          )
+
         /**
          * A 400 or a 409 whose body says why becomes `ApiRefusedError`, so
          * the model reads the API's reason. Any other failure stays an
@@ -555,7 +582,7 @@ export const ApiClientLive = Layer.unwrap(
         /**
          * A 403 that names `LimitExceededError` becomes `IdentifyLimitError`,
          * without the API's own message, which offers an upgrade. A 2xx
-         * whose body cannot be read becomes `IdentifyUnreadableError`. Any
+         * whose body cannot be read becomes `IdentifyOutcomeUnknownError`. Any
          * other failure is read as a write's.
          */
         const identifyRefused = (
@@ -565,7 +592,7 @@ export const ApiClientLive = Layer.unwrap(
           | ExternalServiceError
           | ApiRefusedError
           | IdentifyLimitError
-          | IdentifyUnreadableError
+          | IdentifyOutcomeUnknownError
         > =>
           Option.match(Option.fromNullishOr(err.response), {
             onNone: () => failWith(err),
@@ -588,7 +615,7 @@ export const ApiClientLive = Layer.unwrap(
                   (status) => status >= 200 && status < 300,
                   () =>
                     Effect.fail(
-                      new IdentifyUnreadableError({ message: err.message })
+                      new IdentifyOutcomeUnknownError({ message: err.message })
                     )
                 ),
                 Match.orElse(() => refusedWithReason(err))
@@ -603,7 +630,11 @@ export const ApiClientLive = Layer.unwrap(
             >,
             onHttpError: (
               err: HttpClientError.HttpClientError
-            ) => Effect.Effect<never, ExternalServiceError | E> = failWith
+            ) => Effect.Effect<never, ExternalServiceError | E> = failWith,
+            onTimeout: (
+              request: HttpClientRequest.HttpClientRequest,
+              timeout: Duration.Duration
+            ) => Effect.Effect<never, ExternalServiceError | E> = noResponse
           ) =>
           <A>(
             read: (
@@ -637,15 +668,7 @@ export const ApiClientLive = Layer.unwrap(
               Effect.scoped,
               Effect.timeoutOrElse({
                 duration: timeout,
-                orElse: () =>
-                  Effect.fail(
-                    new ExternalServiceError({
-                      service: 'lily-api',
-                      method: request.method,
-                      url: request.url,
-                      message: `No response within ${Duration.format(timeout)}`,
-                    })
-                  ),
+                orElse: () => onTimeout(request, timeout),
               })
             )
 
@@ -657,12 +680,17 @@ export const ApiClientLive = Layer.unwrap(
             >,
             onHttpError?: (
               err: HttpClientError.HttpClientError
+            ) => Effect.Effect<never, ExternalServiceError | E>,
+            onTimeout?: (
+              request: HttpClientRequest.HttpClientRequest,
+              timeout: Duration.Duration
             ) => Effect.Effect<never, ExternalServiceError | E>
           ) =>
           <S extends Schema.Decoder<unknown>>(schema: S) =>
             sendReading(
               client,
-              onHttpError
+              onHttpError,
+              onTimeout
             )(HttpClientResponse.schemaBodyJson(schema))
 
         // X-Service-Secret auth
@@ -676,7 +704,11 @@ export const ApiClientLive = Layer.unwrap(
         // A write the API refuses with a reason reaches the model as that reason
         const authedWrite = send(authedClient, refusedWithReason)
         // A spent quota reaches the model as IdentifyLimitError
-        const authedIdentify = send(authedClient, identifyRefused)
+        const authedIdentify = send(
+          authedClient,
+          identifyRefused,
+          identifyOutcomeUnknown
+        )
         // No auth headers, for public endpoints like token refresh
         const unauthenticated = send(baseClient)
 
@@ -917,7 +949,7 @@ export const ApiClientLive = Layer.unwrap(
                 Schema.decodeUnknownEffect(AIIdentifyResponse)(body).pipe(
                   Effect.catchTag('SchemaError', (err) =>
                     Effect.fail(
-                      new IdentifyUnreadableError({ message: err.message })
+                      new IdentifyOutcomeUnknownError({ message: err.message })
                     )
                   )
                 )

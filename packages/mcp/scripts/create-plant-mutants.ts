@@ -474,7 +474,7 @@ export const CREATE_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
   {
     name: 'create_plant no longer tells the model to read a photo',
     file: `${TOOLS}/definitions.ts`,
-    from: ' When the user shares a photo of the plant, identify the species yourself, tell the user your guess, and pass it as species.',
+    from: ' When the user shares a photo of the plant, call identify_plant with it if identify_plant is among your tools. Otherwise identify the species yourself, tell the user your guess, and pass it as species.',
     to: '',
     suite: MCP,
   },

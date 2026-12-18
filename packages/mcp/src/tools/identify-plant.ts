@@ -27,9 +27,9 @@ const downloadRefused = (error: FileDownloadError) =>
     message: `${downloadRefusal(error)}, so it identified nothing and used none of your monthly identifications. ${YOURSELF}`,
   })
 
-// The API refunds the identification on any failure, a timeout included. A
-// retry would download the photo again for the same failure, so the text
-// offers the model's own identification instead.
+// The API refunds the identification on any failure it reports. A retry
+// would download the photo again for the same failure, so the text offers
+// the model's own identification instead.
 const identifyFailed = (error: ExternalServiceError | ApiRefusedError) =>
   new IdentifyPlantRefusedError({
     message: `${error.statusCode === 403 ? 'Lily refused to identify this photo' : 'Lily could not identify this photo'}, so it used none of your monthly identifications. ${YOURSELF}`,
@@ -156,7 +156,7 @@ export const identifyPlantEffect = (download: ImageDownload) =>
           ),
         ExternalServiceError: (error) => Effect.fail(identifyFailed(error)),
         ApiRefusedError: (error) => Effect.fail(identifyFailed(error)),
-        IdentifyUnreadableError: () =>
+        IdentifyOutcomeUnknownError: () =>
           Effect.fail(
             new IdentifyPlantRefusedError({
               message: `Lily could not read its answer for this photo, and the identification may have counted toward your monthly identifications. ${YOURSELF}`,

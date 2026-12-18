@@ -9,11 +9,13 @@ This project defines its Railway infrastructure in code.
   checks the CLI version by running `$_`, and under Bun that resolves to the
   bun binary, so the check fails.
 - Pull requests that touch `.railway/` get a plan comment from
-  `.github/workflows/railway-config.yml`. When the pull request merges, the
-  apply job checks out the merge commit and applies a new plan of it, which
-  can differ from the commented plan if `main` moved in between. A
-  destructive change (deleting a service, a volume or a variable) fails the
-  apply job on purpose. Apply it by hand after reviewing the plan.
+  `.github/workflows/railway-config.yml`. The plan job pins that plan as an
+  artifact of the pull request's head commit. When the pull request merges,
+  the apply job applies exactly the pinned plan, not a new one. If the
+  environment or `.railway/` changed since the plan, the apply job fails, and
+  the pull request needs a fresh plan. A destructive change (deleting a
+  service, a volume or a variable) also fails the apply job on purpose. Apply
+  it by hand after reviewing the plan.
 - `variables: { managed: true }` in `railway.ts` makes the file own every
   variable on its services. A variable that exists in Railway but not in the
   file is planned as a deletion, which is destructive. When you add a

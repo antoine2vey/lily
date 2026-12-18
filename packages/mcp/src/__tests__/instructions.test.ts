@@ -1,6 +1,6 @@
 import { startApp } from '@lily/mcp/__tests__/app'
 import { SERVER_INSTRUCTIONS } from '@lily/mcp/instructions'
-import { SearchPlantCatalog } from '@lily/mcp/tools/definitions'
+import { CreatePlant, SearchPlantCatalog } from '@lily/mcp/tools/definitions'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import { Array, Record } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -38,6 +38,7 @@ describe('server instructions', () => {
   it.each([
     ['the instructions', SERVER_INSTRUCTIONS],
     ['the catalog search', SearchPlantCatalog.description ?? ''],
+    ['the create_plant description', CreatePlant.description ?? ''],
   ])('name only registered tools in %s', (_, text) => {
     const named = toolNamesIn(text)
 
