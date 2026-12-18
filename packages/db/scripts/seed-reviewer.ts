@@ -33,7 +33,14 @@ import {
 import { Rating } from '@lily/shared'
 import { mintStoredRef } from '@lily/shared/services/file/stored-ref-mint'
 import { eq } from 'drizzle-orm'
-import { Array as A, Console, Effect, Option, pipe } from 'effect'
+import {
+  Array as A,
+  Console,
+  Effect,
+  Option,
+  pipe,
+  String as Str,
+} from 'effect'
 import { careDayOf } from './care-day'
 
 export interface ReviewerSeedConfig {
@@ -280,6 +287,9 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
   Effect.gen(function* () {
     const db = yield* PgDrizzle.PgDrizzle
     const language = config.language ?? 'en'
+    // Sign-in looks the account up by `normalizeEmail` in @lily/api, which
+    // @lily/db cannot import.
+    const email = pipe(config.email, Str.toLowerCase, Str.trim)
 
     yield* Console.log(
       `Seeding ${config.label} reviewer test account with demo data...`
@@ -289,7 +299,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
     const existingUsers = yield* db
       .select()
       .from(users)
-      .where(eq(users.email, config.email))
+      .where(eq(users.email, email))
 
     const existingUserOption = A.head(existingUsers)
     const user = Option.isSome(existingUserOption)
@@ -315,7 +325,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
           const created = yield* db
             .insert(users)
             .values({
-              email: config.email,
+              email,
               name: config.username,
               emailVerified: true,
               status: 'active',
@@ -329,10 +339,10 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
           return newUser
         })
 
-    yield* db.delete(magicLinks).where(eq(magicLinks.email, config.email))
+    yield* db.delete(magicLinks).where(eq(magicLinks.email, email))
     const expiryDate = getExpiryDate()
     yield* db.insert(magicLinks).values({
-      email: config.email,
+      email,
       token: config.token,
       expiresAt: expiryDate,
     })
@@ -727,7 +737,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
     yield* Console.log('='.repeat(60))
     yield* Console.log('')
     yield* Console.log('Account Details:')
-    yield* Console.log(`  Email:    ${config.email}`)
+    yield* Console.log(`  Email:    ${email}`)
     yield* Console.log(`  Username: ${config.username}`)
     yield* Console.log(`  User ID:  ${user.id}`)
     yield* Console.log('')
@@ -756,7 +766,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
     yield* Console.log(`  lily://verify?code=${config.token}`)
     yield* Console.log('')
     yield* Console.log(
-      `Reviewer login: enter "${config.email}" on the sign-in screen (must be in REVIEWER_EMAILS).`
+      `Reviewer login: enter "${email}" on the sign-in screen (must be in REVIEWER_EMAILS).`
     )
     yield* Console.log('='.repeat(60))
   })
