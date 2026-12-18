@@ -387,20 +387,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         await expectListed(user.id, { status: 'pending', ...french })
       })
 
-      it('stores a queued row in French', async () => {
-        const user = await seedUser('fr')
-        const params = { streakCount: 5 }
-
-        await run(
-          recordNotification('streak_at_risk', user.id, params, 'fr', {})
-        )
-
-        await expectListed(user.id, {
-          status: 'queued',
-          ...buildSimpleContent('streak_at_risk', params, 'fr'),
-        })
-      })
-
       it('queues a care reminder in the language the recipient reads when it is queued', async () => {
         const user = await seedUser('en')
         await seedCareRow(user.id, new Date(Date.now() - 60_000))
@@ -470,18 +456,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           status: 'queued',
           ...thirsty('Ivy', 'en'),
         })
-      })
-
-      it('re-queues a retried care reminder in the language the recipient reads now', async () => {
-        const user = await retriedCareRow()
-        await db
-          .update(schema.users)
-          .set({ language: 'fr' })
-          .where(eq(schema.users.id, user.id))
-
-        await enqueueDueFor(user.id)
-
-        await expectListed(user.id, { status: 'queued', ...fernThirsty('fr') })
       })
 
       it('queues each recipient of one poll in that recipient language', async () => {

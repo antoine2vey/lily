@@ -23,9 +23,6 @@ const byScientificName = Order.mapInput(Order.String, (row: CatalogRow) =>
   Option.getOrElse(Option.fromNullishOr(row.scientificName), () => '')
 )
 
-const scientificNames = (rows: ReadonlyArray<CatalogRow>) =>
-  Array.map(rows, (row) => row.scientificName)
-
 // The shared test database cannot serve as the source: the stored-refs and
 // orphan-sweep suites truncate plant_catalog. A database of its own, built by
 // the production runner, holds exactly the rows the migrations leave.
@@ -75,15 +72,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
       await dropDatabase(adminUrl, databaseName)
     }, DROP_HOOK_TIMEOUT_MS)
-
-    it('serves the same plants as CATALOG', () => {
-      const database = scientificNames(rows)
-      const catalog = scientificNames(CATALOG)
-      expect({
-        onlyInDatabase: Array.difference(database, catalog),
-        onlyInCatalog: Array.difference(catalog, database),
-      }).toEqual({ onlyInDatabase: [], onlyInCatalog: [] })
-    })
 
     it('stores every field and translation of CATALOG', () => {
       expect(rows).toEqual(Array.sort(CATALOG, byScientificName))

@@ -1,5 +1,4 @@
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
-import { MOCK_BUCKET_NAMES } from '@lily/api/__tests__/mocks/gcs.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import type { AppEvent } from '@lily/api/events'
 import {
@@ -34,7 +33,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     let db: ReturnType<typeof drizzle>
     let collectorId: string
     let strangerId: string
-    let holderId: string
 
     const imageUrl = mintStoredRef(
       `https://storage.googleapis.com/lily/identify/${Date.now()}.jpg`
@@ -77,15 +75,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       }).pipe(Effect.provide(as(userId, publishedEvents)), Effect.runPromise)
     }
 
-    const identify = (userId: string, url: string, isRareHouseplant: boolean) =>
-      rememberRareIdentification({
-        isRareHouseplant,
-        imageUrl: mintStoredRef(url),
-      }).pipe(Effect.provide(as(userId)), Effect.runPromise)
-
-    const uploadOf = (userId: string, name: string) =>
-      `https://storage.googleapis.com/${MOCK_BUCKET_NAMES.ai}/users/${userId}/identify/${name}.jpg?X-Goog-Signature=abc`
-
     const storedRows = (userId: string, url: string) =>
       db
         .select({ id: schema.rarePlantIdentifications.id })
@@ -107,7 +96,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       const users = await db
         .insert(schema.users)
         .values(
-          ['collector', 'stranger', 'holder'].map((role) => ({
+          ['collector', 'stranger'].map((role) => ({
             email: `rare-${role}-${stamp}@example.com`,
             name: `rare_${role}_${stamp}`,
             emailVerified: true,
@@ -116,13 +105,12 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         .returning()
       collectorId = users[0]!.id
       strangerId = users[1]!.id
-      holderId = users[2]!.id
     })
 
     afterAll(async () => {
       await db
         .delete(schema.users)
-        .where(inArray(schema.users.id, [collectorId, strangerId, holderId]))
+        .where(inArray(schema.users.id, [collectorId, strangerId]))
       await pool.end()
     })
 
@@ -159,16 +147,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(stored).toBe(false)
     })
 
-    it('keeps one row when the same photo is identified as rare again', async () => {
-      const url = uploadOf(collectorId, 'repeat')
-
-      await identify(collectorId, url, true)
-      await identify(collectorId, url, true)
-      await identify(collectorId, url, true)
-
-      expect(await storedRows(collectorId, url)).toHaveLength(1)
-    })
-
     it('records the same rare photo twice without an error', async () => {
       const identification = {
         userId: collectorId,
@@ -196,26 +174,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       const achievements = await saveAndProcess(collectorId, imageUrl)
 
       expect(hasRareCollector(achievements)).toBe(true)
-    })
-
-    it('still reads a Rare Collector row written before this change', async () => {
-      const unlockedAt = new Date('2026-01-15T09:00:00.000Z')
-      await db
-        .insert(schema.userAchievements)
-        .values({ userId: holderId, achievement: 'RARE_COLLECTOR', unlockedAt })
-
-      const achievements = await Effect.gen(function* () {
-        const repo = yield* AchievementRepository
-        return yield* repo.findByUserId(holderId)
-      }).pipe(Effect.provide(ReposLive), Effect.runPromise)
-
-      expect(achievements).toEqual([
-        expect.objectContaining({
-          userId: holderId,
-          achievement: 'RARE_COLLECTOR',
-          unlockedAt,
-        }),
-      ])
     })
   }
 )

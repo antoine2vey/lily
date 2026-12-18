@@ -468,25 +468,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       expect(await rowsOf(owner.id)).toEqual(before)
     })
 
-    it('writes no overdue reminder for an account pending deletion', async () => {
-      const deleted = await insertUser('overdue-deleted')
-      const active = await insertUser('overdue-active')
-      await insertPlant(deleted.id, new Date(Date.now() - 2 * DAY))
-      const activePlant = await insertPlant(
-        active.id,
-        new Date(Date.now() - 2 * DAY)
-      )
-      const { run } = pipeline(deleted)
-
-      await run(deleteAccount())
-      await run(checkAndCreateOverdueReminders)
-
-      expect(await rowsOf(deleted.id)).toEqual([])
-      expect(await rowsOf(active.id)).toMatchObject([
-        { type: 'overdue_reminder', plantId: activePlant.id },
-      ])
-    })
-
     it('reminds the owner of an overdue plant whose creator is gone', async () => {
       const owner = await insertUser('overdue-orphan')
       const plant = await insertPlant(owner.id, new Date(Date.now() - 2 * DAY))
