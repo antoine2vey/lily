@@ -1,5 +1,7 @@
 import { OAuthError, OAuthService } from '@lily/mcp/auth/oauth-service'
+import { canonicalResource, parseUrl } from '@lily/mcp/auth/resource'
 import { grantScopes } from '@lily/mcp/auth/scopes'
+import { McpServerUrl } from '@lily/mcp/config'
 import type { Scope } from '@lily/shared/auth'
 import { Array, Effect, Option, pipe } from 'effect'
 import { HttpServerRequest } from 'effect/http'
@@ -15,6 +17,24 @@ export interface AuthorizationRequest {
 
 const reject = (error: string, description: string) =>
   new OAuthError({ error, error_description: description })
+
+const acceptedResource = (serverUrl: string, sent: string) =>
+  Option.match(canonicalResource(serverUrl, sent), {
+    onSome: Effect.succeed,
+    onNone: () =>
+      Effect.logWarning(
+        'Refused an authorization request for another resource'
+      ).pipe(
+        Effect.annotateLogs({
+          host: Option.getOrNull(Option.map(parseUrl(sent), (url) => url.host)),
+        }),
+        Effect.andThen(
+          Effect.fail(
+            reject('invalid_target', 'The resource is not this server')
+          )
+        )
+      ),
+  })
 
 /**
  * Validates the OAuth authorization parameters a client sent, before any
@@ -73,7 +93,11 @@ export const parseAuthorizationRequest = (params: URLSearchParams) =>
     )
 
     const state = params.get('state')
-    const resource = params.get('resource')
+    const sentResource = params.get('resource')
+    const resource =
+      sentResource != null
+        ? yield* acceptedResource(yield* McpServerUrl, sentResource)
+        : null
 
     const request: AuthorizationRequest = {
       clientId,

@@ -156,7 +156,7 @@ https://mcp.withlily.app/oauth/authorize?response_type=code
 
 - `scope` is a space-separated subset of `scopes_supported`. Leave it out to request all seven. An unknown scope fails the whole request.
 - `code_challenge_method` defaults to `S256`. Any other value is refused.
-- `resource` is optional. Send the MCP endpoint.
+- `resource` is optional. Send the MCP endpoint, `https://mcp.withlily.app/mcp`. Lily also accepts it with a trailing slash and the bare `https://mcp.withlily.app`, and stores the MCP endpoint for all three. Any other value answers 400 `invalid_target`.
 
 The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI), lists each scope the authorization grants with what it allows, and asks for the user's email. It does not show your `client_name`. Tell the user what the page will ask for. The page and its error pages are in English, or in French when the browser's highest-weighted `Accept-Language` preference is French (primary subtag `fr`).
 
@@ -291,6 +291,7 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, the document could not be fetched, is larger than 64 KB, is not valid client metadata, or names another `client_id`. "Could not be fetched" covers a host that resolves to a non-public address, a failed connection, an answer other than 200 and a timeout. Fix the document, or register (Step 3). |
 | `temporarily_unavailable` (429) | `/oauth/authorize` | Your address made Lily fetch too many client metadata documents this hour. Wait for `Retry-After` seconds. |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
+| `invalid_target` | `/oauth/authorize` | `resource` names another server. Send `https://mcp.withlily.app/mcp`, or leave `resource` out. |
 | `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
 | `unsupported_grant_type` | `/oauth/token` | Use `authorization_code` or `refresh_token`. |
