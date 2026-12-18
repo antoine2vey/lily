@@ -356,16 +356,31 @@ describe('ClientMetadata.resolve', () => {
     ).toMatchObject({ _tag: 'ClientMetadataError', reason: 'address' })
   })
 
-  it('refuses to start with the loopback allowance in production', async () => {
-    const exit = await run(resolve(CLIENT_ID), fakeNetwork(), {
-      CLIENT_METADATA_ALLOW_LOOPBACK: 'true',
-      NODE_ENV: 'production',
-    })
+  it.each(['production', 'prod', 'Production', 'staging'])(
+    'refuses to start with the loopback allowance when NODE_ENV is %s',
+    async (nodeEnv) => {
+      const exit = await run(resolve(CLIENT_ID), fakeNetwork(), {
+        CLIENT_METADATA_ALLOW_LOOPBACK: 'true',
+        NODE_ENV: nodeEnv,
+      })
 
-    expect(defectOf(exit)).toBe(
-      'CLIENT_METADATA_ALLOW_LOOPBACK is for local development only'
-    )
-  })
+      expect(defectOf(exit)).toBe(
+        'CLIENT_METADATA_ALLOW_LOOPBACK is for local development only'
+      )
+    }
+  )
+
+  it.each(['development', 'test'])(
+    'starts with the loopback allowance when NODE_ENV is %s',
+    async (nodeEnv) => {
+      const exit = await run(resolve(CLIENT_ID), fakeNetwork(), {
+        CLIENT_METADATA_ALLOW_LOOPBACK: 'true',
+        NODE_ENV: nodeEnv,
+      })
+
+      expect(Exit.isSuccess(exit)).toBe(true)
+    }
+  )
 
   it('refuses a redirect without following it', async () => {
     const network = fakeNetwork({

@@ -1,4 +1,5 @@
 import { RedirectUri } from '@lily/mcp/auth/redirect-uri'
+import { LocalOnlyAllowed } from '@lily/mcp/config'
 import {
   bareHostname,
   isLoopback,
@@ -310,10 +311,7 @@ export class ClientMetadata extends Context.Service<ClientMetadata>()(
       const allowLoopback = yield* Config.Boolean(
         'CLIENT_METADATA_ALLOW_LOOPBACK'
       ).pipe(Config.withDefault(false))
-      const nodeEnv = yield* Config.String('NODE_ENV').pipe(
-        Config.withDefault('development')
-      )
-      if (allowLoopback && nodeEnv === 'production') {
+      if (allowLoopback && !(yield* LocalOnlyAllowed)) {
         return yield* Effect.die(
           'CLIENT_METADATA_ALLOW_LOOPBACK is for local development only'
         )

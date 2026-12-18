@@ -1,4 +1,5 @@
 import {
+  LocalOnlyAllowed,
   McpFileAllowPrivateAddresses,
   McpFileHostAllowlist,
 } from '@lily/mcp/config'
@@ -19,7 +20,6 @@ import {
 } from '@lily/shared'
 import {
   Array,
-  Config,
   Context,
   Duration,
   Effect,
@@ -44,6 +44,7 @@ export const DOWNLOAD_REFUSALS = [
   'too_large',
   'not_image',
   'timeout',
+  'busy',
 ] as const
 
 export class FileDownloadError extends Schema.TaggedError<
@@ -68,6 +69,7 @@ const DOWNLOAD_REFUSED: Record<FileDownloadError['reason'], string> = {
   redirect: 'The photo link redirects, and Lily follows no redirect',
   too_large: 'The photo is larger than 10 MB',
   not_image: 'The file is not a JPEG, PNG or WebP image',
+  busy: 'Lily is busy with other photos right now',
 }
 
 /**
@@ -186,15 +188,13 @@ const contentLength = (response: PinnedResponse) =>
  *
  * The download hands the image to `use` and holds one of the process's
  * `HELD_DOWNLOADS` permits from its lookup until `use` ends. A call past the
- * limit waits for a permit, and its 20 s starts when it gets one.
+ * limit waits at most 20 s for a permit and is refused as `busy` after that.
+ * Its download's own 20 s starts when it gets one.
  */
 export const imageDownloader = Effect.gen(function* () {
   const hosts = yield* McpFileHostAllowlist
   const allowPrivate = yield* McpFileAllowPrivateAddresses
-  const nodeEnv = yield* Config.String('NODE_ENV').pipe(
-    Config.withDefault('development')
-  )
-  if (allowPrivate && nodeEnv === 'production') {
+  if (allowPrivate && !(yield* LocalOnlyAllowed)) {
     return yield* Effect.die(
       'MCP_FILE_ALLOW_PRIVATE_ADDRESSES is for local development only'
     )
@@ -258,13 +258,28 @@ export const imageDownloader = Effect.gen(function* () {
     })
   )
 
+  const takePermit = held.take(1).pipe(
+    Effect.timeoutOption(DOWNLOAD_TIMEOUT),
+    Effect.timed,
+    Effect.tap(([waited]) =>
+      Effect.annotateCurrentSpan('permit_wait_ms', Duration.toMillis(waited))
+    ),
+    Effect.flatMap(([, permit]) =>
+      Option.isSome(permit) ? Effect.void : Effect.fail(refuse('busy'))
+    )
+  )
+
   return <A, E, R>(
     downloadUrl: string,
     use: (image: DownloadedImage) => Effect.Effect<A, E, R>
   ): Effect.Effect<A, E | FileDownloadError, R> =>
     allowedUrl(downloadUrl).pipe(
       Effect.flatMap((url) =>
-        held.withPermit(Effect.flatMap(fetchImage(url), use))
+        Effect.acquireUseRelease(
+          takePermit,
+          () => Effect.flatMap(fetchImage(url), use),
+          () => held.release(1)
+        )
       ),
       Effect.withSpan('FileDownload.image')
     )

@@ -5,7 +5,7 @@ import {
   type ApiRefusedError,
   CurrentJwt,
   type IdentifyLimitError,
-  type IdentifyUnreadableError,
+  IdentifyOutcomeUnknownError,
 } from '@lily/mcp/api-client'
 import { ExternalServiceError } from '@lily/shared'
 import {
@@ -60,10 +60,13 @@ const cases: ReadonlyArray<{
     | ApiRateLimitedError
     | ApiRefusedError
     | IdentifyLimitError
-    | IdentifyUnreadableError,
+    | IdentifyOutcomeUnknownError,
     CurrentJwt
   >
   readonly deadline: Duration.Duration
+  readonly fails?:
+    | typeof ExternalServiceError
+    | typeof IdentifyOutcomeUnknownError
 }> = [
   {
     name: 'internal sendMagicLink',
@@ -93,6 +96,7 @@ const cases: ReadonlyArray<{
         'en'
       ),
     deadline: Duration.seconds(100),
+    fails: IdentifyOutcomeUnknownError,
   },
   {
     name: 'authed setPlantImage',
@@ -113,8 +117,8 @@ const cases: ReadonlyArray<{
 
 describe('MCP API client against an API that never responds', () => {
   it.each(cases)(
-    '$name fails with ExternalServiceError and aborts the request',
-    ({ call, deadline }) =>
+    '$name fails with its timeout error and aborts the request',
+    ({ call, deadline, fails = ExternalServiceError }) =>
       Effect.gen(function* () {
         const api = yield* ApiClient
         const fiber = yield* Effect.forkChild(
@@ -132,7 +136,7 @@ describe('MCP API client against an API that never responds', () => {
         const exit = yield* Fiber.await(fiber)
 
         const error = Exit.findErrorOption(exit).pipe(Option.getOrUndefined)
-        expect(error).toBeInstanceOf(ExternalServiceError)
+        expect(error).toBeInstanceOf(fails)
         expect(signals[0]?.aborted).toBe(true)
       }).pipe(
         Effect.provide(Layer.merge(ApiClientTest, TestClock.layer())),
