@@ -38,6 +38,7 @@ import {
   Layer,
   Match,
   Option,
+  Predicate,
   pipe,
   Redacted,
   Schema,
@@ -152,10 +153,33 @@ export class IdentifyLimitError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()('IdentifyLimitError', { limit: Schema.Finite }) {}
 
+// fetch fails with these codes before it sends any byte of the request: the
+// connection was refused, or the host did not resolve.
+const NOT_SENT_CODES: ReadonlyArray<string> = [
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]
+
+/** Whether the request provably never reached the API. */
+const neverSent = (err: HttpClientError.HttpClientError): boolean =>
+  Match.value(err.reason).pipe(
+    Match.tag('EncodeError', 'InvalidUrlError', () => true),
+    Match.tag(
+      'TransportError',
+      ({ cause }) =>
+        Predicate.hasProperty(cause, 'code') &&
+        Predicate.isString(cause.code) &&
+        Array.contains(NOT_SENT_CODES, cause.code)
+    ),
+    Match.orElse(() => false)
+  )
+
 /**
  * The API answered an identification, or may still answer it, and the MCP
  * cannot read the result: the answer has a form the MCP does not know, or no
- * complete answer arrived within `IDENTIFY_TIMEOUT`. Either way the
+ * complete answer arrived within `IDENTIFY_TIMEOUT`, or the connection
+ * failed after the request may have reached the API. Either way the
  * identification may have counted. The API and the MCP deploy separately,
  * so the answer's schema can change under the MCP.
  */
@@ -582,8 +606,11 @@ export const ApiClientLive = Layer.unwrap(
         /**
          * A 403 that names `LimitExceededError` becomes `IdentifyLimitError`,
          * without the API's own message, which offers an upgrade. A 2xx
-         * whose body cannot be read becomes `IdentifyOutcomeUnknownError`. Any
-         * other failure is read as a write's.
+         * whose body cannot be read, and a failure without a response after
+         * the request may have reached the API, become
+         * `IdentifyOutcomeUnknownError`: the API counts the identification
+         * before it writes its answer. Any other failure is read as a
+         * write's.
          */
         const identifyRefused = (
           err: HttpClientError.HttpClientError
@@ -595,7 +622,12 @@ export const ApiClientLive = Layer.unwrap(
           | IdentifyOutcomeUnknownError
         > =>
           Option.match(Option.fromNullishOr(err.response), {
-            onNone: () => failWith(err),
+            onNone: () =>
+              neverSent(err)
+                ? failWith(err)
+                : Effect.fail(
+                    new IdentifyOutcomeUnknownError({ message: err.message })
+                  ),
             onSome: (response) =>
               Match.value(response.status).pipe(
                 Match.when(403, () =>

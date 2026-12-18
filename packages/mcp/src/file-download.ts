@@ -259,13 +259,13 @@ export const imageDownloader = Effect.gen(function* () {
   )
 
   const takePermit = held.take(1).pipe(
-    Effect.timeoutOrElse({
-      duration: DOWNLOAD_TIMEOUT,
-      orElse: () => Effect.fail(refuse('busy')),
-    }),
+    Effect.timeoutOption(DOWNLOAD_TIMEOUT),
     Effect.timed,
-    Effect.flatMap(([waited]) =>
+    Effect.tap(([waited]) =>
       Effect.annotateCurrentSpan('permit_wait_ms', Duration.toMillis(waited))
+    ),
+    Effect.flatMap(([, permit]) =>
+      Option.isSome(permit) ? Effect.void : Effect.fail(refuse('busy'))
     )
   )
 
