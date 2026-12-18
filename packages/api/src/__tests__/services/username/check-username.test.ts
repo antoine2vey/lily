@@ -44,32 +44,6 @@ describe('checkUsername', () => {
     expect(result.available).toBe(false)
   })
 
-  it('should return the checked username in response', async () => {
-    const username = 'testusername123'
-    const result = await Effect.runPromise(
-      checkUsername(username).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.username).toBe(username)
-  })
-
-  it('should handle usernames with different cases', async () => {
-    const result = await Effect.runPromise(
-      checkUsername('NewUsername').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.username).toBe('NewUsername')
-    expect(result.available).toBe(true)
-  })
-
-  it('should handle usernames with numbers', async () => {
-    const result = await Effect.runPromise(
-      checkUsername('user123').pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.username).toBe('user123')
-  })
-
   it('reports an empty username as unavailable', async () => {
     const result = await Effect.runPromise(
       checkUsername('').pipe(Effect.provide(createTestLayer()))

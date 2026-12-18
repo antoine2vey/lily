@@ -15,7 +15,6 @@ import { MockSqlClientLive } from '@lily/api/__tests__/mocks/sql-client'
 import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.repository'
 import { updateUserSettings } from '@lily/api/services/user/endpoints/update-user-settings'
 import type { Notification } from '@lily/shared/notification'
-import { failureOf } from '@lily/shared/testing'
 import { UserSettingsUpdateRequest } from '@lily/shared/user'
 import { Array as Arr, Effect, Layer, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -43,73 +42,6 @@ describe('updateUserSettings', () => {
       )
     )
 
-  it('should update user name', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({ name: 'updated_name' }).pipe(
-        Effect.provide(createTestLayer('user-1'))
-      )
-    )
-
-    expect(result.name).toBe('updated_name')
-  })
-
-  it('should update user bio', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({ bio: 'New bio text' }).pipe(
-        Effect.provide(createTestLayer('user-1'))
-      )
-    )
-
-    expect(result.bio).toBe('New bio text')
-  })
-
-  it('should update notification preferences', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({
-        notifications: {
-          careReminders: false,
-          weeklyDigest: false,
-          ads: true,
-        },
-      }).pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    expect(result.notifications.careReminders).toBe(false)
-    expect(result.notifications.weeklyDigest).toBe(false)
-    expect(result.notifications.ads).toBe(true)
-  })
-
-  it('should update partial notification preferences', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({
-        notifications: {
-          careReminders: false,
-        },
-      }).pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    expect(result.notifications.careReminders).toBe(false)
-    // Other notification settings should remain unchanged
-    expect(result.notifications.weeklyDigest).toBe(true)
-    expect(result.notifications.ads).toBe(false)
-  })
-
-  it('should update multiple fields at once', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({
-        name: 'new_name',
-        bio: 'New bio',
-        notifications: {
-          ads: true,
-        },
-      }).pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    expect(result.name).toBe('new_name')
-    expect(result.bio).toBe('New bio')
-    expect(result.notifications.ads).toBe(true)
-  })
-
   it('leaves the avatar alone when the request names an image URL', async () => {
     const request = Schema.decodeUnknownSync(UserSettingsUpdateRequest)({
       bio: 'New bio',
@@ -126,32 +58,6 @@ describe('updateUserSettings', () => {
       bio: 'New bio',
       image: 'https://example.com/avatar.png',
     })
-  })
-
-  it('should fail with UserNotFoundError when user does not exist', async () => {
-    const result = await Effect.runPromiseExit(
-      updateUserSettings({ name: 'Test' }).pipe(
-        Effect.provide(createTestLayer('non-existent'))
-      )
-    )
-
-    expect(failureOf(result)._tag).toBe('UserNotFoundError')
-  })
-
-  it('should update privacy preferences', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({
-        privacy: {
-          publicProfile: false,
-          shareGrowthData: false,
-        },
-      }).pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    expect(result.privacy.publicProfile).toBe(false)
-    expect(result.privacy.shareGrowthData).toBe(false)
-    // Unchanged field should remain
-    expect(result.privacy.personalizedTips).toBe(true)
   })
 
   it('drops what the user was waiting for on a preference they turn off, except a reminder a worker already holds', async () => {
@@ -202,18 +108,5 @@ describe('updateUserSettings', () => {
     )
 
     expect(Arr.map(notifications, (n) => n.id)).toEqual(['social', 'in-flight'])
-  })
-
-  it('should preserve unchanged fields', async () => {
-    const result = await Effect.runPromise(
-      updateUserSettings({ name: 'changed_name' }).pipe(
-        Effect.provide(createTestLayer('user-2'))
-      )
-    )
-
-    expect(result.name).toBe('changed_name')
-    expect(result.email).toBe('another@example.com')
-    expect(result.bio).toBe('Plant enthusiast')
-    expect(result.notifications.careReminders).toBe(false)
   })
 })

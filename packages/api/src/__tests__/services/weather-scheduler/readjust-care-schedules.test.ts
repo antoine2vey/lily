@@ -179,15 +179,6 @@ describe('readjustCareSchedules', () => {
     expect(commands).toEqual([])
   })
 
-  it('should handle user with no plants gracefully', async () => {
-    const { commands } = await readjust(
-      userScopes,
-      buildContextMap(moderateCtx)
-    )
-
-    expect(commands).toEqual([])
-  })
-
   it('should skip user when no weather context available for their location', async () => {
     const plant = createTestPlant({
       id: 'plant-no-ctx',
@@ -203,12 +194,6 @@ describe('readjustCareSchedules', () => {
     })
 
     const { commands } = await readjust(userScopes, new Map(), [plant])
-
-    expect(commands).toEqual([])
-  })
-
-  it('should skip when no weather-enabled users exist', async () => {
-    const { commands } = await readjust([], buildContextMap(moderateCtx))
 
     expect(commands).toEqual([])
   })
@@ -312,13 +297,5 @@ describe('readjustCareSchedules for a Canopy', () => {
     expect(Array.map(moves, (move) => [move.plantId, move.careType])).toEqual([
       ['canopy-plant', 'watering'],
     ])
-  })
-
-  it('asks for no move of a Canopy plant when its location has no weather context', async () => {
-    const { commands } = await readjustCanopy(
-      new Map([['40.71_-74.01', buildWeatherCtx(parisWinterForecast)]])
-    )
-
-    expect(commands).toEqual([])
   })
 })

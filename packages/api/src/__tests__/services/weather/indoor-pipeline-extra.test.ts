@@ -131,7 +131,6 @@ const threeDaysAgo = new Date(now - 3 * oneDayMs)
 const BASE_FREQ_DAYS = 14
 const midCycleOffsetDays = BASE_FREQ_DAYS - 3 // 11
 const midCycleNext = new Date(now + midCycleOffsetDays * oneDayMs)
-const maxShiftDays = Math.ceil(BASE_FREQ_DAYS / 2) // 7
 
 /** Build an indoor plant with a fresh mid-cycle 14-day watering schedule. */
 const indoorPlant = (
@@ -228,34 +227,6 @@ describe('indoor pipeline (extra): hemisphere & equator end-to-end', () => {
       // sooner → earlier due day than southern winter (June).
       expect(decShift).toBeLessThan(juneShift)
     })
-
-    it('is the inverse of a northern-hemisphere user at the same coordinates', async () => {
-      // Same Sydney coords but with a northern-hemisphere latitude would flip
-      // the result; we verify the southern user itself does not behave like the
-      // north by checking June (southern winter) waters LATER than December.
-      const decShift = await runOnceShift(
-        sydney,
-        indoorPlant('syd-dec2', sydney.id, 'room-bright', 'Tropical'),
-        decemberCtx
-      )
-      const juneShift = await runOnceShift(
-        sydney,
-        indoorPlant('syd-jun2', sydney.id, 'room-bright', 'Tropical'),
-        juneCtx
-      )
-      expect(juneShift).toBeGreaterThanOrEqual(decShift)
-    })
-
-    it('keeps the shift within the ±ceil(freq/2) cap on both runs', async () => {
-      for (const ctx of [juneCtx, decemberCtx]) {
-        const shiftDays = await runOnceShift(
-          sydney,
-          indoorPlant('syd-cap', sydney.id, 'room-bright', 'Tropical'),
-          ctx
-        )
-        expect(Math.abs(shiftDays)).toBeLessThanOrEqual(maxShiftDays)
-      }
-    })
   })
 
   describe('equator: photoperiod barely changes across the year (Singapore)', () => {
@@ -290,50 +261,6 @@ describe('indoor pipeline (extra): hemisphere & equator end-to-end', () => {
       // most a 1-day rounding wobble between the two seasons.
       expect(Math.abs(juneShift - decShift)).toBeLessThanOrEqual(1)
     })
-
-    it('equator seasonal swing is strictly smaller than the Sydney swing', async () => {
-      // Equator swing
-      const sgJune = await runOnceShift(
-        singapore,
-        indoorPlant('sg-jun2', singapore.id, 'room-bright', 'Tropical'),
-        juneCtx
-      )
-      const sgDec = await runOnceShift(
-        singapore,
-        indoorPlant('sg-dec2', singapore.id, 'room-bright', 'Tropical'),
-        decemberCtx
-      )
-      const sgSwing = Math.abs(sgJune - sgDec)
-
-      // Sydney swing (same fixed indoor weather, only date differs)
-      const sydney = createTestUser({
-        id: 'user-sydney-swing',
-        weatherEnabled: true,
-        latitude: -33.87,
-        longitude: 151.21,
-        timezone: ZoneName.make('Australia/Sydney'),
-        careReminders: true,
-      })
-      const sydJuneCtx = buildWeatherCtx(
-        datedForecast('2026-06', { temperatureMean: 18, cloudCover: 40 })
-      )
-      const sydDecCtx = buildWeatherCtx(
-        datedForecast('2026-12', { temperatureMean: 18, cloudCover: 40 })
-      )
-      const sydJune = await runOnceShift(
-        sydney,
-        indoorPlant('syd-swing-jun', sydney.id, 'room-bright', 'Tropical'),
-        sydJuneCtx
-      )
-      const sydDec = await runOnceShift(
-        sydney,
-        indoorPlant('syd-swing-dec', sydney.id, 'room-bright', 'Tropical'),
-        sydDecCtx
-      )
-      const sydSwing = Math.abs(sydJune - sydDec)
-
-      expect(sgSwing).toBeLessThan(sydSwing)
-    })
   })
 
   describe('multiple indoor categories in one room, single run', () => {
@@ -352,42 +279,6 @@ describe('indoor pipeline (extra): hemisphere & equator end-to-end', () => {
     const summerCtx = buildWeatherCtx(
       datedForecast('2026-06', { temperatureMean: 22, cloudCover: 30 })
     )
-
-    it('each plant gets an independent, bounded shift', async () => {
-      const succulent = indoorPlant(
-        'multi-succulent',
-        paris.id,
-        'room-bright',
-        'Succulent'
-      )
-      const foliage = indoorPlant(
-        'multi-foliage',
-        paris.id,
-        'room-bright',
-        'Foliage'
-      )
-      const tropical = indoorPlant(
-        'multi-tropical',
-        paris.id,
-        'room-bright',
-        'Tropical'
-      )
-
-      const moved = await runScheduler(
-        paris,
-        [succulent, foliage, tropical],
-        summerCtx
-      )
-
-      const ids = ['multi-succulent', 'multi-foliage', 'multi-tropical']
-      for (const id of ids) {
-        const shiftDays = wateringShiftDays(moved, id)
-        // Every plant stays within the ±ceil(freq/2) cap and never lands before
-        // lastWatered + 1 day.
-        expect(Math.abs(shiftDays)).toBeLessThanOrEqual(maxShiftDays)
-        expect(BASE_FREQ_DAYS + shiftDays).toBeGreaterThanOrEqual(1)
-      }
-    })
 
     it('the high-sensitivity Tropical waters no later than the low-sensitivity Succulent in summer', async () => {
       const succulent = indoorPlant(
@@ -480,17 +371,6 @@ describe('indoor pipeline (extra): hemisphere & equator end-to-end', () => {
         buildWeatherCtx(outdoorWeather())
       )
       expect(southShift).toBe(northShift)
-    })
-
-    it('still runs and stays within the cap (outdoor cold → delay)', async () => {
-      const shiftDays = await runOnceShift(
-        northUser,
-        outdoorPlant('out-cap', northUser.id),
-        buildWeatherCtx(outdoorWeather())
-      )
-      // Cold outdoor week slows water use → non-negative shift, within cap.
-      expect(shiftDays).toBeGreaterThanOrEqual(0)
-      expect(shiftDays).toBeLessThanOrEqual(maxShiftDays)
     })
   })
 

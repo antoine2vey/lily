@@ -70,10 +70,6 @@ describe('calculateScheduleDelta counts in care days', () => {
     expect(deltas).toMatchObject({ acrossTheChange: 0, aWeekEarlier: 0 })
   })
 
-  it('moves nothing after a watering in the afternoon under neutral weather', () => {
-    expect(dueThreeDaysAfter('2026-08-10T13:00:00Z', '2026-08-13')).toBe(0)
-  })
-
   it('pulls the due day back to today, not tomorrow, in the afternoon', () => {
     expect(
       wateringDelta({

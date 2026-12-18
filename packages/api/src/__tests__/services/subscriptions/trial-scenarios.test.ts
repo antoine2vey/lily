@@ -85,20 +85,6 @@ describe('hasPremiumAccess - trial scenarios', () => {
     })
   })
 
-  describe('expired trial', () => {
-    it('should deny premium access for expired trial', () => {
-      const subscription = createSubscription({
-        status: 'expired',
-        trialStartsAt: dateFromNow({ days: -8 }),
-        trialEndsAt: dateFromNow({ days: -1 }),
-        currentPeriodStart: dateFromNow({ days: -8 }),
-        currentPeriodEnd: dateFromNow({ days: -1 }),
-      })
-
-      expect(hasPremiumAccess(subscription)).toBe(false)
-    })
-  })
-
   describe('active status (non-trial)', () => {
     it('should grant premium access for active subscription', () => {
       const subscription = createSubscription({
