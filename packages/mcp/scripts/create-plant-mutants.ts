@@ -535,6 +535,20 @@ export const CREATE_PLANT_MUTANTS: ReadonlyArray<Mutant> = [
     suite: MCP,
   },
   {
+    name: 'create_plant suggests a name built from the renamed plant',
+    file: CREATE,
+    from: '"${escapeInlineMarkdown(requested)} 2"',
+    to: '"${escapeInlineMarkdown(plant.name)} 2"',
+    suite: MCP,
+  },
+  {
+    name: 'a keyed create answers the plant that died since',
+    file: 'packages/api/src/services/plants/endpoints/create-plant.ts',
+    from: 'if (!plant || plant.diedAt !== null) return Option.none<Plant>()',
+    to: 'if (!plant) return Option.none<Plant>()',
+    suite: api('src/__tests__/http/create-plant-idempotency.test.ts'),
+  },
+  {
     name: 'create_plant reads a reused key as a service failure',
     file: CREATE,
     from: '            Match.when(422, () =>\n',

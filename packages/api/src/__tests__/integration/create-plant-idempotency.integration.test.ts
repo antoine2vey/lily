@@ -358,6 +358,35 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
+    it('creates a new plant when the keyed plant died, and moves the key to it', async () => {
+      const first = await as(alex, createPlant(fern, claimOf('key-dead', 'h')))
+      const deadId = plantIdOf(first)
+      if (typeof deadId !== 'string') throw new Error('create failed')
+      await db
+        .update(schema.plants)
+        .set({ diedAt: new Date(), deathCause: 'overwatering' })
+        .where(eq(schema.plants.id, deadId))
+
+      const again = await as(alex, createPlant(fern, claimOf('key-dead', 'h')))
+      const retry = await as(alex, createPlant(fern, claimOf('key-dead', 'h')))
+
+      expect({
+        tags: [again, retry].map((exit) =>
+          Exit.isSuccess(exit) ? exit.value._tag : exit
+        ),
+        newPlant: plantIdOf(again) !== deadId,
+        retryPlant: plantIdOf(retry) === plantIdOf(again),
+        plants: (await plantRows()).length,
+        keys: await keyRows(),
+      }).toEqual({
+        tags: ['Created', 'Resumed'],
+        newPlant: true,
+        retryPlant: true,
+        plants: 2,
+        keys: [{ key: 'key-dead', plantId: plantIdOf(again) }],
+      })
+    })
+
     it('deletes the key row with its plant', async () => {
       const created = await as(
         alex,

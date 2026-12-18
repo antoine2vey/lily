@@ -970,6 +970,22 @@ describe('create_plant called again', () => {
     })
   })
 
+  it('suggests a name built from the requested one when the first plant was renamed', async () => {
+    const again = await callCreatePlant(
+      { name: 'Pothos', wateringFrequencyDays: 7 },
+      () =>
+        Effect.succeed({
+          plant: makePlant({ id: 'plant-1', name: 'Kitchen' }),
+          replayed: true,
+        })
+    )
+
+    expect(again).toEqual({
+      isError: false,
+      text: `**Kitchen** (ID: plant-1) was already added by an identical create_plant call, so Lily added nothing. To add another identical plant, call create_plant again with a different name, such as "Pothos 2".`,
+    })
+  })
+
   it.each([
     ['name', { name: 'Pothos 2' }],
     ['watering interval', { wateringFrequencyDays: 8 }],

@@ -20,7 +20,11 @@ import {
   LUMINOSITY_LUX_VALUES,
   PET_TOXICITY_RATING,
 } from '@lily/shared'
-import { CARE_INTERVAL_MAX_DAYS, IdempotencyKey } from '@lily/shared/plant'
+import {
+  CARE_INTERVAL_MAX_DAYS,
+  IdempotencyKey,
+  type Plant,
+} from '@lily/shared/plant'
 import { Array, Effect, Match, Option, pipe, Schema } from 'effect'
 
 export class CreatePlantRefusedError extends Schema.TaggedError<
@@ -282,8 +286,8 @@ const idempotencyKeyOf = ({
       .digest('hex')}`
   )
 
-const alreadyAdded = (name: string, plantId: string): string =>
-  `**${escapeInlineMarkdown(name)}** (ID: ${plantId}) was already added by an identical create_plant call, so Lily added nothing. To add another identical plant, call create_plant again with a different name, such as "${escapeInlineMarkdown(name)} 2".`
+const alreadyAdded = (plant: Plant, requested: string): string =>
+  `**${escapeInlineMarkdown(plant.name)}** (ID: ${plant.id}) was already added by an identical create_plant call, so Lily added nothing. To add another identical plant, call create_plant again with a different name, such as "${escapeInlineMarkdown(requested)} 2".`
 
 export const createPlantEffect = Effect.fn('MCP.createPlant')(
   function* (params: {
@@ -379,7 +383,7 @@ export const createPlantEffect = Effect.fn('MCP.createPlant')(
       )
 
     if (replayed) {
-      return { text: alreadyAdded(plant.name, plant.id) }
+      return { text: alreadyAdded(plant, params.name) }
     }
 
     return {
