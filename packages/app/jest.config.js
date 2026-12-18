@@ -5,12 +5,18 @@ process.env.EXPO_PUBLIC_API_URL =
 
 module.exports = {
   preset: 'jest-expo',
-  // jest-expo forces one worker under Turbo (TURBO_HASH).
-  maxWorkers: '50%',
+  // jest-expo forces one worker under Turbo (TURBO_HASH). CI runs the tests on
+  // a runner of their own, where this suite is most of the work, so it takes
+  // every core there. The two far-zone reruns share the cores.
+  maxWorkers: process.env.CI && !process.env.JEST_FAR_ZONE ? '100%' : '50%',
   // A test that passes only after another one fails here on some seed. Jest
   // prints the seed; rerun with `--seed=<n>` to get the same order.
   randomize: true,
   showSeed: true,
+  // In the package, where CI can save it from one run to the next. Jest
+  // otherwise writes the transforms of React Native and Expo to the temp dir,
+  // and a cold run spends a third of its time on them.
+  cacheDirectory: '<rootDir>/node_modules/.cache/jest',
   // Call counts start at zero in every test. Implementations are kept.
   clearMocks: true,
   // Reanimated 4.7 / worklets 0.13 ship `.native.ts` files that need the

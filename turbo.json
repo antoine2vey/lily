@@ -19,6 +19,16 @@
       "cache": false
     },
     "tsc": {
+      "dependsOn": ["^build"],
+      "outputs": ["tsconfig.check.tsbuildinfo"]
+    },
+    "@lily/app#tsc": {
+      "dependsOn": ["^build"]
+    },
+    "@lily/plant-scanner#tsc": {
+      "dependsOn": ["^build"]
+    },
+    "@lily/web#tsc": {
       "dependsOn": ["^build"]
     },
     "clean": {
