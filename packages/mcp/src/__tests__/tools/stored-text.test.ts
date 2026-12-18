@@ -1,6 +1,7 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { IApiClient } from '@lily/mcp/api-client'
+import { PlantId } from '@lily/mcp/tools/definitions'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
 import {
@@ -177,9 +178,17 @@ const isSchema = (value: unknown): value is JsonSchema =>
 const schemasIn = (value: unknown): ReadonlyArray<JsonSchema> =>
   Array.isArray(value) ? Array.filter(value, isSchema) : []
 
+const GUID_PATTERN = Schema.toJsonSchemaDocument(PlantId).schema.pattern
+
+const isGuid = (pattern: unknown) =>
+  Predicate.isString(pattern) && pattern === GUID_PATTERN
+
 /**
- * The path of every string an input schema takes as free text (no `enum`, no
- * `pattern`), through nullable unions, arrays, nested objects and `$defs`.
+ * The path of every string an input schema takes as free text (no `enum`, not
+ * a GUID), through nullable unions, arrays, nested objects, record keys and
+ * values, and `$defs`. Any other pattern counts as free text, since a pattern
+ * can refuse one sample with U+0000 and take another, so `FORMATTED` proves the
+ * refusal by calling the tool.
  */
 const freeTextPaths = (
   root: JsonSchema,
@@ -195,11 +204,14 @@ const freeTextPaths = (
     if (
       schema.type === 'string' &&
       !('enum' in schema) &&
-      !('pattern' in schema)
+      !isGuid(schema.pattern)
     ) {
       return [path]
     }
     const properties = isSchema(schema.properties) ? schema.properties : {}
+    const patternKeyed = isSchema(schema.patternProperties)
+      ? schema.patternProperties
+      : {}
     return [
       ...Array.flatMap(Record.toEntries(properties), ([field, value]) =>
         isSchema(value) ? walk(value, `${path}.${field}`) : []
@@ -215,8 +227,12 @@ const freeTextPaths = (
         (member) => walk(member, path)
       ),
       ...(isSchema(schema.additionalProperties)
-        ? walk(schema.additionalProperties, `${path}.*`)
+        ? [...walk(schema.additionalProperties, `${path}.*`), `${path}.{key}`]
         : []),
+      ...Array.flatMap(Record.toEntries(patternKeyed), ([pattern, value]) => [
+        ...(isSchema(value) ? walk(value, `${path}.*`) : []),
+        ...walk({ type: 'string', pattern }, `${path}.{key}`),
+      ]),
     ]
   }
   return Array.dedupe(walk(root, name))
@@ -283,7 +299,7 @@ describe('free text a tool sends to the API', () => {
     )
   })
 
-  it('finds free text inside a nullable, an array, a tuple, a record, a nested object and a definition', () => {
+  it('finds free text inside a nullable, an array, a tuple, a record, its keys, a nested object, a definition and a pattern that takes U+0000', () => {
     const Shop = Schema.Struct({ shop: Schema.String }).annotate({
       identifier: 'Shop',
     })
@@ -297,6 +313,12 @@ describe('free text a tool sends to the API', () => {
         either: Schema.Union([Schema.String, Schema.Finite]),
         pair: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.Finite])),
         labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+        scores: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+        tags: Schema.optionalKey(Schema.Record(Schema.Trimmed, Schema.String)),
+        byPlant: Schema.optionalKey(Schema.Record(PlantId, Schema.Finite)),
+        trimmed: Schema.Trimmed,
+        prefixed: Schema.TemplateLiteral(['a', Schema.String]),
+        tagged: Schema.TemplateLiteral(['id-', Schema.String]),
         kind: Schema.Literals(['a', 'b']),
         count: Schema.Finite,
         flag: Schema.Boolean,
@@ -316,11 +338,18 @@ describe('free text a tool sends to the API', () => {
       'probe.defined.shop',
       'probe.either',
       'probe.labels.*',
+      'probe.labels.{key}',
       'probe.list[]',
       'probe.nested.shop',
       'probe.nullable',
       'probe.pair',
       'probe.plain',
+      'probe.prefixed',
+      'probe.scores.{key}',
+      'probe.tagged',
+      'probe.tags.*',
+      'probe.tags.{key}',
+      'probe.trimmed',
     ])
   })
 })
