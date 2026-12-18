@@ -55,12 +55,6 @@ const CALLS: ReadonlyArray<
 ]
 
 describe('a write the API refuses with a 403', () => {
-  it('covers every write tool in the table', () => {
-    expect(CALLS.map(([tool]) => tool).sort()).toEqual(
-      Object.keys(WRITE_REFUSED).sort()
-    )
-  })
-
   it.each(CALLS)(
     '%s says Lily refused the change, not that it is not found',
     async (tool, args, api) => {

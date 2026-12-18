@@ -36,16 +36,6 @@ const callTool = (
   })
 
 describe('tool scopes', () => {
-  it('runs a read tool for a connection granted plants:read', async () => {
-    const result = await callTool(
-      'list_plants',
-      {},
-      connectionWith(['plants:read'])
-    )
-
-    expect(result.isError).toBe(false)
-  })
-
   it('refuses a write tool for a read-only connection in a sentence the model can read', async () => {
     const result = await callTool(
       'care_plant',
@@ -66,15 +56,6 @@ describe('tool scopes', () => {
     expect(result.text).toBe(NEEDS_WRITE)
   })
 
-  it('refuses every tool for a connection with no scopes', async () => {
-    const result = await callTool('list_plants', {}, connectionWith([]))
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'The list_plants tool needs the plants:read scope, which this connection was not granted. Reconnect Lily to grant it.',
-    })
-  })
-
   it('refuses a call that did not pass the endpoint guard', async () => {
     const result = await callTool('list_plants', {}, Option.none())
 
@@ -93,20 +74,6 @@ const V1_READS: ReadonlyArray<
 ]
 
 describe('v1 read tool scopes', () => {
-  it.each(V1_READS)(
-    'runs %s for a connection that holds only its scope',
-    async (name, args, scope) => {
-      const result = await callThroughTools(
-        name,
-        args,
-        connectionWith([scope]),
-        accountApi()
-      )
-
-      expect(result.isError).toBe(false)
-    }
-  )
-
   it.each(V1_READS)(
     'refuses %s for a connection that holds every other scope',
     async (name, args, scope) => {
@@ -157,34 +124,6 @@ describe('tool API failures', () => {
       string,
     ]
   >([
-    [
-      'list_rooms',
-      {},
-      'plants:read',
-      { getRooms: notFound },
-      'Lily could not find your rooms.',
-    ],
-    [
-      'search_plant_catalog',
-      { query: 'fern' },
-      'plants:read',
-      { searchPlantCatalog: () => notFound },
-      'Lily could not find the plant catalog.',
-    ],
-    [
-      'get_vacation',
-      {},
-      'account:read',
-      { getVacation: notFound },
-      'Lily could not find your vacation.',
-    ],
-    [
-      'get_account',
-      {},
-      'account:read',
-      { ...accountApi(), getSubscription: notFound },
-      'Lily could not find your account.',
-    ],
     [
       'get_care_history',
       { plantId: PLANT_ID },

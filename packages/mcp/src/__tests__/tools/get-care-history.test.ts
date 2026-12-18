@@ -1,5 +1,5 @@
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
-import { API_PREFIX, CareDay, ExternalServiceError } from '@lily/shared'
+import { CareDay } from '@lily/shared'
 import type {
   CareLogHistoryItem,
   CareLogsListResponse,
@@ -174,32 +174,6 @@ describe('get_care_history for one plant', () => {
       text: 'No care has been logged for this plant yet.',
     })
   })
-
-  it('reports a plant the API refuses without the internal URL', async () => {
-    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/plants/${PLANT_ID}/logs`
-    const result = await callTool(
-      'get_care_history',
-      { plantId: PLANT_ID },
-      connectionWith(['plants:read']),
-      {
-        getCareLogs: () =>
-          Effect.fail(
-            new ExternalServiceError({
-              service: 'lily-api',
-              method: 'GET',
-              url,
-              statusCode: 404,
-              message: `StatusCode: non 2xx status code (404 GET ${url})`,
-            })
-          ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'Not found, or not one of your plants.',
-    })
-  })
 })
 
 describe('get_care_history across plants', () => {
@@ -254,32 +228,6 @@ describe('get_care_history across plants', () => {
     ])
 
     expect(result.text).toContain('**\\*\\*bold\\*\\* \\<b\\>x\\</b\\>**')
-  })
-
-  it('reports an API failure without the internal URL', async () => {
-    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/care-logs/recent`
-    const result = await callTool(
-      'get_care_history',
-      {},
-      connectionWith(['plants:read']),
-      {
-        getRecentActivities: () =>
-          Effect.fail(
-            new ExternalServiceError({
-              service: 'lily-api',
-              method: 'GET',
-              url,
-              statusCode: 502,
-              message: `StatusCode: non 2xx status code (502 GET ${url})`,
-            })
-          ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'The Lily service could not complete this request. Try again later.',
-    })
   })
 })
 

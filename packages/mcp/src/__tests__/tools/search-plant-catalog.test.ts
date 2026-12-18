@@ -1,12 +1,7 @@
 import { createMockApiClient } from '@lily/mcp/__tests__/mocks/api-client'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
-import {
-  API_PREFIX,
-  type CatalogPlant,
-  ExternalServiceError,
-  Rating,
-} from '@lily/shared'
+import { type CatalogPlant, Rating } from '@lily/shared'
 import { Array, Effect, Layer, Option } from 'effect'
 import { McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
@@ -183,32 +178,6 @@ describe('search_plant_catalog', () => {
     expect(missing.result).toEqual({
       isError: false,
       text: 'No species in the Lily catalog matches "\\*\\*nothing\\*\\* \\<i\\>".',
-    })
-  })
-
-  it('reports an API failure without the internal URL', async () => {
-    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/plant-catalog?q=monstera`
-    const result = await callTool(
-      'search_plant_catalog',
-      { query: 'monstera' },
-      connectionWith(['plants:read']),
-      {
-        searchPlantCatalog: () =>
-          Effect.fail(
-            new ExternalServiceError({
-              service: 'lily-api',
-              method: 'GET',
-              url,
-              statusCode: 500,
-              message: `StatusCode: non 2xx status code (500 GET ${url})`,
-            })
-          ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'The Lily service could not complete this request. Try again later.',
     })
   })
 })

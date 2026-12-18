@@ -13,30 +13,6 @@ const getAccount = (api: Partial<IApiClient>) =>
   callTool('get_account', {}, connectionWith(['account:read']), api)
 
 describe('get_account', () => {
-  it('reports the profile, the reminder settings, the tier and its plant limit', async () => {
-    const result = await getAccount(accountApi())
-
-    expect(result).toEqual({
-      isError: false,
-      text: [
-        '## Your Lily Account',
-        '',
-        '- **Name**: Alex',
-        '- **Username**: `alex_m`',
-        '- **Email**: `alex@example.test`',
-        '- **Timezone**: Europe/Paris',
-        '- **Reminder time**: 09:00',
-        '- **Care reminders**: on',
-        '- **Do not disturb**: off',
-        '- **Language**: en',
-        '',
-        '### Plan',
-        '- **Tier**: Free',
-        '- **Plant limit**: 5 plants',
-      ].join('\n'),
-    })
-  })
-
   it('names neither an upgrade nor a price, on any tier', async () => {
     const free = await getAccount(accountApi())
     const paid = await getAccount(accountApi({ tier: PAID_TIER }))

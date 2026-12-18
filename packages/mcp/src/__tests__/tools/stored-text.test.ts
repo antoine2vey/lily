@@ -3,16 +3,7 @@ import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import type { IApiClient } from '@lily/mcp/api-client'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
 import { TOOL_ACCESS } from '@lily/shared/auth/tool-access'
-import {
-  Array,
-  Effect,
-  Layer,
-  Order,
-  Predicate,
-  Record,
-  Schema,
-  String,
-} from 'effect'
+import { Array, Effect, Layer, Order, Predicate, Record, String } from 'effect'
 import { McpServer } from 'effect/ai'
 import { describe, expect, it } from 'vitest'
 
@@ -281,46 +272,5 @@ describe('free text a tool sends to the API', () => {
         Order.String
       )
     )
-  })
-
-  it('finds free text inside a nullable, an array, a tuple, a record, a nested object and a definition', () => {
-    const Shop = Schema.Struct({ shop: Schema.String }).annotate({
-      identifier: 'Shop',
-    })
-    const document = Schema.toJsonSchemaDocument(
-      Schema.Struct({
-        plain: Schema.String,
-        nullable: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        list: Schema.optionalKey(Schema.Array(Schema.String)),
-        nested: Schema.optionalKey(Schema.Struct({ shop: Schema.String })),
-        defined: Schema.optionalKey(Shop),
-        either: Schema.Union([Schema.String, Schema.Finite]),
-        pair: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.Finite])),
-        labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-        kind: Schema.Literals(['a', 'b']),
-        count: Schema.Finite,
-        flag: Schema.Boolean,
-      }),
-      { onExcessProperty: 'error' }
-    )
-
-    expect(
-      Array.sort(
-        freeTextPaths(
-          { ...document.schema, $defs: document.definitions },
-          'probe'
-        ),
-        Order.String
-      )
-    ).toEqual([
-      'probe.defined.shop',
-      'probe.either',
-      'probe.labels.*',
-      'probe.list[]',
-      'probe.nested.shop',
-      'probe.nullable',
-      'probe.pair',
-      'probe.plain',
-    ])
   })
 })

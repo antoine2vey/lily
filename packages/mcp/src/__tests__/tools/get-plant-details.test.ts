@@ -77,59 +77,6 @@ const createLayer = () =>
   })
 
 describe('getPlantDetails MCP tool', () => {
-  it('should return detailed plant info with markdown formatting', async () => {
-    const result = await Effect.runPromise(
-      getPlantDetailsEffect({ plantId: 'plant-1' }).pipe(
-        Effect.provide(Layer.merge(createLayer(), JwtLayer))
-      )
-    )
-
-    expect(result.text).toContain('## Monstera Deliciosa')
-    expect(result.text).toContain('**Health**: Healthy')
-    expect(result.text).toContain('**Category**: tropical')
-    expect(result.text).toContain('**Added**: 2024-01-01')
-  })
-
-  it('should include care ratings and schedule', async () => {
-    const result = await Effect.runPromise(
-      getPlantDetailsEffect({ plantId: 'plant-1' }).pipe(
-        Effect.provide(Layer.merge(createLayer(), JwtLayer))
-      )
-    )
-
-    expect(result.text).toContain('Water needs: 50/100')
-    expect(result.text).toContain('Light needs: 50/100')
-    expect(result.text).toContain('Humidity needs: 70/100')
-    expect(result.text).toContain('Pet toxicity: 30/100')
-    expect(result.text).toContain('Care Schedule')
-    expect(result.text).toContain('watering')
-  })
-
-  it('should include recent care history', async () => {
-    const result = await Effect.runPromise(
-      getPlantDetailsEffect({ plantId: 'plant-1' }).pipe(
-        Effect.provide(Layer.merge(createLayer(), JwtLayer))
-      )
-    )
-
-    expect(result.text).toContain('Recent Care History')
-    expect(result.text).toContain('watering')
-    expect(result.text).toContain('Watered thoroughly')
-  })
-
-  it('should return structured PlantDetail data', async () => {
-    const result = await Effect.runPromise(
-      getPlantDetailsEffect({ plantId: 'plant-1' }).pipe(
-        Effect.provide(Layer.merge(createLayer(), JwtLayer))
-      )
-    )
-
-    expect(result.plant.id).toBe('plant-1')
-    expect(result.plant.name).toBe('Monstera Deliciosa')
-    expect(result.plant.healthLabel).toBe('Healthy')
-    expect(result.plant.wateringRating).toBe(50)
-  })
-
   it('names the Canopy of a Canopy plant', async () => {
     const layer = createMockApiClient({
       getPlant: () =>

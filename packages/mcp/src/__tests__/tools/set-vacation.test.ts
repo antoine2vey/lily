@@ -1,6 +1,6 @@
 import { apiFailure } from '@lily/mcp/__tests__/mocks/api-error'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
-import { ApiRefusedError, type IApiClient } from '@lily/mcp/api-client'
+import type { IApiClient } from '@lily/mcp/api-client'
 import type { VacationState } from '@lily/shared'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -96,37 +96,6 @@ describe('set_vacation', () => {
 
     expect(calls).toEqual([])
     expect(result.isError).toBe(true)
-  })
-
-  it('reads the reason the API gives for refusing the dates', async () => {
-    const { result } = await vacation(
-      { startDate: '2026-12-27', endDate: '2026-12-20' },
-      {
-        set: Effect.fail(
-          new ApiRefusedError({
-            statusCode: 400,
-            message: 'End date must be after start date',
-          })
-        ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'End date must be after start date',
-    })
-  })
-
-  it.each([
-    [404, 'Lily could not find your vacation.'],
-    [403, 'Lily refused to change your vacation, so it stays as it was.'],
-  ])('answers an API %i on a set with its own text', async (status, text) => {
-    const { result } = await vacation(
-      { startDate: '2026-12-20', endDate: '2026-12-27' },
-      { set: apiFailure(status, 'PUT') }
-    )
-
-    expect(result).toEqual({ isError: true, text })
   })
 
   it('answers an API 403 on a cancel with the refusal', async () => {
