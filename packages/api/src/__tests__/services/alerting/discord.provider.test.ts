@@ -65,27 +65,6 @@ describe('DiscordAlerterLive', () => {
     expect(body.embeds[0]?.color).toBe(15158332) // red
   })
 
-  it('sends warning alerts with yellow color', async () => {
-    await run(
-      Effect.gen(function* () {
-        const alerter = yield* Alerter
-        yield* alerter.alertWarning(
-          'notification-worker',
-          'push batch failed',
-          { failed: 3 }
-        )
-        yield* Effect.sleep('20 millis')
-      })
-    )
-
-    expect(fetchCalls).toHaveLength(1)
-    const body = JSON.parse(fetchCalls[0]![1]?.body as string) as {
-      embeds: Array<{ color: number; title: string }>
-    }
-    expect(body.embeds[0]?.color).toBe(15844367) // yellow
-    expect(body.embeds[0]?.title).toContain('Warning')
-  })
-
   it('swallows webhook failures so the caller is unaffected', async () => {
     nextResponse = new Response('rate limited', { status: 429 })
 

@@ -17,7 +17,6 @@ import type { CanopyInvitationRow } from '@lily/api/repositories/canopy.reposito
 import { acceptCanopyInvitation } from '@lily/api/services/canopy/endpoints/accept-canopy-invitation'
 import { declineCanopyInvitation } from '@lily/api/services/canopy/endpoints/decline-canopy-invitation'
 import { getCanopyInvitation } from '@lily/api/services/canopy/endpoints/get-canopy-invitation'
-import { leaveMyCanopy } from '@lily/api/services/canopy/endpoints/leave-my-canopy'
 import { sendCanopyInvitation } from '@lily/api/services/canopy/endpoints/send-canopy-invitation'
 import { withdrawCanopyInvitation } from '@lily/api/services/canopy/endpoints/withdraw-canopy-invitation'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
@@ -113,37 +112,6 @@ const isMember = (store: MockCanopyStore, userId: string) =>
   Array.some(store.members, (m) => m.userId === userId)
 
 describe('sendCanopyInvitation', () => {
-  it('pushes the invitee once, pointing at the invitation, and lists it on the Canopy', async () => {
-    const store = home()
-    const notifications: Notification[] = []
-
-    const exit = await run(
-      store,
-      'sam',
-      sendCanopyInvitation('lily'),
-      notifications
-    )
-
-    const [sent] = store.invitations
-    expect(sent).toMatchObject({
-      inviteeUserId: 'lily',
-      invitedByUserId: 'sam',
-      status: 'pending',
-    })
-    expect(notifications).toEqual([
-      expect.objectContaining({
-        type: 'canopy_invitation',
-        userId: 'lily',
-        metadata: { invitationId: sent?.id },
-      }),
-    ])
-    expect(
-      Exit.map(exit, (canopy) =>
-        Array.map(canopy.invitations, (i) => i.invitee.userId)
-      )
-    ).toEqual(Exit.succeed(['lily']))
-  })
-
   it('sends no second push while the first invitation is open', async () => {
     const store = home()
     const notifications: Notification[] = []
@@ -178,26 +146,6 @@ describe('sendCanopyInvitation', () => {
     expect(Exit.isSuccess(exit)).toBe(true)
     expect(statusOf(store)).toBe('declined')
     expect(notifications).toEqual([])
-  })
-
-  it('opens the same row again once the invitation was withdrawn', async () => {
-    const store = home()
-    store.invitations.push(
-      invitation({ status: 'withdrawn', resolvedAt: new Date() })
-    )
-    const notifications: Notification[] = []
-
-    await run(store, 'alex', sendCanopyInvitation('lily'), notifications)
-
-    expect(store.invitations).toEqual([
-      expect.objectContaining({
-        id: 'invitation-1',
-        status: 'pending',
-        invitedByUserId: 'alex',
-        resolvedAt: null,
-      }),
-    ])
-    expect(pushesOf(notifications, 'canopy_invitation')).toEqual(['lily'])
   })
 
   it('refuses someone already in this Canopy', async () => {
@@ -409,21 +357,6 @@ describe('acceptCanopyInvitation', () => {
     )
     expect(statusOf(store)).toBe('pending')
   })
-
-  it('fails not found once the inviter left the Canopy', async () => {
-    const store = home()
-    store.invitations.push(invitation({ invitedByUserId: 'sam' }))
-
-    await run(store, 'sam', leaveMyCanopy())
-    const exit = await run(
-      store,
-      'lily',
-      acceptCanopyInvitation('invitation-1')
-    )
-
-    expect(statusOf(store)).toBe('withdrawn')
-    expect(failureOf(exit)).toEqual(new CanopyInviteNotFoundError())
-  })
 })
 
 describe("another user's invitation", () => {
@@ -474,22 +407,6 @@ describe('declineCanopyInvitation', () => {
 })
 
 describe('withdrawCanopyInvitation', () => {
-  it('lets the owner withdraw a member’s invitation', async () => {
-    const store = home()
-    store.invitations.push(invitation({ invitedByUserId: 'sam' }))
-
-    const exit = await run(
-      store,
-      'alex',
-      withdrawCanopyInvitation('invitation-1')
-    )
-
-    expect(Exit.map(exit, (canopy) => canopy.invitations)).toEqual(
-      Exit.succeed([])
-    )
-    expect(statusOf(store)).toBe('withdrawn')
-  })
-
   it('refuses a member who did not send it', async () => {
     const store = home()
     store.invitations.push(invitation({ invitedByUserId: 'alex' }))

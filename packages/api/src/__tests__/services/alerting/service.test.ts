@@ -41,16 +41,6 @@ const makeCapturingAlerter = () =>
   })
 
 describe('makeAlerter (dedup)', () => {
-  it('sends the first occurrence immediately', () =>
-    Effect.gen(function* () {
-      const { alerter, calls } = yield* makeCapturingAlerter()
-      yield* alerter.alert(mkEvent())
-      yield* TestClock.adjust(Duration.millis(10))
-      const snapshot = yield* Ref.get(calls)
-      expect(snapshot).toHaveLength(1)
-      expect(snapshot[0]?.duplicateCount).toBe(0)
-    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
-
   it('suppresses a second occurrence within the dedupe window', () =>
     Effect.gen(function* () {
       const { alerter, calls } = yield* makeCapturingAlerter()

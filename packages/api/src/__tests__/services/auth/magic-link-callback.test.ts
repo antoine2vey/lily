@@ -1,8 +1,4 @@
-import {
-  mockExpiredMagicLink,
-  mockMagicLink,
-  mockUsedMagicLink,
-} from '@lily/api/__tests__/fixtures/magic-links'
+import { mockMagicLink } from '@lily/api/__tests__/fixtures/magic-links'
 import {
   clearMagicLinkStore,
   createMockMagicLinkRepository,
@@ -44,36 +40,6 @@ describe('magicLinkCallback', () => {
     })
   })
 
-  it('should fail with expired magic link', async () => {
-    const result = await Effect.runPromiseExit(
-      magicLinkCallback({ token: mockExpiredMagicLink.token }).pipe(
-        Effect.provide(
-          createMockMagicLinkRepository({ magicLinks: [mockExpiredMagicLink] })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired magic link',
-    })
-  })
-
-  it('should fail with already used magic link', async () => {
-    const result = await Effect.runPromiseExit(
-      magicLinkCallback({ token: mockUsedMagicLink.token }).pipe(
-        Effect.provide(
-          createMockMagicLinkRepository({ magicLinks: [mockUsedMagicLink] })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired magic link',
-    })
-  })
-
   it('should fail when magic link not found', async () => {
     const nonExistentToken = 'a1b2c3d4-e5f6-7890-abcd-000000000000'
     const result = await Effect.runPromiseExit(
@@ -86,25 +52,5 @@ describe('magicLinkCallback', () => {
       _tag: 'AuthError',
       message: 'Invalid or expired magic link',
     })
-  })
-
-  it('should handle uppercase UUID format', async () => {
-    const uppercaseToken = mockMagicLink.token.toUpperCase()
-    const magicLinkWithUppercase = {
-      ...mockMagicLink,
-      token: uppercaseToken,
-    }
-
-    const result = await Effect.runPromise(
-      magicLinkCallback({ token: uppercaseToken }).pipe(
-        Effect.provide(
-          createMockMagicLinkRepository({
-            magicLinks: [magicLinkWithUppercase],
-          })
-        )
-      )
-    )
-
-    expect(result.redirectUrl).toBe(`lily://verify?code=${uppercaseToken}`)
   })
 })

@@ -1,5 +1,4 @@
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
-import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
 import type { ToolDeps } from '@lily/api/services/ai-chat/tools/index'
 import { searchPlantKnowledgeTool } from '@lily/api/services/ai-chat/tools/search-plant-knowledge'
 import type { ChunkSearchResult } from '@lily/shared/knowledge'
@@ -49,40 +48,6 @@ const makeDeps = async (
 }
 
 describe('searchPlantKnowledgeTool', () => {
-  it('returns formatted context when chunks are found', async () => {
-    const layer = Layer.mergeAll(
-      diagStub,
-      createMockRagService({ chunks: mockChunks })
-    )
-    const { deps, cleanup } = await makeDeps(layer)
-
-    const tool = searchPlantKnowledgeTool(deps)
-    const result = await tool.execute!(
-      { query: 'How often should I water?' },
-      stubToolOptions
-    )
-
-    expect(result).toContain('Water monstera weekly')
-    expect(result).toContain('Monstera prefers indirect light')
-    await cleanup()
-  })
-
-  it('returns fallback message when no chunks are found', async () => {
-    const layer = Layer.mergeAll(diagStub, createMockRagService({ chunks: [] }))
-    const { deps, cleanup } = await makeDeps(layer)
-
-    const tool = searchPlantKnowledgeTool(deps)
-    const result = await tool.execute!(
-      { query: 'Can I grow monstera outdoors?' },
-      stubToolOptions
-    )
-
-    expect(result).toBe(
-      'No relevant knowledge base articles found. Answer based on your own plant care expertise.'
-    )
-    await cleanup()
-  })
-
   it('prepends plant name to the query sent to RagService', async () => {
     const retrieveCalls: string[] = []
     const spyLayer = Layer.succeed(

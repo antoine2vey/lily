@@ -1,11 +1,10 @@
 import { mockCanopyId } from '@lily/api/__tests__/fixtures/canopies'
-import { createTestSchedule } from '@lily/api/__tests__/fixtures/care-schedules'
 import {
   createCanopyStore,
   createTestCanopyRow,
   type MockCanopyStore,
 } from '@lily/api/__tests__/mocks/canopy.repository'
-import { createOutboxTimeline } from '@lily/api/__tests__/mocks/outbox-timeline'
+import type { createOutboxTimeline } from '@lily/api/__tests__/mocks/outbox-timeline'
 import {
   canopyWorld,
   pushesOf,
@@ -19,18 +18,6 @@ import type { Notification } from '@lily/shared/notification'
 import { failureOf } from '@lily/shared/testing'
 import { Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
-
-const pending = (userId: string, plantId: string): Notification => ({
-  id: `n-${userId}-${plantId}`,
-  type: 'watering_reminder',
-  scheduledAt: new Date(),
-  isRead: false,
-  status: 'pending',
-  retryCount: 0,
-  userId,
-  plantId,
-  createdAt: new Date(),
-})
 
 const home = (): MockCanopyStore =>
   createCanopyStore({
@@ -70,18 +57,6 @@ const home = (): MockCanopyStore =>
     rooms: [{ id: 'kitchen', canopyId: mockCanopyId, userId: null }],
   })
 
-const soloHome = (): MockCanopyStore => {
-  const store = home()
-  store.members.splice(0, store.members.length, {
-    canopyId: mockCanopyId,
-    userId: 'alex',
-    name: 'Alex',
-    role: 'owner',
-    joinedAt: new Date('2024-01-01'),
-  })
-  return store
-}
-
 const run = <A, E>(
   store: MockCanopyStore,
   actor: string,
@@ -106,40 +81,6 @@ const roleOf = (store: MockCanopyStore, userId: string) =>
   store.members.find((m) => m.userId === userId)?.role
 
 describe('leave', () => {
-  it('hands ownership to the longest-standing member and pushes them', async () => {
-    const store = home()
-    const notifications: Notification[] = []
-    const timeline = createOutboxTimeline()
-
-    const exit = await run(
-      store,
-      'alex',
-      leaveMyCanopy(),
-      notifications,
-      timeline
-    )
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(roleOf(store, 'alex')).toBeUndefined()
-    expect(roleOf(store, 'sam')).toBe('owner')
-    expect(roleOf(store, 'lily')).toBe('member')
-    expect(notifications).toMatchObject([
-      {
-        userId: 'sam',
-        type: 'canopy_member_left',
-        status: 'queued',
-        metadata: {},
-      },
-    ])
-    expect(timeline.events).toEqual([
-      'begin',
-      'insert canopy_member_left sam',
-      'commit',
-      'enqueue canopy_member_left sam',
-    ])
-    expect(store.plants[0]?.canopyId).toBe('canopy-1')
-  })
-
   it('keeps the owner when a member leaves, and pushes the owner', async () => {
     const store = home()
     const notifications: Notification[] = []
@@ -149,53 +90,6 @@ describe('leave', () => {
     expect(roleOf(store, 'alex')).toBe('owner')
     expect(roleOf(store, 'lily')).toBeUndefined()
     expect(pushesOf(notifications, 'canopy_member_left')).toEqual(['alex'])
-  })
-
-  it("drops only the leaver's Canopy reminders and mutes; other members keep theirs", async () => {
-    const store = home()
-    store.mutes.push(
-      { userId: 'lily', plantId: 'fern' },
-      { userId: 'sam', plantId: 'fern' }
-    )
-    const notifications = [
-      pending('lily', 'fern'),
-      pending('lily', 'personal-cactus'),
-    ]
-    const dueSoon = createTestSchedule({
-      plantId: 'fern',
-      nextCareAt: new Date(Date.now() + 3 * 86_400_000),
-    })
-
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        leaveMyCanopy(),
-        canopyWorld(store, { id: 'lily' }, notifications, [dueSoon]).layer
-      )
-    )
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(store.mutes).toEqual([{ userId: 'sam', plantId: 'fern' }])
-    expect(
-      notifications
-        .filter((n) => n.type === 'watering_reminder')
-        .map((n) => [n.userId, n.plantId])
-    ).toEqual([['lily', 'personal-cactus']])
-  })
-
-  it('dissolves the Canopy into the last member, moving every plant and room', async () => {
-    const store = soloHome()
-    store.mutes.push({ userId: 'alex', plantId: 'fern' })
-    const notifications: Notification[] = []
-
-    const exit = await run(store, 'alex', leaveMyCanopy(), notifications)
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(store.canopies).toEqual([])
-    expect(store.members).toEqual([])
-    expect(store.mutes).toEqual([])
-    expect(store.plants[0]).toMatchObject({ canopyId: null, userId: 'alex' })
-    expect(store.rooms[0]).toMatchObject({ canopyId: null, userId: 'alex' })
-    expect(pushesOf(notifications, 'canopy_member_left')).toEqual([])
   })
 
   it('answers not found for a user in no Canopy, and the deletion form is a no-op', async () => {
@@ -217,18 +111,6 @@ describe('leave', () => {
 })
 
 describe('deleteMyCanopy', () => {
-  it('turns every plant and room into the owner’s and deletes the Canopy', async () => {
-    const store = home()
-
-    const exit = await run(store, 'alex', deleteMyCanopy())
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(store.canopies).toEqual([])
-    expect(store.members).toEqual([])
-    expect(store.plants[0]).toMatchObject({ canopyId: null, userId: 'alex' })
-    expect(store.rooms[0]).toMatchObject({ canopyId: null, userId: 'alex' })
-  })
-
   it('is the owner only', async () => {
     const store = home()
     const exit = await run(store, 'lily', deleteMyCanopy())

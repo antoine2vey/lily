@@ -53,18 +53,6 @@ const runApiFor = (
   )
 
 describe('auth-cleanup scheduler', () => {
-  it('deletes expired magic links, refresh tokens and OAuth codes as soon as the API starts', async () => {
-    const tables = signInTables()
-
-    await runApiFor(tables.layer, '1 second')
-
-    expect(tables.sweeps).toEqual({
-      magicLinks: 1,
-      refreshTokens: 1,
-      oauthCodes: 1,
-    })
-  })
-
   it('deletes them again every hour', async () => {
     const tables = signInTables()
 

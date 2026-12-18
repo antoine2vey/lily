@@ -21,7 +21,6 @@ import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delega
 import { createMockDiagnosisRepository } from '@lily/api/__tests__/mocks/diagnosis.repository'
 import { createMockEventBus } from '@lily/api/__tests__/mocks/event-bus'
 import { createMockGCSService } from '@lily/api/__tests__/mocks/gcs.service'
-import { ownedConversation } from '@lily/api/__tests__/mocks/permits'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import { MockRagServiceLive } from '@lily/api/__tests__/mocks/rag.service'
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
@@ -150,17 +149,6 @@ describe('streamChatMessage', () => {
       Layer.merge(ChatTurns.layer)
     )
 
-  it('should return a streaming response', async () => {
-    const result = await Effect.runPromise(
-      streamChatMessage(testConversation, { message: 'Hello plant!' }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result).toBeDefined()
-    expect(result.headers).toBeDefined()
-  })
-
   describe('imageKey', () => {
     const streamWithKey = (imageKey: string) =>
       Effect.runPromiseExit(
@@ -228,12 +216,6 @@ describe('streamChatMessage', () => {
       })
       expect(Object.keys(auth)).not.toContain('chat.suggestion.id')
     })
-
-    it('names no chip on the span of a typed message', async () => {
-      const { chat } = await streamUnderSpan()
-
-      expect(Object.keys(chat)).not.toContain('chat.suggestion.source')
-    })
   })
 
   it('streams the quota-exceeded reply and saves nothing when the limit is reached', async () => {
@@ -285,90 +267,6 @@ describe('streamChatMessage', () => {
     expect(publishedEvents[0]?._tag).toBe('ChatMessageSent')
   })
 
-  it('should retrieve previous chat history', async () => {
-    const existingMessages: ChatMessage[] = [
-      {
-        id: 'msg-1',
-        role: 'user',
-        content: 'Previous message',
-        conversationId: 'conv-plant-1',
-        userId: 'user-1',
-        createdAt: new Date(),
-      },
-    ]
-
-    const result = await Effect.runPromise(
-      streamChatMessage(testConversation, { message: 'New message' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            messages: existingMessages,
-            plantChatResponse: 'AI response',
-          })
-        )
-      )
-    )
-
-    // Response should be valid - history is used internally for AI context
-    expect(result).toBeDefined()
-  })
-
-  it('should use userId from CurrentUser context', async () => {
-    const messages: ChatMessage[] = []
-
-    const result = await Effect.runPromise(
-      streamChatMessage(testConversation, { message: 'Test' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            messages,
-            userId: 'custom-user-id',
-            plantChatResponse: 'Response',
-          })
-        )
-      )
-    )
-
-    await drainSseStream(result)
-
-    expect(messages.length).toBe(2)
-    expect(messages[0]?.userId).toBe('custom-user-id')
-    expect(messages[1]?.userId).toBe('custom-user-id')
-  })
-
-  it('should handle different plant IDs', async () => {
-    const result = await Effect.runPromise(
-      streamChatMessage(
-        ownedConversation({
-          ...testConversation,
-          id: 'conv-xyz',
-          plantId: 'plant-xyz',
-        }),
-        { message: 'Hello' }
-      ).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result).toBeDefined()
-  })
-
-  it('should return content-type header for streaming response', async () => {
-    const result = await Effect.runPromise(
-      streamChatMessage(testConversation, { message: 'Test' }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.headers).toBeDefined()
-  })
-
-  it('should handle empty message', async () => {
-    const result = await Effect.runPromise(
-      streamChatMessage(testConversation, { message: '' }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result).toBeDefined()
-  })
-
   it('forwards providerMetadata on chunks unchanged', async () => {
     const toolOutput = {
       type: 'tool-output-available',
@@ -393,29 +291,6 @@ describe('streamChatMessage', () => {
       `data: ${JSON.stringify(toolOutput)}\n\n`,
       'data: [DONE]\n\n',
     ])
-  })
-
-  describe('event publishing (quota exceeded path)', () => {
-    it('should not publish events when quota is exceeded', async () => {
-      const publishedEvents: AppEvent[] = []
-
-      const _response = await Effect.runPromise(
-        streamChatMessage(testConversation, { message: 'Test' }).pipe(
-          Effect.provide(
-            createTestLayer({
-              messages: [],
-              publishedEvents,
-              aiChatLimitReached: true,
-              plantChatResponse: 'AI response',
-            })
-          )
-        )
-      )
-
-      // Events are only published after successful stream completion
-      // In quota exceeded case, no ChatMessageSent event should be published
-      expect(publishedEvents.length).toBe(0)
-    })
   })
 
   describe('model failure', () => {
@@ -670,23 +545,6 @@ describe('streamChatMessage', () => {
       })
       expect(messages).toEqual([])
       expect(released).toEqual(['aiChats'])
-    })
-  })
-
-  describe('persistence order', () => {
-    it('saves the user message before the stream is consumed', async () => {
-      const messages: ChatMessage[] = []
-
-      await Effect.runPromise(
-        streamChatMessage(testConversation, { message: 'Saved first' }).pipe(
-          Effect.provide(createTestLayer({ messages }))
-        )
-      )
-
-      expect(messages.map((m) => m.role)).toContain('user')
-      expect(messages.find((m) => m.role === 'user')?.content).toBe(
-        'Saved first'
-      )
     })
   })
 

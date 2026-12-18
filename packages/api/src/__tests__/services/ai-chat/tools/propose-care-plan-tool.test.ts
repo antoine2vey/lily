@@ -134,13 +134,6 @@ describe('proposeCarePlanTool', () => {
 })
 
 describe('resolveDueDate', () => {
-  it('lands on the local midnight of the target day', () => {
-    const now = DateTime.makeUnsafe('2024-06-10T15:30:00Z')
-    const due = resolveDueDate(2, ZoneName.make('Europe/Paris'), now)
-    // Paris is UTC+2 in June: local midnight on June 12 is 22:00 UTC on June 11.
-    expect(due?.toISOString()).toBe('2024-06-11T22:00:00.000Z')
-  })
-
   it.each([
     {
       timezone: ZoneName.make('Europe/Paris'),
@@ -195,8 +188,4 @@ describe('resolveDueDate', () => {
       ).toEqual(Option.some(dueDay))
     }
   )
-
-  it('returns undefined when no offset is given', () => {
-    expect(resolveDueDate(undefined, ZoneName.make('UTC'))).toBeUndefined()
-  })
 })

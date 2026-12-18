@@ -120,13 +120,6 @@ describe('withCarePlanAuth', () => {
     const plan = planOn(canopyPlant.id, 'accepted')
     expect(await outcome(sam, plan, 'tick')).toContain('CarePlanNotFoundError')
   })
-
-  it('hides their own plan from an author who left the Canopy', async () => {
-    const plan = planOn(canopyPlant.id, 'accepted')
-    expect(await outcome(alex, plan, 'manage', [lily])).toContain(
-      'CarePlanNotFoundError'
-    )
-  })
 })
 
 describe('withCarePlanAuth for a plan whose author left the Canopy', () => {

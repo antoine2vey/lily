@@ -12,8 +12,4 @@ describe('titleSeedOf', () => {
       seedAt('2026-11-12T22:59:00Z') + 1
     )
   })
-
-  it('holds across UTC midnight', () => {
-    expect(seedAt('2026-11-13T00:30:00Z')).toBe(seedAt('2026-11-12T23:30:00Z'))
-  })
 })

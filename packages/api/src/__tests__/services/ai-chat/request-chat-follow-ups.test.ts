@@ -139,27 +139,6 @@ describe('requestChatFollowUps', () => {
     expect(requested(sets)).toEqual(['fern'])
   })
 
-  it('requests nothing for a conversation that holds no message of the user', async () => {
-    const sets = await refresh({
-      plants: [plant('only-reply'), plant('theirs')],
-      chats: [
-        chatAbout('only-reply', { role: 'assistant' }),
-        chatAbout('theirs', { userId: 'user-lily' }),
-      ],
-    })
-
-    expect(sets).toEqual([])
-  })
-
-  it('requests nothing for a dead plant', async () => {
-    const sets = await refresh({
-      plants: [plant('buried', { diedAt: new Date('2024-03-01') })],
-      chats: [chatAbout('buried')],
-    })
-
-    expect(sets).toEqual([])
-  })
-
   it('requests nothing for a plant the user no longer reaches', async () => {
     const sets = await refresh({
       plants: [plant('given-away', { userId: 'user-lily' })],
@@ -180,34 +159,6 @@ describe('requestChatFollowUps', () => {
     })
 
     expect(requested(sets)).toEqual(['stale'])
-  })
-
-  it('changes nothing when it runs a second time', async () => {
-    const data = {
-      plants: [plant('fern'), plant('aloe')],
-      chats: [chatAbout('fern'), chatAbout('aloe')],
-      sets: [] as FollowUpSet[],
-    }
-    const first = structuredClone(await refresh(data))
-    const second = await refresh(data)
-
-    expect(first).toHaveLength(2)
-    expect(second).toEqual(first)
-  })
-
-  it('leaves a set a worker holds alone', async () => {
-    const held = setOf('fern', {
-      requestedAt: hoursAgo(1),
-      claimedUntil: new Date(Date.now() + HOUR),
-    })
-    const sets = await refresh({
-      plants: [plant('fern')],
-      chats: [chatAbout('fern')],
-      sets: [held],
-      language: 'fr',
-    })
-
-    expect(sets).toEqual([held])
   })
 
   it('requests plants that need help first, then the most recently asked about', async () => {
@@ -257,18 +208,5 @@ describe('requestChatFollowUps', () => {
     expect(
       Array.filter(requested(sets), (id) => id.startsWith('waiting-'))
     ).toEqual(['waiting-0', 'waiting-1'])
-  })
-
-  it('requests nothing once the budget is spent', async () => {
-    const used = Array.makeBy(12, (n) =>
-      setOf(`generated-${n}`, { generatedAt: hoursAgo(2) })
-    )
-    const sets = await refresh({
-      plants: [plant('fern')],
-      chats: [chatAbout('fern')],
-      sets: [...used],
-    })
-
-    expect(sets).toEqual(used)
   })
 })

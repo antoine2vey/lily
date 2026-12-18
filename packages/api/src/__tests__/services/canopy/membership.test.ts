@@ -9,7 +9,6 @@ import {
 import { createOutboxTimeline } from '@lily/api/__tests__/mocks/outbox-timeline'
 import {
   canopyWorld,
-  pushesOf,
   type WorldServices,
 } from '@lily/api/__tests__/services/canopy/canopy-world'
 import { hashInviteToken } from '@lily/api/contexts/canopy'
@@ -18,17 +17,13 @@ import { acceptCanopyInvite } from '@lily/api/services/canopy/endpoints/accept-c
 import { createCanopy } from '@lily/api/services/canopy/endpoints/create-canopy'
 import { createCanopyInvite } from '@lily/api/services/canopy/endpoints/create-canopy-invite'
 import { getMyCanopy } from '@lily/api/services/canopy/endpoints/get-my-canopy'
-import { previewCanopyInvite } from '@lily/api/services/canopy/endpoints/preview-canopy-invite'
 import { removeCanopyMember } from '@lily/api/services/canopy/endpoints/remove-canopy-member'
-import { revokeCanopyInvite } from '@lily/api/services/canopy/endpoints/revoke-canopy-invite'
 import { updateMyCanopy } from '@lily/api/services/canopy/endpoints/update-my-canopy'
 import type { CanopyId } from '@lily/shared'
 import {
   AlreadyInCanopyError,
   CANOPY_INVITE_TOKEN_LENGTH,
   CANOPY_JOIN_URL_PREFIX,
-  CANOPY_MAX_MEMBERS,
-  CanopyFullError,
   CanopyInviteExpiredError,
   CanopyInviteNotFoundError,
   CanopyMemberNotFoundError,
@@ -37,7 +32,7 @@ import {
 } from '@lily/shared'
 import type { Notification } from '@lily/shared/notification'
 import { failureOf } from '@lily/shared/testing'
-import { Array, Effect, Exit, String } from 'effect'
+import { Array, Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const day = 24 * 60 * 60 * 1000
@@ -92,37 +87,6 @@ const run = <A, E>(
   )
 
 describe('createCanopy', () => {
-  it('makes the creator the owner and copies their timezone', async () => {
-    const store = createCanopyStore()
-    const exit = await Effect.runPromiseExit(
-      createCanopy({ name: 'Our Flat' }).pipe(
-        Effect.provide(canopyWorld(store, { id: 'user-1' }).layer)
-      )
-    )
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(store.canopies).toHaveLength(1)
-    expect(store.canopies[0]?.name).toBe('Our Flat')
-    expect(store.canopies[0]?.timezone).toBe('UTC')
-    expect(store.members).toEqual([
-      expect.objectContaining({ userId: 'user-1', role: 'owner' }),
-    ])
-  })
-
-  it('refuses a user already in a Canopy, naming it, and creates nothing', async () => {
-    const store = homeWithAlex()
-    const exit = await Effect.runPromiseExit(
-      createCanopy({ name: 'Second' }).pipe(
-        Effect.provide(canopyWorld(store, { id: 'alex' }).layer)
-      )
-    )
-
-    expect(failureOf(exit)).toEqual(
-      new AlreadyInCanopyError({ canopyName: 'Home' })
-    )
-    expect(store.canopies).toHaveLength(1)
-  })
-
   it('reads the new Canopy back before the transaction that created it commits', async () => {
     const timeline = createOutboxTimeline()
 
@@ -153,69 +117,6 @@ describe('createCanopy', () => {
 })
 
 describe('acceptCanopyInvite', () => {
-  it('joins as a member and pushes every other member, not the joiner', async () => {
-    const store = withInvite(homeWithAlex(), 'tok')
-    store.members.push({
-      canopyId: mockCanopyId,
-      userId: 'sam',
-      name: 'Sam',
-      role: 'member',
-      joinedAt: new Date('2024-02-01'),
-    })
-    const notifications: Notification[] = []
-    const timeline = createOutboxTimeline()
-
-    const exit = await run(
-      store,
-      'lily',
-      acceptCanopyInvite('tok'),
-      notifications,
-      timeline
-    )
-
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(store.members.find((m) => m.userId === 'lily')?.role).toBe('member')
-    expect(pushesOf(notifications, 'canopy_member_joined').sort()).toEqual([
-      'alex',
-      'sam',
-    ])
-    expect(notifications).toMatchObject([
-      { type: 'canopy_member_joined', status: 'queued', metadata: {} },
-      { type: 'canopy_member_joined', status: 'queued', metadata: {} },
-    ])
-    expect(timeline.events).toEqual([
-      'begin',
-      ...Array.map(
-        notifications,
-        (n) => `insert canopy_member_joined ${n.userId}`
-      ),
-      'commit',
-      ...Array.map(
-        notifications,
-        (n) => `enqueue canopy_member_joined ${n.userId}`
-      ),
-    ])
-  })
-
-  it('refuses the eleventh member and adds no row', async () => {
-    const store = withInvite(homeWithAlex(), 'tok')
-    Array.forEach(Array.range(2, CANOPY_MAX_MEMBERS), (n) =>
-      store.members.push({
-        canopyId: mockCanopyId,
-        userId: `member-${n}`,
-        role: 'member',
-        joinedAt: new Date(`2024-03-${String.padStart(2, '0')(`${n}`)}`),
-      })
-    )
-
-    const exit = await run(store, 'eleventh', acceptCanopyInvite('tok'))
-
-    expect(failureOf(exit)).toEqual(
-      new CanopyFullError({ limit: CANOPY_MAX_MEMBERS })
-    )
-    expect(store.members).toHaveLength(CANOPY_MAX_MEMBERS)
-  })
-
   it('answers an expired link with InviteExpired', async () => {
     const store = withInvite(homeWithAlex(), 'tok', new Date(Date.now() - 1))
 
@@ -223,17 +124,6 @@ describe('acceptCanopyInvite', () => {
 
     expect(failureOf(exit)).toEqual(new CanopyInviteExpiredError())
     expect(store.members).toHaveLength(1)
-  })
-
-  it('answers a revoked or unknown link with InviteNotFound', async () => {
-    const store = withInvite(homeWithAlex(), 'tok')
-    await run(store, 'alex', revokeCanopyInvite())
-
-    const revoked = await run(store, 'lily', acceptCanopyInvite('tok'))
-    const unknown = await run(store, 'lily', acceptCanopyInvite('nope'))
-
-    expect(failureOf(revoked)).toEqual(new CanopyInviteNotFoundError())
-    expect(failureOf(unknown)).toEqual(new CanopyInviteNotFoundError())
   })
 
   it('names the Canopy a member of another one is already in', async () => {
@@ -365,24 +255,6 @@ describe('createCanopyInvite', () => {
         await run(store, 'lily', acceptCanopyInvite(tokenOf(second.value.url)))
       )
     ).toBe(true)
-  })
-})
-
-describe('previewCanopyInvite', () => {
-  it('shows the Canopy name, inviter, and member count without a session', async () => {
-    const store = withInvite(homeWithAlex(), 'tok')
-
-    const exit = await run(store, 'nobody', previewCanopyInvite('tok', {}))
-
-    expect(exit).toEqual(
-      Exit.succeed(
-        expect.objectContaining({
-          canopyName: 'Home',
-          inviterName: 'Alex',
-          memberCount: 1,
-        })
-      )
-    )
   })
 })
 

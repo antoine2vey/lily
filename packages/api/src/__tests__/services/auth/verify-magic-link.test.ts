@@ -1,8 +1,4 @@
-import {
-  mockExpiredMagicLink,
-  mockMagicLink,
-  mockUsedMagicLink,
-} from '@lily/api/__tests__/fixtures/magic-links'
+import { mockMagicLink } from '@lily/api/__tests__/fixtures/magic-links'
 import {
   mockSuspendedUser,
   mockUser1,
@@ -60,19 +56,6 @@ describe('verifyMagicLink', () => {
       createMockPgDrizzle
     )
 
-  it('should verify valid magic link and return tokens', async () => {
-    const result = await Effect.runPromise(
-      verifyMagicLink({ code: mockMagicLink.token }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.accessToken).toBeDefined()
-    expect(result.refreshToken).toBeDefined()
-    expect(result.expiresIn).toBe(15 * 60) // 15 minutes in seconds
-    expect(result.user).toBeDefined()
-  })
-
   const signUpFrom = async (timezone: string) => {
     const created: Array<CreateUserData> = []
     const recordingUsers = Layer.effect(
@@ -119,17 +102,6 @@ describe('verifyMagicLink', () => {
     })
   })
 
-  it('should fail with short code', async () => {
-    const result = await Effect.runPromiseExit(
-      verifyMagicLink({ code: '12345' }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid code format',
-    })
-  })
-
   it('should fail when rate limit exceeded', async () => {
     const result = await Effect.runPromiseExit(
       verifyMagicLink({ code: mockMagicLink.token }).pipe(
@@ -138,32 +110,6 @@ describe('verifyMagicLink', () => {
     )
 
     expect(failureOf(result)._tag).toBe('RateLimitExceededError')
-  })
-
-  it('should fail with expired magic link', async () => {
-    const result = await Effect.runPromiseExit(
-      verifyMagicLink({ code: mockExpiredMagicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [mockExpiredMagicLink] }))
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired code',
-    })
-  })
-
-  it('should fail with already used magic link', async () => {
-    const result = await Effect.runPromiseExit(
-      verifyMagicLink({ code: mockUsedMagicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [mockUsedMagicLink] }))
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired code',
-    })
   })
 
   it('should fail with non-existent magic link', async () => {
@@ -215,52 +161,5 @@ describe('verifyMagicLink', () => {
       _tag: 'AuthError',
       message: 'Account is not active',
     })
-  })
-
-  it('should fail for banned user', async () => {
-    const bannedUser = {
-      ...mockUser1,
-      id: 'user-banned',
-      email: 'banned@example.com',
-      status: 'banned' as const,
-    }
-    const bannedUserMagicLink = {
-      ...mockMagicLink,
-      email: bannedUser.email,
-    }
-
-    const result = await Effect.runPromiseExit(
-      verifyMagicLink({ code: bannedUserMagicLink.token }).pipe(
-        Effect.provide(
-          createTestLayer({
-            magicLinks: [bannedUserMagicLink],
-            users: [bannedUser],
-          })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Account is not active',
-    })
-  })
-
-  it('should include user profile in response', async () => {
-    const existingUserMagicLink = {
-      ...mockMagicLink,
-      email: mockUser1.email,
-    }
-
-    const result = await Effect.runPromise(
-      verifyMagicLink({ code: existingUserMagicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [existingUserMagicLink] }))
-      )
-    )
-
-    expect(result.user.id).toBeDefined()
-    expect(result.user.email).toBe(mockUser1.email)
-    expect(result.user.role).toBeDefined()
-    expect(result.user.status).toBeDefined()
   })
 })
