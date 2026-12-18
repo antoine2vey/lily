@@ -2,12 +2,14 @@
 /**
  * Shared reviewer-account seeding logic.
  *
- * Creates an app-store reviewer test account with rich demo data so reviewers
- * (Apple App Store / Google Play) can exercise every feature without signing up.
- * Pairs with the magic-link instant-login allowlist (`REVIEWER_EMAILS`) so the
- * reviewer logs in with just the email — no OAuth / mailbox required.
+ * Creates a reviewer test account with rich demo data so reviewers (Apple App
+ * Store, Google Play, MCP directories) can exercise every feature without
+ * signing up. Pairs with the magic-link instant-login allowlist
+ * (`REVIEWER_EMAILS`) so the reviewer logs in with just the email — no OAuth /
+ * mailbox required.
  *
- * Used by `seed-apple-reviewer.ts` and `seed-android-reviewer.ts`.
+ * Used by `seed-apple-reviewer.ts`, `seed-android-reviewer.ts` and
+ * `seed-mcp-reviewer.ts`.
  * Run once against the target (usually production) DB before submission.
  */
 
@@ -47,17 +49,17 @@ export interface ReviewerSeedConfig {
   /** Human label for logs, e.g. 'Apple' or 'Android'. */
   readonly label: string
   readonly email: string
-  readonly username: string
-  /** Magic-link token used for the inline reviewer deep link. */
-  readonly token: string
+  readonly username: (userId: string) => string
+  readonly magicLink: Option.Option<{
+    readonly token: string
+    readonly consoleHint: string
+  }>
   /** Which store the demo subscription is attributed to. */
   readonly store: 'APP_STORE' | 'PLAY_STORE'
   /** Product identifier for the demo subscription (store-specific). */
   readonly productId: string
   /** Account language. Defaults to 'en'. */
   readonly language?: 'en' | 'fr'
-  /** Label for the console hint pointing at the right store console. */
-  readonly consoleHint?: string
 }
 
 const getFirst = <T>(arr: T[]): T => {
@@ -312,7 +314,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
             .set({
               emailVerified: true,
               status: 'active',
-              name: config.username,
+              name: config.username(existingUser.id),
               updatedAt: new Date(),
               language,
             })
@@ -322,11 +324,13 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
           return getFirst(updated)
         })
       : yield* Effect.gen(function* () {
+          const id = crypto.randomUUID()
           const created = yield* db
             .insert(users)
             .values({
+              id,
               email,
-              name: config.username,
+              name: config.username(id),
               emailVerified: true,
               status: 'active',
               role: 'user',
@@ -340,13 +344,18 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
         })
 
     yield* db.delete(magicLinks).where(eq(magicLinks.email, email))
-    const expiryDate = getExpiryDate()
-    yield* db.insert(magicLinks).values({
-      email,
-      token: config.token,
-      expiresAt: expiryDate,
-    })
-    yield* Console.log('Created magic link')
+    const signInLink = Option.map(config.magicLink, (link) => ({
+      ...link,
+      expiresAt: getExpiryDate(),
+    }))
+    if (Option.isSome(signInLink)) {
+      yield* db.insert(magicLinks).values({
+        email,
+        token: signInLink.value.token,
+        expiresAt: signInLink.value.expiresAt,
+      })
+      yield* Console.log('Created magic link')
+    }
 
     // 3. Clean up existing demo data for this user
     yield* db.delete(diagnoses).where(eq(diagnoses.userId, user.id))
@@ -738,7 +747,7 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
     yield* Console.log('')
     yield* Console.log('Account Details:')
     yield* Console.log(`  Email:    ${email}`)
-    yield* Console.log(`  Username: ${config.username}`)
+    yield* Console.log(`  Username: ${user.name}`)
     yield* Console.log(`  User ID:  ${user.id}`)
     yield* Console.log('')
     yield* Console.log('Demo Data:')
@@ -756,15 +765,16 @@ export const seedReviewer = (config: ReviewerSeedConfig) =>
     yield* Console.log(`  Plant scans:  ${scanEntries.length}`)
     yield* Console.log(`  Daily tips:   ${tipEntries.length}`)
     yield* Console.log('')
-    yield* Console.log('Magic Link Details:')
-    yield* Console.log(`  Token:   ${config.token}`)
-    yield* Console.log(`  Expires: ${expiryDate.toISOString()}`)
-    yield* Console.log('')
-    yield* Console.log(
-      `Deep Link URL (for ${config.consoleHint ?? 'store console'}):`
-    )
-    yield* Console.log(`  lily://verify?code=${config.token}`)
-    yield* Console.log('')
+    if (Option.isSome(signInLink)) {
+      const { token, expiresAt, consoleHint } = signInLink.value
+      yield* Console.log('Magic Link Details:')
+      yield* Console.log(`  Token:   ${token}`)
+      yield* Console.log(`  Expires: ${expiresAt.toISOString()}`)
+      yield* Console.log('')
+      yield* Console.log(`Deep Link URL (for ${consoleHint}):`)
+      yield* Console.log(`  lily://verify?code=${token}`)
+      yield* Console.log('')
+    }
     yield* Console.log(
       `Reviewer login: enter "${email}" on the sign-in screen (must be in REVIEWER_EMAILS).`
     )

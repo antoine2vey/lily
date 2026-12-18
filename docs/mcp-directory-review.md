@@ -26,24 +26,14 @@ While the address is on `REVIEWER_EMAILS`, the address is the credential. Anyone
 ## Before the review
 
 1. Pick a new address for this review, on a domain whose mailbox you read, with a random part, for example `mcp-review-<8 random characters>@withlily.app`. `openssl rand -hex 4` gives the random part. A link sent to the address after the review window lands in your mailbox and not with a stranger.
-2. Seed the account. From a shell on your own machine, at the repository root, run `APPLE_REVIEWER_EMAIL=<address> bun run --filter=@lily/db seed:apple-reviewer` with `DATABASE_URL` set to the target database. Do not run it in CI. The script is the app store reviewer seed, and it prints a sign-in link that works for one year, which a CI log would keep. Only the address matters here, and the reviewer does not need the link. The script replaces the account's data on each run.
-
-   The script names the account `AppleReviewer`, and no two accounts can share a name. While another account holds that name, the script stops with `users_name_unique` and writes nothing. That account can be the app store reviewer account or the account of an earlier review. Rename the account that holds the name, then run the seed again. Run this against the target database, with `<address>` the address you are seeding, in lower case:
-
-   ```sql
-   UPDATE users SET name = 'AppleReviewer_' || left(id::text, 8) WHERE name = 'AppleReviewer' AND email <> '<address>';
-   ```
-
-   The rename changes only the account's handle. Its sign-in, its data and its connections stay as they were. Never delete the app store reviewer account to free the name, because App Review signs in to it.
-
-   The block runs both ways. While this review's account holds the name, a seed of the app store reviewer address stops with `users_name_unique` too. Run the same `UPDATE` with the app store reviewer address in place of `<address>`, and that seed passes. So neither review breaks the other.
+2. Seed the account. From a shell on your own machine, at the repository root, run `MCP_REVIEWER_EMAIL=<address> bun run --filter=@lily/db seed:mcp-reviewer` with `DATABASE_URL` set to the target database. The script stores the address in lower case and creates no sign-in link, because the reviewer signs in through `REVIEWER_EMAILS`. The script replaces the account's data on each run.
 3. Add the address to `REVIEWER_EMAILS` on the API service, comma-separated with any other reviewer address. The API reads the list when it starts, so the change applies once the API restarts.
 4. Sign in once yourself with the address from any MCP client, and run `list_plants`.
 5. Give the reviewer the MCP URL, the address, the steps in [How the reviewer signs in](#how-the-reviewer-signs-in), and a few prompts to try, such as "Which of my plants need water today?" or "Log a watering for my Pothos".
 
 ## The seeded account
 
-The seed gives the account the name `AppleReviewer`, six plants and four rooms:
+The seed names the account `McpReviewer_` followed by the first 8 characters of its id, so it never takes the name of the app store reviewer account or of an earlier review's account. It gives the account six plants and four rooms:
 
 - Plants: Monstera Deliciosa, Snake Plant, Fiddle Leaf Fig, Pothos, Peace Lily and Rubber Plant, in various health states.
 - Rooms: Living Room, Bedroom, Bathroom and Balcony.
@@ -52,13 +42,7 @@ The seed gives the account the name `AppleReviewer`, six plants and four rooms:
 ## After the review
 
 1. Remove the address from `REVIEWER_EMAILS`. Keep the list empty in production when no review is in progress.
-2. Delete the sign-in links of the address. The seed's link works for one year, and leaving the list does not void it. Run this against the target database, with the address in lower case:
-
-   ```sql
-   DELETE FROM magic_links WHERE email = '<address>';
-   ```
-
-3. Delete the account of this review's address. Connections that the reviewer already made keep working after the address leaves the list. Run this against the target database, with the address in lower case:
+2. Delete the account of this review's address. Connections that the reviewer already made keep working after the address leaves the list. Run this against the target database, with the address in lower case:
 
    ```sql
    DELETE FROM users WHERE email = '<address>';

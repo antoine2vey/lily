@@ -19,7 +19,7 @@
  */
 
 import { DrizzleLive } from '@lily/db'
-import { Config, Effect } from 'effect'
+import { Config, Effect, Option } from 'effect'
 import { seedReviewer } from './seed-reviewer'
 
 const program = Effect.gen(function* () {
@@ -30,11 +30,13 @@ const program = Effect.gen(function* () {
   return yield* seedReviewer({
     label: 'Android',
     email,
-    username: 'AndroidReviewer',
-    token: crypto.randomUUID(),
+    username: () => 'AndroidReviewer',
+    magicLink: Option.some({
+      token: crypto.randomUUID(),
+      consoleHint: 'Play Console App access',
+    }),
     store: 'PLAY_STORE',
     productId: 'com.monthly.lilyapp.app',
-    consoleHint: 'Play Console App access',
   })
 }).pipe(Effect.provide(DrizzleLive))
 
