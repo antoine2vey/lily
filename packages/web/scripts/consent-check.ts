@@ -1,15 +1,19 @@
 import { Array, Duration, Option } from 'effect'
 import { en } from '../src/i18n/en'
 import { fr } from '../src/i18n/fr'
-import { launchChrome } from './chrome'
+import { launchChrome, pageClock } from './chrome'
 
 // usage: bun scripts/consent-check.ts [base=http://127.0.0.1:8088]
 // Drives headless Chrome over CDP against the prerendered build (`preview`) and fails when the site contacts Google
 // or holds a Google Analytics cookie without consent. It needs network access to Google for the Accept steps.
 
 const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
-// The tag loads from an idle callback with a 5 s timeout, so a quiet page has settled after this.
+// The tag loads from an idle callback with a 5 s timeout, so a quiet page has settled once its clock has run this far.
+// The check runs the clock of the page ahead in place of waiting (pageClock in chrome.ts).
 const SETTLE_MS = 6500
+// On that clock the tag takes as long again to send its first hit. A hit still queued when the visitor refuses
+// would leave after the refusal.
+const LOADED_MS = 2 * SETTLE_MS
 // Every page bundle is held until the prerendered page has painted this many frames, so no load hydrates before the paint probe has seen it.
 const PRERENDERED_FRAMES = 10
 const GOOGLE =
@@ -55,6 +59,7 @@ const send = <T>(method: string, params: object = {}): Promise<T> =>
     pending.set(id, (result) => resolve(result as T))
     socket.send(JSON.stringify({ id, method, params }))
   })
+const clock = pageClock(send)
 socket.addEventListener('message', (event) => {
   const message = JSON.parse(String(event.data)) as {
     id?: number
@@ -63,6 +68,7 @@ socket.addEventListener('message', (event) => {
     params?: { requestId?: string; request?: { url: string } }
   }
   if (message.id !== undefined) pending.get(message.id)?.(message.result)
+  clock.onMessage(message.method)
   if (message.method === 'Network.requestWillBeSent' && message.params?.request)
     requests.push(message.params.request.url)
   if (message.method === 'Fetch.requestPaused' && message.params?.requestId)
@@ -151,7 +157,7 @@ const step = async (
   name: string,
   expected: { banner: boolean; google: boolean; cookies: boolean }
 ) => {
-  await sleep(SETTLE_MS)
+  await clock.run(expected.google ? LOADED_MS : SETTLE_MS)
   const seen = {
     banner: await evaluate<boolean>(BANNER),
     google: googleRequests(),
