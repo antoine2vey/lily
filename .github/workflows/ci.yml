@@ -248,11 +248,11 @@ jobs:
             --health-cmd 'redis-cli ping' $health \
             redis:7-alpine > "$RUNNER_TEMP/redis.log" 2>&1 &
       - uses: actions/checkout@v7
-      # The suite runs through `bun run --filter`, not Turbo, and imports
-      # nothing of the app, web, admin or mcp packages.
+      # The suites run through `bun run --filter`, not Turbo, and import
+      # nothing of the app, web or admin packages.
       - uses: ./.github/actions/setup
         with:
-          install-filter: --filter @lily/api --filter @lily/db --filter @lily/knowledge-db --filter @lily/shared
+          install-filter: --filter @lily/api --filter @lily/mcp --filter @lily/db --filter @lily/knowledge-db --filter @lily/shared
           turbo-cache: 'false'
       - name: Wait for the three services
         run: |
