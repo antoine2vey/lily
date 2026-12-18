@@ -388,7 +388,7 @@ ${toolScopeTable}`,
           tags: ['oauth'],
           summary: 'Start the authorization code flow',
           description:
-            "Opened in the user's browser. A valid request redirects to the sign-in page, which lists the scopes the authorization grants. The user enters an email address and confirms with a magic link, which creates a Lily account for an address that has none. The server then redirects to `redirect_uri` with `code` and `state`.",
+            "Opened in the user's browser. A valid request redirects to the sign-in page, which lists the scopes the authorization grants. The user enters an email address and confirms with a magic link, which creates a Lily account for an address that has none. The server then redirects to `redirect_uri` with `code` and `state`. A parameter sent more than once fails with `invalid_request`, except `resource`.",
           parameters: [
             {
               name: 'client_id',
@@ -437,7 +437,8 @@ ${toolScopeTable}`,
               name: 'resource',
               in: 'query',
               required: false,
-              description: 'The resource indicator (RFC 8707).',
+              description:
+                'The resource indicator (RFC 8707). It may repeat, and each value must name this server.',
               schema: { type: 'string', example: `${serverUrl}/mcp` },
             },
             {
@@ -517,11 +518,10 @@ ${toolScopeTable}`,
               description: 'A new access token and refresh token.',
               content: json(ref('TokenResponse')),
             },
-            '400': oauthError('The grant is missing, invalid or expired.', [
-              'invalid_request',
-              'invalid_grant',
-              'unsupported_grant_type',
-            ]),
+            '400': oauthError(
+              'The grant is missing, invalid or expired, or a field was sent more than once.',
+              ['invalid_request', 'invalid_grant', 'unsupported_grant_type']
+            ),
             '500': serverError,
           },
         },
@@ -554,9 +554,10 @@ ${toolScopeTable}`,
               description:
                 'The token is revoked, or was unknown. The body is empty.',
             },
-            '400': oauthError('The `token` field is missing.', [
-              'invalid_request',
-            ]),
+            '400': oauthError(
+              'The `token` field is missing or was sent more than once.',
+              ['invalid_request']
+            ),
             '500': serverError,
           },
         },
