@@ -443,9 +443,9 @@ ${toolScopeTable}`,
             {
               name: 'response_type',
               in: 'query',
-              required: false,
+              required: true,
               description:
-                'The server issues authorization codes only and does not read this parameter.',
+                'The server issues authorization codes only. Without it the request fails with `invalid_request`, and any other value with `unsupported_response_type`.',
               schema: { type: 'string', enum: ['code'] },
             },
           ],
@@ -461,6 +461,7 @@ ${toolScopeTable}`,
               'invalid_client',
               'invalid_scope',
               'invalid_target',
+              'unsupported_response_type',
             ]),
             '429': {
               ...oauthError(

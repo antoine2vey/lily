@@ -637,6 +637,7 @@ describe('authorization request with a metadata document client_id', () => {
   const request = {
     client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI,
+    response_type: 'code',
     code_challenge: 'challenge',
     code_challenge_method: 'S256',
   }

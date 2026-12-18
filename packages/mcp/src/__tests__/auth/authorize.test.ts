@@ -162,6 +162,34 @@ describe('GET /oauth/authorize', () => {
     expect(await response.json()).toMatchObject({ error: 'invalid_request' })
   })
 
+  it.each(['token', 'id_token', 'code token'])(
+    'refuses the response_type %s',
+    async (responseType) => {
+      const response = await authorize({
+        ...validParams,
+        response_type: responseType,
+      })
+
+      expect(response.status).toBe(400)
+      expect(response.headers.get('location')).toBeNull()
+      expect(await response.json()).toEqual({
+        error: 'unsupported_response_type',
+        error_description: 'Only the code response_type is supported',
+      })
+    }
+  )
+
+  it('refuses a request without a response_type', async () => {
+    const response = await authorize(without('response_type'))
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_request',
+      error_description: 'Missing response_type',
+    })
+  })
+
   it('refuses a request without a code_challenge', async () => {
     const response = await authorize(without('code_challenge'))
 

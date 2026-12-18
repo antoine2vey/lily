@@ -76,6 +76,17 @@ export const parseAuthorizationRequest = (params: URLSearchParams) =>
       )
     }
 
+    const responseType = params.get('response_type')
+    if (responseType === null) {
+      return yield* reject('invalid_request', 'Missing response_type')
+    }
+    if (responseType !== 'code') {
+      return yield* reject(
+        'unsupported_response_type',
+        'Only the code response_type is supported'
+      )
+    }
+
     const codeChallengeMethod = pipe(
       Option.fromNullishOr(params.get('code_challenge_method')),
       Option.getOrElse(() => 'S256')
