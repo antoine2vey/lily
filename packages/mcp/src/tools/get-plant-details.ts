@@ -1,5 +1,5 @@
 import { clientFor } from '@lily/mcp/api-access'
-import { escapeInlineMarkdown } from '@lily/mcp/tools/markdown'
+import { escapeInlineMarkdown, ownershipText } from '@lily/mcp/tools/markdown'
 import {
   deathCauseLabel,
   healthColor,
@@ -108,7 +108,7 @@ export const getPlantDetailsEffect = Effect.fn('MCP.getPlantDetails')(
       `- **Health**: ${health}`,
       ...memorialLines,
       ...Option.toArray(
-        Option.map(ownershipOpt, (label) => `- ${escapeInlineMarkdown(label)}`)
+        Option.map(ownershipText(plant), (text) => `- ${text}`)
       ),
       `- **Room**: ${room}`,
       `- **Category**: ${category}`,

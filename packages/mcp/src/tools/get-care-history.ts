@@ -1,5 +1,9 @@
 import { clientFor } from '@lily/mcp/api-access'
-import { escapeInlineMarkdown, inlineCode } from '@lily/mcp/tools/markdown'
+import {
+  escapeInlineMarkdown,
+  inlineCode,
+  isBlank,
+} from '@lily/mcp/tools/markdown'
 import type { CareLogHistoryItem, RecentActivity } from '@lily/shared/care-log'
 import { Array, Effect, Option, pipe } from 'effect'
 
@@ -16,6 +20,7 @@ const logLine = (log: CareLogHistoryItem) => {
   const by = pipe(
     Option.fromNullishOr(log.performedBy),
     Option.flatMap((performer) => Option.fromNullishOr(performer.name)),
+    Option.filter((username) => !isBlank(username)),
     Option.map((username) => ` by ${inlineCode(username)}`),
     Option.getOrElse(() => '')
   )
