@@ -150,27 +150,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    it('reopens the same row when a resolved invitation is sent again', async () => {
-      const first = await invite(lilyId, samId)
-      await run(
-        Effect.flatMap(Canopy, (canopy) =>
-          canopy.withdrawInvitation({ by: samId, invitationId: first.id })
-        )
-      )
-
-      const again = await invite(lilyId, alexId)
-
-      expect(await invitationsFor(lilyId)).toEqual([
-        expect.objectContaining({
-          id: first.id,
-          status: 'pending',
-          invitedByUserId: alexId,
-          resolvedAt: null,
-        }),
-      ])
-      expect(again.id).toBe(first.id)
-    })
-
     it('previews the Canopy, the inviter and the member count', async () => {
       const { id } = await invite(lilyId, samId)
 

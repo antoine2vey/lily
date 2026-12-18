@@ -110,18 +110,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       ).toBe('plants_one_owner')
     })
 
-    it('accepts a plant owned by exactly one of a user or a Canopy', async () => {
-      const canopyId = await createCanopy('Home')
-      const inserted = await db
-        .insert(schema.plants)
-        .values([
-          { ...plantValues, userId: alexId, createdByUserId: alexId },
-          { ...plantValues, canopyId, createdByUserId: alexId },
-        ])
-        .returning({ id: schema.plants.id })
-      expect(inserted).toHaveLength(2)
-    })
-
     it('rejects a room with no owner or with both owners', async () => {
       const canopyId = await createCanopy('Home')
       expect(

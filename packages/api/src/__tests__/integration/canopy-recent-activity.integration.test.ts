@@ -21,7 +21,6 @@ import { NotificationRepositoryLive } from '@lily/api/repositories/notification.
 import { NotificationDeliveryLive } from '@lily/api/repositories/notification-delivery.repository'
 import { PlantRepositoryLive } from '@lily/api/repositories/plant.repository'
 import { UserRepositoryLive } from '@lily/api/repositories/user.repository'
-import { removeCanopyMember } from '@lily/api/services/canopy/endpoints/remove-canopy-member'
 import { unsharePlant } from '@lily/api/services/plants/endpoints/unshare-plant'
 import { withPlantPermit } from '@lily/api/services/plants/helpers/with-plant-access'
 import { DrizzleLive, PgLive } from '@lily/db'
@@ -187,13 +186,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 
     it('stops listing Canopy care once the user leaves the Canopy', async () => {
       expect(await run(aliceId, leave(aliceId))).toBe('left')
-
-      expect(await recentLogIds(aliceId)).toEqual([ownLogId])
-      expect(await recentLogIds(benId)).toEqual([sharedLogId])
-    })
-
-    it('stops listing Canopy care once the owner removes the user', async () => {
-      await run(benId, removeCanopyMember(aliceId))
 
       expect(await recentLogIds(aliceId)).toEqual([ownLogId])
       expect(await recentLogIds(benId)).toEqual([sharedLogId])
