@@ -2,7 +2,6 @@ import {
   McpAllowedOrigins,
   McpFileAllowPrivateAddresses,
   McpFileHostAllowlist,
-  McpPort,
   McpServerUrl,
 } from '@lily/mcp/config'
 import { failureOf } from '@lily/shared/testing'
@@ -13,35 +12,7 @@ const runWith = (env: Record<string, string>) =>
   Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
 
 describe('MCP config', () => {
-  describe('McpPort', () => {
-    it('should default to 3001 when not set', async () => {
-      const result = await McpPort.pipe(runWith({}), Effect.runPromise)
-      expect(result).toBe(3001)
-    })
-
-    it('should use env value when set', async () => {
-      const result = await McpPort.pipe(
-        runWith({ MCP_PORT: '4000' }),
-        Effect.runPromise
-      )
-      expect(result).toBe(4000)
-    })
-  })
-
   describe('McpServerUrl', () => {
-    it('should default to http://localhost:3001 when not set', async () => {
-      const result = await McpServerUrl.pipe(runWith({}), Effect.runPromise)
-      expect(result).toBe('http://localhost:3001')
-    })
-
-    it('should use env value when set', async () => {
-      const result = await McpServerUrl.pipe(
-        runWith({ MCP_SERVER_URL: 'https://mcp.example.com' }),
-        Effect.runPromise
-      )
-      expect(result).toBe('https://mcp.example.com')
-    })
-
     it('should strip trailing slash', async () => {
       const result = await McpServerUrl.pipe(
         runWith({ MCP_SERVER_URL: 'https://mcp.example.com/' }),

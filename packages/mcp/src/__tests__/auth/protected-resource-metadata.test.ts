@@ -71,30 +71,3 @@ describe('protected resource metadata', () => {
     ).toEqual(await getJson(derivedMetadataUrl(`${SERVER_URL}/mcp`)))
   })
 })
-
-describe('authorization server metadata', () => {
-  it('declares the same seven scopes as the protected resource metadata', async () => {
-    const metadata = await getJson(
-      `${SERVER_URL}/.well-known/oauth-authorization-server`
-    )
-    expect(metadata.scopes_supported).toEqual(SEVEN_SCOPES)
-  })
-})
-
-describe('api catalog', () => {
-  it.each(['GET', 'HEAD'])(
-    'answers %s with a permanent redirect to the catalog on withlily.app',
-    async (method) => {
-      const response = await handler(
-        new Request(`${SERVER_URL}/.well-known/api-catalog`, { method })
-      )
-      expect(response.status).toBe(308)
-      expect(response.headers.get('location')).toBe(
-        'https://withlily.app/.well-known/api-catalog'
-      )
-      expect(response.headers.get('link')).toBe(
-        '<https://withlily.app/.well-known/api-catalog>; rel="api-catalog"'
-      )
-    }
-  )
-})

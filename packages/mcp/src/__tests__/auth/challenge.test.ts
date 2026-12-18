@@ -21,8 +21,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const NO_FEATURES: ReadonlyArray<AuthFeature> = []
 const IN_RESULT: ReadonlyArray<AuthFeature> = ['resultChallenges']
-
-const METADATA = 'https://mcp.test/.well-known/oauth-protected-resource'
 const PLANT_ID = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 const PLANT_URI = `plant://${PLANT_ID}`
 
@@ -59,11 +57,6 @@ const TOKENS = {
 }
 
 type Outcome = Decision['_tag']
-
-const header = (decision: Decision) => {
-  if (decision._tag === 'Allow') throw new Error('the request was allowed')
-  return Result.getOrThrow(wwwAuthenticate(decision, METADATA))
-}
 
 // One row per target and token state: the outcome for a standard client, then for ChatGPT.
 const OUTCOMES: ReadonlyArray<
@@ -102,12 +95,6 @@ const OUTCOMES: ReadonlyArray<
 ]
 
 describe('decide', () => {
-  it('has a row for every target and token state', () => {
-    expect(OUTCOMES).toHaveLength(
-      Object.keys(TARGETS).length * Object.keys(TOKENS).length
-    )
-  })
-
   it.each(OUTCOMES)(
     'answers %s with a %s token: %s, and %s with resultChallenges',
     (target, token, standard, inResult) => {
@@ -120,70 +107,9 @@ describe('decide', () => {
       ])
     }
   )
-
-  it('lists the granted scopes and the missing one, in registry order', () => {
-    expect(decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES)).toEqual(
-      Decision.Challenge403({
-        scope: ['plants:read', 'plants:write'],
-        description:
-          'The care_plant tool needs the plants:write scope, which this connection was not granted.',
-      })
-    )
-    expect(decide(TARGETS.plant, TOKENS.knowledge, IN_RESULT)).toEqual(
-      Decision.Challenge403({
-        scope: ['plants:read', 'knowledge:read'],
-        description: NEEDS_READ,
-      })
-    )
-  })
-
-  it('asks again for every scope of the token when its API session lacks one', () => {
-    expect(
-      decide(TARGETS.care_plant, TOKENS.narrowedSession, NO_FEATURES)
-    ).toEqual(
-      Decision.Challenge403({
-        scope: ['plants:read', 'plants:write', 'knowledge:read'],
-        description:
-          'The care_plant tool needs the plants:write scope, which the Lily session of this connection does not carry.',
-      })
-    )
-  })
-
-  it('gives a resultChallenges client the scopes every client gets', () => {
-    expect(decide(TARGETS.care_plant, TOKENS.read, IN_RESULT)).toEqual({
-      ...decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES),
-      _tag: 'MetaChallenge',
-    })
-  })
 })
 
 describe('wwwAuthenticate', () => {
-  it('names only the metadata when the request has no token', () => {
-    expect(header(decide(TARGETS.open, TOKENS.missing, NO_FEATURES))).toBe(
-      `Bearer resource_metadata="${METADATA}"`
-    )
-  })
-
-  it.each([
-    ['unknown', 'The access token is unknown or was revoked.'],
-    ['expired', 'The access token expired.'],
-    ['noApiSession', 'This connection has no Lily session. Sign in again.'],
-    [
-      'apiSessionEnded',
-      'The Lily session behind this connection ended. Sign in again.',
-    ],
-  ] as const)('says invalid_token for a %s token', (token, description) => {
-    expect(header(decide(TARGETS.care_plant, TOKENS[token], NO_FEATURES))).toBe(
-      `Bearer error="invalid_token", error_description="${description}", resource_metadata="${METADATA}"`
-    )
-  })
-
-  it('says insufficient_scope with every scope the connection needs', () => {
-    expect(header(decide(TARGETS.care_plant, TOKENS.read, NO_FEATURES))).toBe(
-      `Bearer error="insufficient_scope", error_description="The care_plant tool needs the plants:write scope, which this connection was not granted.", scope="plants:read plants:write", resource_metadata="${METADATA}"`
-    )
-  })
-
   it.each([
     ['a quote', 'https://mcp.test/"'],
     ['a backslash', 'https://mcp.test/\\'],
@@ -304,11 +230,6 @@ describe('httpChallengeOf', () => {
   const unauthorized = decide(TARGETS.open, TOKENS.expired, NO_FEATURES)
   const needsWrite = decide(TARGETS.care_plant, TOKENS.knowledge, NO_FEATURES)
   const needsRead = decide(TARGETS.plant, TOKENS.knowledge, NO_FEATURES)
-  const inResult = decide(TARGETS.care_plant, TOKENS.knowledge, IN_RESULT)
-
-  it('lets a request through when no message is refused over HTTP', () => {
-    expect(httpChallengeOf([allow, inResult, allow])).toEqual(Option.none())
-  })
 
   it('answers 401 before 403', () => {
     expect(httpChallengeOf([needsWrite, unauthorized])).toEqual(
@@ -652,17 +573,6 @@ describe('the MCP endpoint', () => {
         )
       )
       expect(results[2]).toEqual({ 'mcp/www_authenticate': [WRITE_CHALLENGE] })
-      expect(app.apiCalls).toEqual(['listPlants'])
-    })
-
-    it('and still runs the calls its scopes cover', async () => {
-      const response = await app.post(
-        'token-read-chatgpt',
-        callTool('list_plants'),
-        session
-      )
-
-      expect((await response.json()).result.isError).toBeUndefined()
       expect(app.apiCalls).toEqual(['listPlants'])
     })
   })

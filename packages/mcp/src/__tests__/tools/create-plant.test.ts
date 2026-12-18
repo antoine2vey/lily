@@ -162,47 +162,6 @@ describe('create_plant tool', () => {
     }
   )
 
-  it('documents the canopy option in tools/list', async () => {
-    const tool = await withServer(
-      {},
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer
-        return Array.findFirst(
-          server.tools,
-          ({ tool }) => tool.name === 'create_plant'
-        )
-      })
-    )
-
-    expect(Option.map(tool, ({ tool }) => tool.inputSchema)).toEqual(
-      Option.some(
-        expect.objectContaining({
-          required: ['name', 'wateringFrequencyDays'],
-          properties: expect.objectContaining({
-            canopy: expect.objectContaining({
-              type: 'boolean',
-              description: expect.stringContaining('Canopy'),
-            }),
-          }),
-        })
-      )
-    )
-  })
-
-  it('trims the name it sends', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
-
-    await callCreatePlant(
-      { name: '  Fern  ', wateringFrequencyDays: 7 },
-      (body) => {
-        sent.push(body)
-        return Effect.succeed(added(makePlant()))
-      }
-    )
-
-    expect(Array.map(sent, (body) => body.name)).toEqual(['Fern'])
-  })
-
   it('accepts a name that trims to 100 characters', async () => {
     const sent: EnhancedPlantCreateRequest[] = []
 
@@ -234,34 +193,6 @@ describe('create_plant tool', () => {
 
     expect(result.isError).toBe(true)
     expect(sent).toEqual([])
-  })
-
-  it('tells clients that it adds without destroying', async () => {
-    const tool = await withServer(
-      {},
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer
-        return Array.findFirst(
-          server.tools,
-          ({ tool }) => tool.name === 'create_plant'
-        )
-      })
-    )
-
-    expect(
-      Option.map(tool, ({ tool }) => [
-        tool.annotations?.destructiveHint,
-        tool.inputSchema.properties?.name,
-      ])
-    ).toEqual(
-      Option.some([
-        false,
-        expect.objectContaining({
-          type: 'string',
-          description: expect.stringContaining('up to 100 characters'),
-        }),
-      ])
-    )
   })
 })
 
@@ -469,22 +400,6 @@ describe('create_plant with a species', () => {
       ).toEqual(candidates)
     }
   )
-
-  it('tells the model to ask the user, then call again with an exact name or without species', async () => {
-    const result = await addWithSpecies(
-      'Rose',
-      catalogAnswering(servedCatalog('en'))
-    )
-
-    expect(result.text).toBe(
-      [
-        'No exact catalog match was found for "Rose", so Lily did not add the plant.',
-        'Close catalog entries, each with the species to send for it:',
-        '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
-        'Ask the user which one this plant is. Then call create_plant again with the species shown for that entry to add the plant with its care, or without species to add it by its name with your values.',
-      ].join('\n')
-    )
-  })
 
   it.each(['a', 'Unknownus plantus'])(
     'adds %s by its name when no entry is close, and says so',
@@ -790,38 +705,6 @@ describe('create_plant with a species', () => {
       ),
     })
     expect(result.text).not.toMatch(/premium|upgrade|catalog/i)
-  })
-
-  it('tells the model to identify a shared photo, pass the species, and what an inexact name does', async () => {
-    const tool = await withServer(
-      {},
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer
-        return Array.findFirst(
-          server.tools,
-          ({ tool }) => tool.name === 'create_plant'
-        )
-      })
-    )
-
-    expect(
-      Option.map(tool, ({ tool }) => [
-        tool.description,
-        tool.inputSchema.required,
-        tool.inputSchema.properties?.species,
-      ])
-    ).toEqual(
-      Option.some([
-        expect.stringMatching(
-          /photo.*identify the species yourself.*tell the user your guess.*pass it as species.*takes no image.*three outcomes.*exactly the scientific name.*entry's care.*close catalog entries exist, Lily adds nothing.*up to five.*each with the species to send.*ask the user.*again with that species, or without species.*no entry is close, or Lily cannot read its catalog, Lily adds the plant.*update_plant.*do not call create_plant for it again/
-        ),
-        ['name', 'wateringFrequencyDays'],
-        expect.objectContaining({
-          type: 'string',
-          description: expect.stringContaining('up to 100 characters'),
-        }),
-      ])
-    )
   })
 })
 

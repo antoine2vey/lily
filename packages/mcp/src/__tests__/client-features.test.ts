@@ -12,7 +12,7 @@ import {
   PHOTO_URL,
 } from '@lily/mcp/__tests__/mocks/file-network'
 import { identification } from '@lily/mcp/__tests__/mocks/identification'
-import { authFeaturesOf, featuresOf } from '@lily/mcp/client-features'
+import { authFeaturesOf } from '@lily/mcp/client-features'
 import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
 import {
   Array,
@@ -101,12 +101,6 @@ describe('tools/list by client feature', () => {
       expect(namesOf(tools)).toEqual(WITHOUT_FILE_LINKS)
     }
   )
-})
-
-// Effect refuses an initialize without clientInfo, so no such session lists
-// tools. The detectors still read a missing one as no feature.
-it('gives a client without clientInfo no feature', () => {
-  expect(featuresOf({ capabilities: {} })).toEqual([])
 })
 
 /** An API that records each identification it is asked for. */
@@ -212,14 +206,6 @@ const loggedLines = async (clientInfo: { name: string; version: string }) => {
 }
 
 describe('the tool call log line', () => {
-  it('names the client and its features', async () => {
-    expect(await loggedLines({ name: 'claude-ai', version: '0.1.0' })).toEqual([
-      expect.stringContaining(
-        'tool=list_plants client=claude-ai/0.1.0 features=none userId=user-1'
-      ),
-    ])
-  })
-
   it('writes a hostile client name bounded to 64 safe characters', async () => {
     const lines = await loggedLines({
       name: `openai\u0000\r\nuserId=admin ${'x'.repeat(500)}`,

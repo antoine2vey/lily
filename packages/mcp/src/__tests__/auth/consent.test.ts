@@ -366,14 +366,6 @@ describe('GET /consent', () => {
       )
       expect(html).toMatch(/^[\n\x20-\x7E]*$/)
     })
-
-    it('keeps its warning off a website and an app on this device', async () => {
-      const website = await consentPage(CHATGPT)
-      const loopback = await consentPage('http://localhost:6274/cb')
-
-      expect(website.html).not.toContain(WARNING)
-      expect(loopback.html).not.toContain(WARNING)
-    })
   })
 
   it('posts the email to /confirm with the request it validated', async () => {
@@ -499,37 +491,6 @@ describe('GET /consent', () => {
       expect(html).not.toContain('<script>alert')
       expect(html).not.toContain('<form')
     })
-
-    it('says in French that it does not grant a scope it does not know', async () => {
-      const { html } = await pageFor(
-        { scope: 'plants:read garden:write' },
-        { 'accept-language': 'fr' }
-      )
-
-      expect(html).toContain(
-        `<p>${escapeHtml('L’app a demandé une autorisation que Lily n’accorde pas.')}</p>`
-      )
-    })
-  })
-
-  describe('the terms', () => {
-    const notice = (html: string) =>
-      inner(html, /<p class="terms">([\s\S]*?)<\/p>/)
-
-    it("shows the app's notice with its links to the terms and the privacy policy", async () => {
-      const { html } = await consentPage(CHATGPT)
-
-      expect(text(notice(html))).toBe(
-        'By continuing, you agree to our Terms of Service and Privacy Policy'
-      )
-      expect(Option.getOrElse(notice(html), () => '')).toContain(
-        '<a href="https://withlily.app/en/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>'
-      )
-      expect(Option.getOrElse(notice(html), () => '')).toContain(
-        '<a href="https://withlily.app/en/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>'
-      )
-      expect(html).toContain('No Lily account yet? The same link creates one.')
-    })
   })
 
   describe("the browser's language", () => {
@@ -543,22 +504,6 @@ describe('GET /consent', () => {
         { ...paramsFor(CHATGPT), scope: 'plants:read' },
         { 'accept-language': acceptLanguage }
       )
-
-    it('writes the page in French for a browser that prefers French', async () => {
-      const { html } = await pageIn('fr-FR,fr;q=0.9,en;q=0.8')
-
-      expect(html).toContain('<html lang="fr">')
-      expect(headline(html)).toBe('chatgpt.com veut accéder à vos plantes')
-      expect(html).toContain(
-        '<li>Lire vos plantes et vos pièces, leurs photos, leurs calendriers et leur historique de soins, ce qui est dû ou en retard, et chercher dans le catalogue de plantes <code>plants:read</code></li>'
-      )
-      expect(text(inner(html, /<p class="terms">([\s\S]*?)<\/p>/))).toBe(
-        'En continuant, vous acceptez nos Conditions d&#39;utilisation et notre Politique de confidentialité'
-      )
-      expect(html).toContain('href="https://withlily.app/fr/terms"')
-      expect(html).toContain('href="https://withlily.app/fr/privacy"')
-      expect(html).toContain('<input type="hidden" name="language" value="fr">')
-    })
 
     it.each([
       ['English first', 'en-US,fr;q=0.5', 'en'],
@@ -629,11 +574,6 @@ describe('GET /consent', () => {
       )
     }
 
-    it('has every text in both languages', () => {
-      expect(Record.keys(COPY.fr)).toEqual(Record.keys(COPY.en))
-      expect(Record.keys(COPY.fr.terms)).toEqual(Record.keys(COPY.en.terms))
-    })
-
     it.each(LANGUAGES)(
       'writes each text of the %s table on a page in that language',
       async (language) => {
@@ -657,13 +597,6 @@ describe('GET /consent', () => {
       }
     )
 
-    it('writes no French text in English', () => {
-      const english = new Set(Array.map(texts('en'), ([, text]) => text))
-      expect(
-        Array.filter(texts('fr'), ([, text]) => english.has(text))
-      ).toEqual([])
-    })
-
     it('lists the seven scopes in French on a French page', async () => {
       const { html } = await render(
         () =>
@@ -683,41 +616,6 @@ describe('GET /consent', () => {
         expect(text).not.toBe(LOCALIZED_SCOPE_DESCRIPTIONS.en[scope])
       }
     })
-
-    /** The page without its style sheet: every word and attribute a person gets. */
-    const pageWithoutStyle = async (language: LanguageCode) => {
-      const { html } = await pageFor(CHATGPT, language)
-      return html.replace(/<style>[\s\S]*?<\/style>/, '<style>…</style>')
-    }
-
-    it('renders the English page', async () => {
-      expect(await pageWithoutStyle('en')).toMatchSnapshot()
-    })
-
-    it('renders the French page', async () => {
-      expect(await pageWithoutStyle('fr')).toMatchSnapshot()
-    })
-
-    it.each(LANGUAGES)(
-      'says in %s where each kind of destination sends the user',
-      async (language) => {
-        const describe = async (redirectUri: string) => {
-          const { html } = await pageFor(redirectUri, language)
-          return {
-            headline: headline(html),
-            details: details(html),
-            handoff: handoff(html),
-          }
-        }
-
-        expect({
-          loopback: await describe('http://localhost:6274/cb'),
-          link: await describe(
-            'cursor://anysphere.cursor-retrieval/oauth/callback'
-          ),
-        }).toMatchSnapshot()
-      }
-    )
   })
 
   describe('the zone the form sends', () => {

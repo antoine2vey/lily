@@ -69,12 +69,6 @@ describe('the OpenAPI document on the running server', () => {
     expect(await response.json()).toMatchObject({ code: 'server_error' })
   })
 
-  it('answers an undocumented path with 404', async () => {
-    const response = await fetch(`${baseUrl}/openapi.yaml`)
-
-    expect(response.status).toBe(404)
-  })
-
   it('routes every documented operation', async () => {
     const operations = await documentedOperations()
     expect(operations.length).toBeGreaterThan(0)

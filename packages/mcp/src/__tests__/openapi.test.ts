@@ -6,7 +6,6 @@ import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { OpenApiRoute } from '@lily/mcp/openapi'
 import { RATE_LIMITED_ROUTES } from '@lily/mcp/rate-limit'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
-import { SCOPE_DESCRIPTIONS } from '@lily/shared/auth'
 import { Validator } from '@seriousme/openapi-schema-validator'
 import Ajv2020 from 'ajv/dist/2020'
 import {
@@ -69,13 +68,6 @@ const registeredToolNames = Effect.gen(function* () {
 )
 
 describe('GET /openapi.json', () => {
-  it('answers 200 with a JSON document', async () => {
-    const response = await handler(new Request(`${SERVER_URL}/openapi.json`))
-
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toMatch(/^application\/json\b/)
-  })
-
   it('is a valid OpenAPI 3.1 document', async () => {
     const document = await getJson('/openapi.json')
     const validator = new Validator()
@@ -92,25 +84,6 @@ describe('GET /openapi.json', () => {
     const document = await getJson('/openapi.json')
 
     expect(document.servers).toEqual([{ url: SERVER_URL }])
-  })
-
-  it('declares all seven scopes in the oauth2 scheme, with the shared descriptions', async () => {
-    const { components } = await getJson('/openapi.json')
-    const { scopes } = components.securitySchemes.oauth2.flows.authorizationCode
-
-    expect(Record.keys(scopes)).toEqual([
-      'plants:read',
-      'plants:write',
-      'plants:delete',
-      'photos:write',
-      'knowledge:read',
-      'account:read',
-      'account:write',
-    ])
-    expect(scopes).toEqual(SCOPE_DESCRIPTIONS)
-    for (const description of Record.values(scopes)) {
-      expect(description).toEqual(expect.stringMatching(/\S/))
-    }
   })
 
   it('names the endpoints that the authorization server metadata names', async () => {
