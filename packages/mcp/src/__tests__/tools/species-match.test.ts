@@ -98,11 +98,15 @@ describe('matchSpecies', () => {
     }
   )
 
-  it('finds no entry for two names of one entry followed by a word', () => {
-    expect(outcome('Rosemary (Salvia rosmarinus) not Mint')).toEqual({
-      close: ['Rosemary', 'Mint'],
-    })
-  })
+  it.each([
+    ['Rosemary (Salvia rosmarinus) not Mint', ['Rosemary', 'Mint']],
+    ['Rosemary (Salvia rosmarinus) 2', ['Rosemary']],
+  ])(
+    'finds no entry for two names of one entry followed by more, %s',
+    (species, close) => {
+      expect(outcome(species)).toEqual({ close })
+    }
+  )
 
   it.each([
     '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus`',
@@ -122,6 +126,7 @@ describe('matchSpecies', () => {
   it.each([
     '- **Rosemary** (_Salvia rosmarinus_): species `Mentha spicata`',
     'Rose: species `Salvia rosmarinus`',
+    'species `Salvia rosmarinus` 2',
     '- **Rosemary** (_Salvia rosmarinus_): species `Salvia rosmarinus` or Mint',
     '- **Rosemary** (_Salvia rosmarinus_): subspecies `Salvia rosmarinus`.',
   ])(

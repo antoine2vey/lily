@@ -177,9 +177,13 @@ const isSchema = (value: unknown): value is JsonSchema =>
 const schemasIn = (value: unknown): ReadonlyArray<JsonSchema> =>
   Array.isArray(value) ? Array.filter(value, isSchema) : []
 
+const refusesNul = (pattern: unknown) =>
+  Predicate.isString(pattern) && !new RegExp(pattern, 'u').test('a\u0000b')
+
 /**
  * The path of every string an input schema takes as free text (no `enum`, no
- * `pattern`), through nullable unions, arrays, nested objects and `$defs`.
+ * `pattern` that refuses U+0000), through nullable unions, arrays, nested
+ * objects, record keys and values, and `$defs`.
  */
 const freeTextPaths = (
   root: JsonSchema,
@@ -195,11 +199,14 @@ const freeTextPaths = (
     if (
       schema.type === 'string' &&
       !('enum' in schema) &&
-      !('pattern' in schema)
+      !refusesNul(schema.pattern)
     ) {
       return [path]
     }
     const properties = isSchema(schema.properties) ? schema.properties : {}
+    const patternKeyed = isSchema(schema.patternProperties)
+      ? schema.patternProperties
+      : {}
     return [
       ...Array.flatMap(Record.toEntries(properties), ([field, value]) =>
         isSchema(value) ? walk(value, `${path}.${field}`) : []
@@ -215,8 +222,20 @@ const freeTextPaths = (
         (member) => walk(member, path)
       ),
       ...(isSchema(schema.additionalProperties)
-        ? walk(schema.additionalProperties, `${path}.*`)
+        ? [
+            ...walk(schema.additionalProperties, `${path}.*`),
+            ...walk(
+              isSchema(schema.propertyNames)
+                ? schema.propertyNames
+                : { type: 'string' },
+              `${path}.{key}`
+            ),
+          ]
         : []),
+      ...Array.flatMap(Record.toEntries(patternKeyed), ([pattern, value]) => [
+        ...(isSchema(value) ? walk(value, `${path}.*`) : []),
+        ...walk({ type: 'string', pattern }, `${path}.{key}`),
+      ]),
     ]
   }
   return Array.dedupe(walk(root, name))
@@ -283,7 +302,7 @@ describe('free text a tool sends to the API', () => {
     )
   })
 
-  it('finds free text inside a nullable, an array, a tuple, a record, a nested object and a definition', () => {
+  it('finds free text inside a nullable, an array, a tuple, a record, its keys, a nested object, a definition and a pattern that takes U+0000', () => {
     const Shop = Schema.Struct({ shop: Schema.String }).annotate({
       identifier: 'Shop',
     })
@@ -297,6 +316,13 @@ describe('free text a tool sends to the API', () => {
         either: Schema.Union([Schema.String, Schema.Finite]),
         pair: Schema.optionalKey(Schema.Tuple([Schema.String, Schema.Finite])),
         labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+        scores: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+        tags: Schema.optionalKey(Schema.Record(Schema.Trimmed, Schema.String)),
+        byPlant: Schema.optionalKey(
+          Schema.Record(Schema.String.check(Schema.isUUID()), Schema.Finite)
+        ),
+        trimmed: Schema.Trimmed,
+        prefixed: Schema.TemplateLiteral(['a', Schema.String]),
         kind: Schema.Literals(['a', 'b']),
         count: Schema.Finite,
         flag: Schema.Boolean,
@@ -316,11 +342,17 @@ describe('free text a tool sends to the API', () => {
       'probe.defined.shop',
       'probe.either',
       'probe.labels.*',
+      'probe.labels.{key}',
       'probe.list[]',
       'probe.nested.shop',
       'probe.nullable',
       'probe.pair',
       'probe.plain',
+      'probe.prefixed',
+      'probe.scores.{key}',
+      'probe.tags.*',
+      'probe.tags.{key}',
+      'probe.trimmed',
     ])
   })
 })

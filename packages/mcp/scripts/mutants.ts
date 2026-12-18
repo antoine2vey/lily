@@ -32,6 +32,7 @@ const CREATE_ROOM_TEST = 'src/__tests__/services/rooms/create-room.test.ts'
 const USER_SCHEMA_TEST = 'src/__tests__/user-schema.test.ts'
 const REQUEST_BOUNDS_TEST = 'src/__tests__/request-bounds.test.ts'
 const CONNECTION_LIMITS_TEST = 'src/__tests__/http/connection-limits.test.ts'
+const STORED_TEXT_TEST = 'packages/mcp/src/__tests__/tools/stored-text.test.ts'
 
 const MUTANTS: ReadonlyArray<Mutant> = [
   {
@@ -845,6 +846,55 @@ const MUTANTS: ReadonlyArray<Mutant> = [
     from: "Option.isSome(Option.fromUndefinedOr(image)) &&\n    Grant.$is('Connection')(grant)",
     to: 'false',
     suite: api('src/__tests__/services/plants/image-within-grant.test.ts'),
+  },
+  {
+    name: 'create_plant reads a candidate line followed by a number',
+    file: `${TOOLS}/species-match.ts`,
+    from: '`([^`]+)`[^\\p{L}\\p{N}]*$/iu',
+    to: '`([^`]+)`[^\\p{L}]*$/iu',
+    suite: MCP,
+  },
+  {
+    name: 'create_plant reads a printed candidate followed by a number',
+    file: `${TOOLS}/species-match.ts`,
+    from: '\\(([^()]+)\\)[^\\p{L}\\p{N}]*$/u',
+    to: '\\(([^()]+)\\)[^\\p{L}]*$/u',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips every patterned string',
+    file: STORED_TEXT_TEST,
+    from: '      !refusesNul(schema.pattern)\n',
+    to: "      !('pattern' in schema)\n",
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk lists a string whose pattern refuses U+0000',
+    file: STORED_TEXT_TEST,
+    from: '      !refusesNul(schema.pattern)\n',
+    to: '      true\n',
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips record keys',
+    file: STORED_TEXT_TEST,
+    from: "              isSchema(schema.propertyNames)\n                ? schema.propertyNames\n                : { type: 'string' },\n",
+    to: "              { type: 'number' },\n",
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk ignores the format of record keys',
+    file: STORED_TEXT_TEST,
+    from: "              isSchema(schema.propertyNames)\n                ? schema.propertyNames\n                : { type: 'string' },\n",
+    to: "              { type: 'string' },\n",
+    suite: MCP,
+  },
+  {
+    name: 'the free text coverage walk skips records keyed by a pattern',
+    file: STORED_TEXT_TEST,
+    from: 'Record.toEntries(patternKeyed)',
+    to: 'Record.toEntries({})',
+    suite: MCP,
   },
   ...CREATE_PLANT_MUTANTS,
   ...IDENTIFY_PLANT_MUTANTS,
