@@ -85,7 +85,9 @@ const InsufficientScopeResponse = InsufficientScopeError.pipe(
   HttpApiSchema.encodeToWithHeaders(
     {
       body: InsufficientScopeError,
-      headers: { 'www-authenticate': Schema.String },
+      // Optional: OpenAPI merges this 403 with each endpoint's own refusals,
+      // and it cannot scope a header to one of them.
+      headers: { 'www-authenticate': Schema.optionalKey(Schema.String) },
     },
     {
       decode: ({ body }) => body,
