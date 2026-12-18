@@ -1,10 +1,10 @@
 import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
-import { RedirectUri } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import {
   OAuthService,
   TOO_MANY_DOCUMENT_FETCHES,
 } from '@lily/mcp/auth/oauth-service'
+import { RedirectUri } from '@lily/mcp/auth/redirect-uri'
 import { resourceOf } from '@lily/mcp/auth/resource'
 import { McpServerUrl } from '@lily/mcp/config'
 import {
@@ -60,6 +60,7 @@ export const authorizationServerMetadata = (serverUrl: string) => ({
   token_endpoint_auth_methods_supported: ['none'],
   code_challenge_methods_supported: ['S256'],
   client_id_metadata_document_supported: true,
+  authorization_response_iss_parameter_supported: true,
 })
 
 export const mcpManifest = (serverUrl: string) => ({

@@ -58,7 +58,8 @@ GET https://mcp.withlily.app/.well-known/oauth-authorization-server
   "grant_types_supported": ["authorization_code", "refresh_token"],
   "token_endpoint_auth_methods_supported": ["none"],
   "code_challenge_methods_supported": ["S256"],
-  "client_id_metadata_document_supported": true
+  "client_id_metadata_document_supported": true,
+  "authorization_response_iss_parameter_supported": true
 }
 ```
 
@@ -97,7 +98,7 @@ GET https://agent.example/oauth/client.json
 - `redirect_uris` is required and follows the rules of registration below. The redirect URI you send later must equal one of these exactly.
 - `grant_types` and `response_types` are optional. When present they must include `authorization_code` and `code`. Lily authenticates every client at the token endpoint with `none`, so the client must be able to use it. When the document has `token_endpoint_auth_methods_supported`, that list must include `none`. Otherwise `token_endpoint_auth_method` must be absent or `none`. A client that names another method, such as `private_key_jwt`, and lists `none` beside it is accepted. Lily ignores a `client_assertion` at the token endpoint and checks the code with PKCE. A `client_secret` is refused.
 - Lily fetches the document when the user opens the authorization URL. The URL must answer `200` within 5 seconds, without a redirect, with at most 64 KB of JSON. Its host must resolve only to public addresses. When any of these fails, the error says only that the document could not be fetched.
-- Each address may make Lily fetch 30 documents per hour. A document served from Lily's cache does not count. See [Rate limits](#rate-limits).
+- Each address may start 30 document fetches per hour. Every request that misses Lily's cache counts, before the fetch: a fetch that fails counts, and so does a request refused with 429. A document served from Lily's cache does not count. See [Rate limits](#rate-limits).
 - Lily keeps a valid document for its `Cache-Control` `max-age`, at most 24 hours, and 5 minutes when the response gives none. `no-store` and `no-cache` make Lily fetch it at each of the three steps of every sign-in (authorize, consent, email), and each of those fetches counts against the limit above.
 
 ### 3b. Register with dynamic client registration
@@ -163,10 +164,10 @@ The server checks the request, then redirects to its consent page. The page show
 Lily emails the user a magic link, in the language of the page. An email with no Lily account gets a link too, and opening it creates the account, with the time zone and language of the browser. The user must open the link in the same browser, within 10 minutes. Lily then redirects to your redirect URI:
 
 ```
-http://127.0.0.1:8976/callback?code=<authorization_code>&state=<state>
+http://127.0.0.1:8976/callback?code=<authorization_code>&state=<state>&iss=https%3A%2F%2Fmcp.withlily.app
 ```
 
-Check that `state` equals the value you sent. If the link expires or opens in another browser, the user sees an error page and you start Step 4 again.
+Check that `state` equals the value you sent, and that `iss` equals the `issuer` of the authorization server metadata (RFC 9207). If the link expires or opens in another browser, the user sees an error page and you start Step 4 again.
 
 ## Step 5. Exchange the code for tokens
 
@@ -289,7 +290,7 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
 | `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, the document could not be fetched, is larger than 64 KB, is not valid client metadata, or names another `client_id`. "Could not be fetched" covers a host that resolves to a non-public address, a failed connection, an answer other than 200 and a timeout. Fix the document, or register (Step 3). |
-| `temporarily_unavailable` (429) | `/oauth/authorize` | Your address made Lily fetch too many client metadata documents this hour. Wait for `Retry-After` seconds. |
+| `temporarily_unavailable` (429) | `/oauth/authorize`, `/consent`, `/confirm` | Your address started too many client metadata document fetches this hour. `/consent` answers with an error page and `/confirm` with a JSON `error` for the user, not this code. Wait for `Retry-After` seconds. |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
 | `invalid_target` | `/oauth/authorize` | `resource` names another server. Send `https://mcp.withlily.app/mcp`, or leave `resource` out. |
 | `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
@@ -326,9 +327,9 @@ RateLimit: "discovery";a=117;w=42
 
 The server counts at most 10,000 addresses for `discovery` in one window. A new address past that is not counted, and its responses carry no `RateLimit` fields.
 
-`client-metadata-fetch` counts only the fetches that a cache miss starts, so a client whose document Lily has cached is never refused. Only its 429 carries the fields.
+`client-metadata-fetch` counts every request that misses the cache, before the fetch, including fetches that fail and requests it refuses. A client whose document Lily has cached is never refused. Only its 429 carries the fields.
 
-Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`.
+Over the quota, the server answers 429 with `Retry-After`, the seconds until the window ends. The discovery routes answer with a problem whose `code` is `too_many_requests`. `/oauth/register` answers with the OAuth error `invalid_request`, and `/oauth/authorize` with `temporarily_unavailable`. Past `client-metadata-fetch`, `/consent` answers with an error page and `/confirm` with a JSON `error` for the user.
 
 The email step of the consent page also counts magic links: 3 per minute and 20 per hour for each email, and 30 per hour for each browser address, shared with the sign-in of the Lily app. Past them, `/confirm` answers 429 with `Retry-After`, and the page tells the user how many minutes to wait. When the wait is unknown, it answers 429 without `Retry-After`, and the page tells the user to try again later.
 

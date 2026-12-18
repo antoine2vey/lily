@@ -1,3 +1,4 @@
+import { RedirectUri } from '@lily/mcp/auth/redirect-uri'
 import {
   bareHostname,
   isLoopback,
@@ -20,18 +21,6 @@ import {
   Schema,
   String,
 } from 'effect'
-
-const SCRIPT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:'])
-
-// Custom schemes stay allowed: native MCP clients register `myapp://...`
-export const RedirectUri = Schema.String.check(
-  Schema.makeFilter(
-    (uri) => URL.canParse(uri) && !SCRIPT_SCHEMES.has(new URL(uri).protocol),
-    { message: 'Expected an absolute, non-script redirect URI' }
-  )
-).annotate({
-  description: `An absolute URI whose scheme is not ${Array.join(Array.fromIterable(SCRIPT_SCHEMES), ' ')}`,
-})
 
 const MAX_CLIENT_ID_LENGTH = 2048
 
@@ -68,13 +57,6 @@ export const ClientMetadataUrl = Schema.String.check(
   })
 ).pipe(Schema.brand('ClientMetadataUrl'))
 export type ClientMetadataUrl = typeof ClientMetadataUrl.Type
-
-/**
- * A client_id that is a URL names a document. Registration issues UUIDs,
- * which never parse as one.
- */
-export const namesMetadataDocument = (clientId: string) =>
-  URL.canParse(clientId)
 
 const containing = (required: string) =>
   Schema.Array(Schema.String).check(

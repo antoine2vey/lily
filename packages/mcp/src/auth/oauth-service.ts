@@ -1,9 +1,8 @@
 import {
   CLIENT_METADATA_REFUSALS,
   ClientMetadata,
-  ClientMetadataError,
+  type ClientMetadataError,
   ClientMetadataUrl,
-  namesMetadataDocument,
 } from '@lily/mcp/auth/client-metadata'
 import {
   type ApiSession,
@@ -35,9 +34,10 @@ const AUTH_CODE_LIFETIME = Duration.minutes(10)
 
 export interface IOAuthService {
   /**
-   * A registered client from the database, or, for an https client_id, the
-   * client its metadata document describes. A document that cannot be read
-   * or is not valid fails with invalid_client. A fetch the cache does not
+   * A registered client from the database, or, for a client_id that is a
+   * URL, the client its metadata document describes. A URL that is not a
+   * client metadata document URL, or a document that cannot be read or is
+   * not valid, fails with invalid_client. A fetch the cache does not
    * answer counts against the requester's address, and past the quota fails
    * with TooManyDocumentFetches before any fetch.
    */
@@ -184,6 +184,8 @@ const verifyPkceS256 = (
     return base64 === codeChallenge
   })
 
+const decodeClientMetadataUrl = Schema.decodeOption(ClientMetadataUrl)
+
 export const OAuthServiceLive = Layer.effect(
   OAuthService,
   Effect.gen(function* () {
@@ -209,15 +211,29 @@ export const OAuthServiceLive = Layer.effect(
         }
       })
 
-    const getDocumentClient = (
+    const refuseDocument = (
       clientId: string,
+      reason: ClientMetadataError['reason']
+    ) =>
+      Effect.logWarning('Refused a client metadata document', {
+        reason,
+        host: new URL(clientId).host,
+      }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new OAuthError({
+              error: 'invalid_client',
+              error_description: CLIENT_METADATA_REFUSALS[reason],
+            })
+          )
+        )
+      )
+
+    const getDocumentClient = (
+      url: ClientMetadataUrl,
       requester: HttpServerRequest.HttpServerRequest
     ) =>
-      Schema.decodeEffect(ClientMetadataUrl)(clientId).pipe(
-        Effect.mapError(() => new ClientMetadataError({ reason: 'url' })),
-        Effect.flatMap((url) =>
-          clientMetadata.resolve(url, countDocumentFetch(requester))
-        ),
+      clientMetadata.resolve(url, countDocumentFetch(requester)).pipe(
         Effect.map((document) =>
           Option.some<OAuthClient>({
             client_id: document.client_id,
@@ -225,27 +241,19 @@ export const OAuthServiceLive = Layer.effect(
           })
         ),
         Effect.catchTag('ClientMetadataError', ({ reason }) =>
-          Effect.logWarning('Refused a client metadata document', {
-            reason,
-            host: new URL(clientId).host,
-          }).pipe(
-            Effect.andThen(
-              Effect.fail(
-                new OAuthError({
-                  error: 'invalid_client',
-                  error_description: CLIENT_METADATA_REFUSALS[reason],
-                })
-              )
-            )
-          )
+          refuseDocument(url, reason)
         )
       )
 
     return {
       getClient: (clientId, requester) =>
-        namesMetadataDocument(clientId)
-          ? getDocumentClient(clientId, requester)
-          : repo.getClient(clientId),
+        Option.match(decodeClientMetadataUrl(clientId), {
+          onSome: (url) => getDocumentClient(url, requester),
+          onNone: () =>
+            URL.canParse(clientId)
+              ? refuseDocument(clientId, 'url')
+              : repo.getClient(clientId),
+        }),
 
       registerClient: (params) => repo.registerClient(params),
 

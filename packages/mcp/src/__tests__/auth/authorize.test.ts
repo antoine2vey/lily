@@ -223,4 +223,13 @@ describe('GET /.well-known/oauth-authorization-server', () => {
     expect(metadata.client_id_metadata_document_supported).toBe(true)
     expect(metadata.token_endpoint_auth_methods_supported).toContain('none')
   })
+
+  it('says that its authorization responses name it in iss', async () => {
+    const response = await handler(
+      new Request(`${SERVER_URL}/.well-known/oauth-authorization-server`)
+    )
+    const metadata = await response.json()
+
+    expect(metadata.authorization_response_iss_parameter_supported).toBe(true)
+  })
 })
