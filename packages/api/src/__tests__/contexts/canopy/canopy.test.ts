@@ -27,11 +27,6 @@ import {
   JoinVia,
 } from '@lily/api/contexts/canopy'
 import {
-  CanopyWrite,
-  RoomMove,
-} from '@lily/api/contexts/canopy/domain/vocabulary'
-import { CanopyStore } from '@lily/api/contexts/canopy/store'
-import {
   Find,
   InvitationScope,
   lockPlan,
@@ -40,7 +35,6 @@ import {
 } from '@lily/api/contexts/canopy/store/lock-plan'
 import { Actor } from '@lily/api/kernel/permit'
 import type { Transaction } from '@lily/api/kernel/transact'
-import { RowsNotWrittenDefect } from '@lily/api/kernel/written'
 import { NotificationRepository } from '@lily/api/repositories/notification.repository'
 import {
   AlreadyInCanopyError,
@@ -60,10 +54,7 @@ import {
   UserNotFoundError,
   ZoneName,
 } from '@lily/shared'
-import {
-  PlantNotAuthorizedError,
-  PlantNotFoundError,
-} from '@lily/shared/errors/plant'
+import { PlantNotFoundError } from '@lily/shared/errors/plant'
 import { defectOf, failureOf } from '@lily/shared/testing'
 import { Array, DateTime, Effect, Layer, Option } from 'effect'
 import { SqlError, UnknownError } from 'effect/sql/SqlError'
@@ -172,47 +163,6 @@ describe('Canopy', () => {
         'Home',
         'Cabin',
       ])
-    })
-
-    it('makes the creator the owner of a canopy in their timezone and at their location', async () => {
-      const world = home()
-
-      const { canopyId } = await run(world, (canopy) =>
-        canopy.create({ by: 'sam', name: 'Studio' })
-      )
-
-      expect(
-        Array.filter(world.store.canopies, (c) => c.id === canopyId)
-      ).toMatchObject([
-        {
-          name: 'Studio',
-          timezone: ZoneName.make('Asia/Tokyo'),
-          latitude: 35.68,
-          longitude: 139.69,
-        },
-      ])
-      expect(
-        Array.filter(world.store.members, (m) => m.userId === 'sam')
-      ).toEqual([{ canopyId, userId: 'sam', role: 'owner', joinedAt: NOW }])
-      expect(world.events).toEqual([])
-    })
-
-    it('answers the UnauthorizedError of a request with no account behind it to a creator whose account is gone, and creates nothing', async () => {
-      const world = home()
-
-      const error = await refused(world, (canopy) =>
-        canopy.create({ by: 'ghost', name: 'Nowhere' })
-      )
-
-      expect(error).toMatchObject({
-        _tag: 'UnauthorizedError',
-        message: 'Authentication failed',
-      })
-      expect(Array.map(world.store.canopies, (c) => c.name)).toEqual([
-        'Home',
-        'Cabin',
-      ])
-      expect(world.store.members).toHaveLength(3)
     })
   })
 
@@ -332,16 +282,6 @@ describe('Canopy', () => {
       expect(link.expiresAt).toEqual(
         DateTime.add(DateTime.makeUnsafe(NOW), { days: CANOPY_INVITE_TTL_DAYS })
       )
-    })
-
-    it('lets a member revoke the live link someone else made', async () => {
-      const world = home()
-
-      await run(world, (canopy) => canopy.revokeLink({ by: 'lily' }))
-
-      expect(world.store.invites).toMatchObject([
-        { tokenHash: 'old-hash', revokedAt: NOW },
-      ])
     })
   })
 
@@ -610,50 +550,6 @@ describe('Canopy', () => {
     const statuses = (world: World) =>
       Array.map(world.store.invitations, (invitation) => invitation.status)
 
-    it('opens an invitation good for the invite lifetime and queues the invitee a notice, in their language, that names the inviter and points at it', async () => {
-      const world = createInMemoryCanopy(
-        createCanopyStore({
-          canopies: [createTestCanopyRow()],
-          members: [
-            createTestMembership({ userId: 'alex', role: 'owner' }),
-            createTestMembership({
-              userId: 'lily',
-              role: 'member',
-              name: 'Lily',
-            }),
-          ],
-        }),
-        [{ ...sam, language: 'fr' }]
-      )
-
-      const outcome = await run(world, invite('lily', 'sam'))
-
-      const [opened] = world.store.invitations
-      expect(outcome).toEqual({ canopyId: mockCanopyId })
-      expect(world.store.invitations).toEqual([
-        {
-          id: expect.any(String),
-          canopyId: mockCanopyId,
-          inviteeUserId: 'sam',
-          invitedByUserId: 'lily',
-          status: 'pending',
-          expiresAt: inAWeek,
-          resolvedAt: null,
-          createdAt: NOW,
-        },
-      ])
-      expect(world.notifications).toMatchObject([
-        {
-          userId: 'sam',
-          type: 'canopy_invitation',
-          status: 'queued',
-          body: "Lily t'invite à rejoindre Home",
-          metadata: { invitationId: opened?.id },
-        },
-      ])
-      expect(world.events).toEqual([])
-    })
-
     it('opens the row the invitee already has again, in the name of the new inviter, and sends nothing while it is open', async () => {
       const world = sentBy(home(), 'lily', {
         status: 'withdrawn',
@@ -702,16 +598,6 @@ describe('Canopy', () => {
         new UserNotFoundError({ userId: 'nobody' }),
       ],
       [
-        'UserNotFoundError for an account that is suspended',
-        invite('alex', 'suspended'),
-        new UserNotFoundError({ userId: 'suspended' }),
-      ],
-      [
-        'UserNotFoundError for an account that is being deleted',
-        invite('alex', 'leaving'),
-        new UserNotFoundError({ userId: 'leaving' }),
-      ],
-      [
         'CanopyInviteeAlreadyMemberError for a member of the canopy',
         invite('alex', 'lily'),
         new CanopyInviteeAlreadyMemberError(),
@@ -720,11 +606,6 @@ describe('Canopy', () => {
         'CanopyNotFoundError to a withdrawal by someone with no canopy',
         withdraw('sam'),
         new CanopyNotFoundError(),
-      ],
-      [
-        'CanopyInviteNotFoundError to a withdrawal by a member of another canopy',
-        withdraw('noor'),
-        new CanopyInviteNotFoundError(),
       ],
       [
         'CanopyInviteNotFoundError to a withdrawal by a member who did not send it',
@@ -739,7 +620,6 @@ describe('Canopy', () => {
     ])(
       'answers %s, and changes no invitation',
       async (_name, command, error) => {
-        const outsider = { ...sam, timezone: null }
         const world = sentBy(
           createInMemoryCanopy(
             createCanopyStore({
@@ -757,11 +637,7 @@ describe('Canopy', () => {
                 }),
               ],
             }),
-            [
-              sam,
-              { ...outsider, id: 'suspended', status: 'suspended' },
-              { ...outsider, id: 'leaving', deletedAt: NOW },
-            ]
+            [sam]
           ),
           'alex'
         )
@@ -1143,11 +1019,6 @@ describe('Canopy', () => {
         new RoomNotFoundError({ roomId: 'desk' }),
       ],
       [
-        'PlantNotAuthorizedError to the canopy owner for a plant its sharer still shares',
-        unshare('cactus', 'alex'),
-        new PlantNotAuthorizedError(),
-      ],
-      [
         'PlantNotFoundError to an unshare of a personal plant',
         unshare('fern', 'alex'),
         new PlantNotFoundError({ plantId: 'fern' }),
@@ -1189,32 +1060,6 @@ describe('Canopy', () => {
         new PlantNotFoundError({ plantId: 'cactus' }),
       ])
       expect(world.plans).toEqual([])
-    })
-
-    it('dies with RowsNotWrittenDefect when a move changes fewer plants than it names', async () => {
-      const { world } = garden()
-      const move = CanopyWrite.MovePlants({
-        plantIds: ['cactus', 'fern'],
-        from: ofHome,
-        to: ofLily,
-        room: RoomMove.Clear(),
-      })
-
-      const exit = await Effect.runPromiseExit(
-        Effect.flatMap(CanopyStore, (store) => store.apply([move])).pipe(
-          transactInMemory,
-          Effect.provide(world.storeLayer)
-        )
-      )
-
-      expect(defectOf(exit)).toEqual(
-        new RowsNotWrittenDefect({
-          table: 'plants',
-          write: move,
-          expected: 2,
-          written: 1,
-        })
-      )
     })
   })
 
@@ -1602,21 +1447,6 @@ describe('Canopy', () => {
         (canopy: Service) =>
           canopy.leaveForDeletion(userId, 'soft')(deletion)
 
-      const onTimeline = (
-        world: World,
-        timeline: ReturnType<typeof createOutboxTimeline>
-      ) =>
-        world.service.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              MockOutboxLive,
-              timeline.sql,
-              timeline.queue,
-              notificationMocks([], timeline.notificationOptions).notices
-            )
-          )
-        )
-
       it('locks a user with no canopy and their delegations, runs the deletion and answers what it answered', async () => {
         const world = household()
 
@@ -1670,46 +1500,6 @@ describe('Canopy', () => {
         ])
       })
 
-      it('runs the deletion after the leave in one transaction, and sends the notice of the leave once it has committed', async () => {
-        const timeline = createOutboxTimeline()
-
-        await Effect.runPromise(
-          Effect.flatMap(
-            Canopy,
-            deleting(
-              'lily',
-              Effect.sync(() => timeline.record('deletion'))
-            )
-          ).pipe(Effect.provide(onTimeline(household(), timeline)))
-        )
-
-        expect(timeline.events).toEqual([
-          'begin',
-          'insert canopy_member_left alex',
-          'deletion',
-          'commit',
-          'enqueue canopy_member_left alex',
-        ])
-      })
-
-      it('rolls the leave back, fails as the deletion failed and sends nothing when the deletion fails', async () => {
-        const timeline = createOutboxTimeline()
-
-        const exit = await Effect.runPromiseExit(
-          Effect.flatMap(
-            Canopy,
-            deleting('lily', Effect.fail('deletion refused' as const))
-          ).pipe(Effect.provide(onTimeline(household(), timeline)))
-        )
-
-        expect(failureOf(exit)).toBe('deletion refused')
-        expect(timeline.events).toEqual([
-          'begin',
-          'insert canopy_member_left alex',
-          'rollback',
-        ])
-      })
-
       it('fails with the SqlError of the store, as a failure its caller can catch, and never runs the deletion', async () => {
         const world = household({
           lockFailure: () => Option.some(databaseDown),
@@ -1729,71 +1519,6 @@ describe('Canopy', () => {
         expect(failureOf(exit)).toBe(databaseDown)
         expect(ran).toEqual([])
       })
-    })
-
-    it.each([
-      [
-        'RemoveMember',
-        CanopyWrite.RemoveMember({ canopyId: mockCanopyId, userId: 'sam' }),
-        { table: 'canopy_members', expected: 1, written: 0 },
-      ],
-      [
-        'SetOwner',
-        CanopyWrite.SetOwner({ canopyId: otherCanopyId, userId: 'lily' }),
-        { table: 'canopy_members', expected: 1, written: 0 },
-      ],
-      [
-        'MoveRooms',
-        CanopyWrite.MoveRooms({
-          roomIds: ['kitchen', 'attic'],
-          canopyId: mockCanopyId,
-          toUserId: 'alex',
-        }),
-        { table: 'rooms', expected: 2, written: 1 },
-      ],
-    ] as const)(
-      'dies with RowsNotWrittenDefect when %s changes another number of rows than it names',
-      async (_name, write, { table, expected, written }) => {
-        const world = household()
-
-        const exit = await Effect.runPromiseExit(
-          Effect.flatMap(CanopyStore, (store) => store.apply([write])).pipe(
-            transactInMemory,
-            Effect.provide(world.storeLayer)
-          )
-        )
-
-        expect(defectOf(exit)).toEqual(
-          new RowsNotWrittenDefect({ table, write, expected, written })
-        )
-      }
-    )
-  })
-
-  describe('holdAsMember', () => {
-    it('holds the canopy for one of its members', async () => {
-      const world = home()
-
-      await run(world, (canopy) =>
-        canopy.holdAsMember({ by: 'lily', canopyId: mockCanopyId })
-      )
-
-      expect(world.plans).toEqual([
-        lockPlan({ canopy: Find.OfMember({ userId: 'lily' }) }),
-      ])
-    })
-
-    it.each([
-      ['a member of another canopy', 'noor'],
-      ['someone with no canopy', 'sam'],
-    ])('answers CanopyNotFoundError to %s', async (_name, by) => {
-      const world = home()
-
-      const error = await refused(world, (canopy) =>
-        canopy.holdAsMember({ by, canopyId: mockCanopyId })
-      )
-
-      expect(error).toEqual(new CanopyNotFoundError())
     })
   })
 

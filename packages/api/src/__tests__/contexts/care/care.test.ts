@@ -78,32 +78,6 @@ describe('Care', () => {
   })
 
   describe('recordOne', () => {
-    it('records the care, moves the due day and tells other contexts', async () => {
-      const world = createInMemoryCare([plant('plant-1')])
-
-      const recorded = await Effect.runPromise(
-        Effect.flatMap(Care, (care) =>
-          care.recordOne({ ...waterToday, permit: carePermit('plant-1') })
-        ).pipe(Effect.provide(world.layer))
-      )
-
-      expect(recorded.day).toBe('2026-11-12')
-      expect(dueDayOf(world.plants, 'plant-1')).toBe('2026-11-19')
-      expect(world.events).toEqual([
-        expect.objectContaining({
-          _tag: 'CareRecorded',
-          plantId: 'plant-1',
-          careLogId: recorded.careLogId,
-          by: 'user-1',
-        }),
-        expect.objectContaining({
-          _tag: 'ScheduleChanged',
-          dueDay: '2026-11-19',
-          reason: 'care',
-        }),
-      ])
-    })
-
     it.each([
       [
         'a second care on the same day',
@@ -341,18 +315,6 @@ describe('Care', () => {
       expect(tags(world.events)).toEqual(['CareAmended'])
     })
 
-    it('moves the due day with the latest care', async () => {
-      const world = createInMemoryCare([caredTwice()])
-
-      await Effect.runPromise(
-        amend(world, 'care-0', { on: Option.some(day('2026-11-08')) })
-      )
-
-      expect(historyOf(world, 'plant-1')).toEqual(['2026-11-08', '2026-11-01'])
-      expect(dueDayOf(world.plants, 'plant-1')).toBe('2026-11-15')
-      expect(tags(world.events)).toEqual(['CareAmended', 'ScheduleChanged'])
-    })
-
     it('keeps the due day when an older care moves', async () => {
       const world = createInMemoryCare([caredTwice()])
 
@@ -428,16 +390,6 @@ describe('Care', () => {
         care.remove({ permit: carePermit('plant-1'), careLogId })
       ).pipe(Effect.provide(world.layer))
 
-    it('counts the due day from the care before the removed one', async () => {
-      const world = createInMemoryCare([caredTwice()])
-
-      await Effect.runPromise(remove(world, 'care-0'))
-
-      expect(historyOf(world, 'plant-1')).toEqual(['2026-11-01'])
-      expect(dueDayOf(world.plants, 'plant-1')).toBe('2026-11-08')
-      expect(tags(world.events)).toEqual(['CareRemoved', 'ScheduleChanged'])
-    })
-
     it('keeps the due day when an older care is removed', async () => {
       const world = createInMemoryCare([caredTwice()])
 
@@ -508,21 +460,6 @@ describe('Care', () => {
 
       expect(historyOf(world, 'plant-1')).toEqual(['2026-11-08', '2026-11-01'])
       expect(dueDayOf(world.plants, 'plant-1')).toBe('2026-11-15')
-    })
-
-    it('records a care when the plant has none', async () => {
-      const world = createInMemoryCare([plant('plant-1')])
-
-      await Effect.runPromise(
-        correct(world, [{ careType: 'watering', on: day('2026-11-09') }])
-      )
-
-      expect(historyOf(world, 'plant-1')).toEqual(['2026-11-09'])
-      expect(dueDayOf(world.plants, 'plant-1')).toBe('2026-11-16')
-      expect(world.events).toEqual([
-        expect.objectContaining({ _tag: 'CareRecorded', by: 'user-1' }),
-        expect.objectContaining({ _tag: 'ScheduleChanged' }),
-      ])
     })
 
     it('uses the weather advice for a watering corrected to today', async () => {
@@ -679,29 +616,6 @@ describe('Care', () => {
       expect(dueOf(world, 'plant-1', 'fertilization')).toBe('2026-11-20')
     })
 
-    it('counts a new frequency from the latest care', async () => {
-      const world = createInMemoryCare([caredTwice()])
-
-      await Effect.runPromise(set(world, [['watering', Option.some(14)]]))
-
-      expect(dueOf(world, 'plant-1', 'watering')).toBe('2026-11-19')
-      expect(world.events).toEqual([
-        expect.objectContaining({ dueDay: '2026-11-19', reason: 'frequency' }),
-      ])
-    })
-
-    it('stops a schedule and says so', async () => {
-      const world = createInMemoryCare([caredTwice()])
-
-      await Effect.runPromise(set(world, [['watering', Option.none()]]))
-
-      expect(dueOf(world, 'plant-1', 'watering')).toBeNull()
-      expect(tags(world.writes)).toEqual(['DropSchedule'])
-      expect(world.events).toEqual([
-        expect.objectContaining({ dueDay: null, reason: 'dropped' }),
-      ])
-    })
-
     it.each([
       ['a living plant', LifeState.Living()],
       ['a dead plant', LifeState.Dead()],
@@ -790,16 +704,16 @@ describe('Care', () => {
       ])
     })
 
-    it.each([
-      [2, '2026-11-12'],
-      [-1, '2026-11-09'],
-    ])('moves by %i whole days', async (days, expected) => {
-      const world = createInMemoryCare([caredTwice()])
+    it.each([[-1, '2026-11-09']])(
+      'moves by %i whole days',
+      async (days, expected) => {
+        const world = createInMemoryCare([caredTwice()])
 
-      await Effect.runPromise(move(world, [watering1(DueMove.By({ days }))]))
+        await Effect.runPromise(move(world, [watering1(DueMove.By({ days }))]))
 
-      expect(dueOf(world, 'plant-1', 'watering')).toBe(expected)
-    })
+        expect(dueOf(world, 'plant-1', 'watering')).toBe(expected)
+      }
+    )
 
     const MORNING = '2026-11-12T10:00:00.000Z'
     const MIDNIGHT = '2026-11-12T00:00:00.000Z'

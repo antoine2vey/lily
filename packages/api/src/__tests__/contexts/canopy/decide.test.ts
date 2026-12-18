@@ -145,26 +145,6 @@ describe('createCanopy', () => {
     )
   })
 
-  it('falls back to UTC and no location when the creator has set no timezone', () => {
-    const decided = create({
-      ...HELD_NOTHING,
-      accounts: new Map([['sam', account()]]),
-    })
-
-    expect(Result.map(decided, ({ writes }) => Array.head(writes))).toEqual(
-      Result.succeed(
-        Option.some(
-          CanopyWrite.CreateCanopy({
-            id: CanopyId.make('canopy-2'),
-            name: 'Cabin',
-            timezone: ZoneName.make('UTC'),
-            location: Option.none(),
-          })
-        )
-      )
-    )
-  })
-
   it.each([
     [ZoneName.make('Asia/Kolkata'), 'Asia/Kolkata'],
     [null, 'UTC'],

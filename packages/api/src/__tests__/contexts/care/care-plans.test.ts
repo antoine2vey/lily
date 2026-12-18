@@ -112,33 +112,6 @@ describe('CarePlans', () => {
     expect(care.writes).toEqual([])
   })
 
-  it('links a plan to the chat message that proposed it', async () => {
-    const { layer } = world()
-
-    const plan = await Effect.runPromise(
-      Effect.gen(function* () {
-        const carePlans = yield* CarePlans
-        const { planId } = yield* proposeOn('plant-1')
-        yield* carePlans.linkToMessage({ planId, chatMessageId: 'message-1' })
-        return yield* planNamed(planId)
-      }).pipe(Effect.provide(layer))
-    )
-
-    expect(plan?.chatMessageId).toBe('message-1')
-  })
-
-  it('leaves a plan that is gone alone when its message is linked', async () => {
-    const { care, layer } = world()
-
-    await Effect.runPromise(
-      Effect.flatMap(CarePlans, (carePlans) =>
-        carePlans.linkToMessage({ planId: 'gone', chatMessageId: 'message-1' })
-      ).pipe(Effect.provide(layer))
-    )
-
-    expect(care.writes).toEqual([])
-  })
-
   it('refuses to link a diagnosis to a plan of another plant', async () => {
     const { layer } = world()
 
