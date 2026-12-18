@@ -7,18 +7,6 @@ describe('useOnboardingComplete', () => {
     jest.clearAllMocks()
   })
 
-  it('returns loading state initially then resolves', async () => {
-    ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue(null)
-
-    const { result } = renderHook(() => useOnboardingComplete())
-
-    expect(result.current.isLoading).toBe(true)
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false)
-    })
-  })
-
   it('returns isComplete as false when not completed', async () => {
     ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue(null)
 

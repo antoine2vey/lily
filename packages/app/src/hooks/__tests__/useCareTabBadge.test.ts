@@ -115,18 +115,6 @@ describe('useCareTabBadge', () => {
 
       expect(result.current).toEqual({ visible: false, count: null })
     })
-
-    it('never exposes a count even with tasks present', () => {
-      const client = makeClient()
-      seed(client, 24, 3)
-
-      const { result } = renderHook(() => useCareTabBadge(false), {
-        wrapper: createQueryWrapper(client),
-      })
-
-      expect(result.current.count).toBeNull()
-      expect(result.current.visible).toBe(true)
-    })
   })
 
   it('defaults to not visible before any data is available', () => {

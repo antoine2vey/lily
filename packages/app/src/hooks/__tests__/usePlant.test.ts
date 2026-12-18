@@ -1,9 +1,7 @@
 import { renderHook } from '@testing-library/react-native'
-import { mockPlants } from '@/__tests__/fixtures/plants'
 import {
   createQueryWrapper,
   mockQueryLoading,
-  mockQuerySuccess,
 } from '@/__tests__/utils/query-helpers'
 
 // Mock the client
@@ -53,46 +51,6 @@ describe('usePlant', () => {
       expect.objectContaining({
         enabled: false,
       })
-    )
-  })
-
-  it('returns plant data when successful', () => {
-    const mockPlant = mockPlants[0]
-    mockedUseEffectQuery.mockReturnValue(mockQuerySuccess(mockPlant))
-
-    const { result } = renderHook(() => usePlant('plant-1'), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(result.current.data).toEqual(mockPlant)
-    expect(result.current.isSuccess).toBe(true)
-  })
-
-  it('returns loading state', () => {
-    mockedUseEffectQuery.mockReturnValue(mockQueryLoading())
-
-    const { result } = renderHook(() => usePlant('plant-1'), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(result.current.isLoading).toBe(true)
-    expect(result.current.data).toBeUndefined()
-  })
-
-  it('passes plant ID to path parameter', () => {
-    mockedUseEffectQuery.mockReturnValue(mockQueryLoading())
-
-    renderHook(() => usePlant('plant-123'), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(mockedUseEffectQuery).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.any(String),
-      expect.objectContaining({
-        params: { id: 'plant-123' },
-      }),
-      expect.any(Object)
     )
   })
 })

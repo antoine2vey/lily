@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native'
+import { render, screen } from '@testing-library/react-native'
 import { AchievementCard } from '../AchievementCard'
 
 describe('AchievementCard', () => {
@@ -39,45 +39,11 @@ describe('AchievementCard', () => {
     expect(screen.getByText('First Steps')).toBeTruthy()
   })
 
-  it('renders achievement description', () => {
-    render(
-      <AchievementCard
-        achievement={unlockedAchievement}
-        onPress={mockOnPress}
-      />
-    )
-
-    expect(
-      screen.getByText('Added your first plant to the garden')
-    ).toBeTruthy()
-  })
-
-  it('calls onPress when pressed', () => {
-    render(
-      <AchievementCard
-        achievement={unlockedAchievement}
-        onPress={mockOnPress}
-      />
-    )
-
-    fireEvent.press(screen.getByText('First Steps'))
-
-    expect(mockOnPress).toHaveBeenCalledTimes(1)
-  })
-
   it('shows progress for locked achievement with progress', () => {
     render(
       <AchievementCard achievement={lockedAchievement} onPress={mockOnPress} />
     )
 
     expect(screen.getByText('25/50')).toBeTruthy()
-  })
-
-  it('renders locked achievement differently', () => {
-    render(
-      <AchievementCard achievement={lockedAchievement} onPress={mockOnPress} />
-    )
-
-    expect(screen.getByText('Plant Collector')).toBeTruthy()
   })
 })

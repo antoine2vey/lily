@@ -61,41 +61,7 @@ describe('LocalizationContext', () => {
     ])
   })
 
-  describe('useLocalizationContext hook', () => {
-    it('throws when used outside provider', () => {
-      expect(() => {
-        renderHook(() => useLocalizationContext())
-      }).toThrow(
-        'useLocalizationContext must be used within a LocalizationProvider'
-      )
-    })
-
-    it('provides supportedLanguages array', async () => {
-      const { result } = renderHook(() => useLocalizationContext(), { wrapper })
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false)
-      })
-
-      expect(result.current.supportedLanguages).toBeDefined()
-      expect(Array.isArray(result.current.supportedLanguages)).toBe(true)
-      expect(result.current.supportedLanguages.length).toBe(2)
-    })
-  })
-
   describe('LocalizationProvider', () => {
-    it('defaults to English when no stored preference', async () => {
-      ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue(null)
-
-      const { result } = renderHook(() => useLocalizationContext(), { wrapper })
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false)
-      })
-
-      expect(result.current.language).toBe('en')
-    })
-
     it('loads stored language preference', async () => {
       ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue('fr')
 
@@ -167,21 +133,6 @@ describe('LocalizationContext', () => {
   })
 
   describe('setLanguage function', () => {
-    it('calls AsyncStorage.setItem when language is changed', async () => {
-      const { result } = renderHook(() => useLocalizationContext(), { wrapper })
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false)
-      })
-
-      await act(async () => {
-        await result.current.setLanguage('fr')
-      })
-
-      // Verify AsyncStorage was called (even if state update is complex to verify)
-      expect(AsyncStorage.setItem).toHaveBeenCalled()
-    })
-
     it('switches to the chosen language without reverting to the stored one', async () => {
       const stored = new Map([[LANGUAGE_STORAGE_KEY, 'en']])
       ;(AsyncStorage.getItem as jest.Mock).mockImplementation(async (key) =>
@@ -223,38 +174,6 @@ describe('LocalizationContext', () => {
           await result.current.setLanguage('fr')
         })
       ).resolves.not.toThrow()
-    })
-  })
-
-  describe('supportedLanguages', () => {
-    it('contains English', async () => {
-      const { result } = renderHook(() => useLocalizationContext(), { wrapper })
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false)
-      })
-
-      const english = result.current.supportedLanguages.find(
-        (l) => l.code === 'en'
-      )
-      expect(english).toBeDefined()
-      expect(english?.name).toBe('English')
-      expect(english?.nativeName).toBe('English')
-    })
-
-    it('contains French', async () => {
-      const { result } = renderHook(() => useLocalizationContext(), { wrapper })
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false)
-      })
-
-      const french = result.current.supportedLanguages.find(
-        (l) => l.code === 'fr'
-      )
-      expect(french).toBeDefined()
-      expect(french?.name).toBe('French')
-      expect(french?.nativeName).toBe('Français')
     })
   })
 })

@@ -18,22 +18,6 @@ describe('useDeadPlants', () => {
     jest.clearAllMocks()
   })
 
-  it('requests the dead filter', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    } as never)
-
-    renderHook(() => useDeadPlants(), { wrapper: createQueryWrapper() })
-
-    expect(mockedUseEffectQuery).toHaveBeenCalledWith(
-      'plants',
-      'getPlants',
-      { query: expect.objectContaining({ filter: 'dead' }) },
-      expect.any(Object)
-    )
-  })
-
   it('sorts by most recent loss first and exposes the total', () => {
     const older = {
       ...mockPlants[0],

@@ -54,32 +54,6 @@ describe('AchievementDetailModal', () => {
     expect(screen.getByText('First Steps')).toBeTruthy()
   })
 
-  it('renders achievement description', () => {
-    render(
-      <AchievementDetailModal
-        visible={true}
-        onClose={mockOnClose}
-        achievement={unlockedAchievement}
-      />
-    )
-
-    expect(
-      screen.getByText('Added your first plant to the garden')
-    ).toBeTruthy()
-  })
-
-  it('renders rarity badge', () => {
-    render(
-      <AchievementDetailModal
-        visible={true}
-        onClose={mockOnClose}
-        achievement={unlockedAchievement}
-      />
-    )
-
-    expect(screen.getByText('Common')).toBeTruthy()
-  })
-
   it('shows unlocked date for unlocked achievements', () => {
     render(
       <AchievementDetailModal

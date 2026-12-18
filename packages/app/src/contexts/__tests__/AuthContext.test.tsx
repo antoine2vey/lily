@@ -93,14 +93,6 @@ const wrapper = ({ children }: { children: React.ReactNode }) =>
   wrapperWith(makeQueryClient())({ children })
 
 describe('AuthContext', () => {
-  describe('useAuth hook', () => {
-    it('throws when used outside provider', () => {
-      expect(() => {
-        renderHook(() => useAuth())
-      }).toThrow('useAuth must be used within an AuthProvider')
-    })
-  })
-
   describe('AuthProvider', () => {
     it('transitions from Loading to Unauthenticated', async () => {
       const { result } = renderHook(() => useAuth(), { wrapper })

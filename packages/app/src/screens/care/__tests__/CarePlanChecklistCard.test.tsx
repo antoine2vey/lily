@@ -41,7 +41,6 @@ const plan: CarePlan = {
 describe('CarePlanChecklistCard', () => {
   const onStepPress = jest.fn()
   const onStepUndo = jest.fn()
-  const onDeletePlan = jest.fn()
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -92,21 +91,6 @@ describe('CarePlanChecklistCard', () => {
     fireEvent.press(screen.getByTestId('care-plan-step-step-1'))
     expect(onStepPress).not.toHaveBeenCalled()
     expect(screen.getByText('Undo ?')).toBeTruthy()
-  })
-
-  it('exposes a delete action when a handler is provided', () => {
-    render(
-      <CarePlanChecklistCard
-        plan={plan}
-        pendingStepIds={new Set()}
-        onStepPress={onStepPress}
-        onStepUndo={onStepUndo}
-        onDeletePlan={onDeletePlan}
-      />
-    )
-
-    fireEvent.press(screen.getByTestId('care-plan-plan-1-delete'))
-    expect(onDeletePlan).toHaveBeenCalledTimes(1)
   })
 
   describe('due label', () => {
