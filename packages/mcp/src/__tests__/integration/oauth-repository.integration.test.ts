@@ -10,7 +10,7 @@ import {
   OAuthRepository,
   OAuthRepositoryLive,
 } from '@lily/mcp/auth/oauth-repository'
-import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
+import { OAuthService, OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { ApiSessionRenewals, admit } from '@lily/mcp/auth/resolve-user'
 import {
   Array,
@@ -99,9 +99,10 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     ) =>
       Effect.gen(function* () {
         issued += 1
+        const grant = issued
         const token = (kind: string) => ({
           ...connection,
-          token: `${run}-${kind}-${issued}`,
+          token: `${run}-${kind}-${grant}`,
           scopes,
           expiresAt: new Date(Date.now() + HOUR_MS),
         })
@@ -326,6 +327,240 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         otherClient: true,
         otherUser: true,
       })
+    })
+
+    /** What a client still holds after a revoke: true for each token that still works. */
+    const stillWorks = (
+      connection: ConnectionKey,
+      tokens: { readonly access: string; readonly refresh: string }
+    ) =>
+      Effect.gen(function* () {
+        const service = yield* OAuthService
+        const works = <A, E>(effect: Effect.Effect<A, E>) =>
+          Effect.map(Effect.exit(effect), Exit.isSuccess)
+        return {
+          access: yield* works(service.validateBearerToken(tokens.access)),
+          refresh: yield* works(
+            service.refreshAccessToken({
+              refreshToken: tokens.refresh,
+              clientId: connection.clientId,
+            })
+          ),
+        }
+      })
+
+    it('ends the connection when the revoked refresh token was already rotated', async () => {
+      const connection = await newConnection()
+
+      const remaining = await runtime.runPromise(
+        Effect.gen(function* () {
+          const service = yield* OAuthService
+          const first = yield* issue(connection, READ, Option.none())
+          const rotated = yield* service.refreshAccessToken({
+            refreshToken: first.refresh,
+            clientId: connection.clientId,
+          })
+
+          yield* service.revokeToken(first.refresh)
+
+          return {
+            first: yield* stillWorks(connection, first),
+            rotated: yield* stillWorks(connection, {
+              access: rotated.access_token,
+              refresh: rotated.refresh_token,
+            }),
+          }
+        })
+      )
+
+      expect(remaining).toEqual({
+        first: { access: false, refresh: false },
+        rotated: { access: false, refresh: false },
+      })
+    })
+
+    it('ends the connection in every round where a refresh races the revoke of the same token', async () => {
+      const ROUNDS = 40
+      const connections = await Promise.all(
+        Array.makeBy(ROUNDS, () => newConnection())
+      )
+
+      const rounds = await runtime.runPromise(
+        Effect.forEach(
+          connections,
+          (connection) =>
+            Effect.gen(function* () {
+              const service = yield* OAuthService
+              const first = yield* issue(connection, READ, Option.none())
+              const [refreshed] = yield* Effect.all(
+                [
+                  Effect.exit(
+                    service.refreshAccessToken({
+                      refreshToken: first.refresh,
+                      clientId: connection.clientId,
+                    })
+                  ),
+                  service.revokeToken(first.refresh),
+                ],
+                { concurrency: 'unbounded' }
+              )
+              const left = yield* stillWorks(connection, first)
+              const rotated = yield* Exit.match(refreshed, {
+                onFailure: () => Effect.succeed(left),
+                onSuccess: (tokens) =>
+                  stillWorks(connection, {
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token,
+                  }),
+              })
+              return { left, rotated }
+            }),
+          { concurrency: 8 }
+        )
+      )
+
+      expect(
+        Array.filter(
+          rounds,
+          ({ left, rotated }) =>
+            left.access || left.refresh || rotated.access || rotated.refresh
+        )
+      ).toEqual([])
+    })
+
+    /** A connection whose first refresh token was already rotated into a second pair. */
+    const rotatedConnection = (connection: ConnectionKey) =>
+      Effect.gen(function* () {
+        const service = yield* OAuthService
+        const first = yield* issue(connection, READ, Option.none())
+        const second = yield* service.refreshAccessToken({
+          refreshToken: first.refresh,
+          clientId: connection.clientId,
+        })
+        return {
+          first,
+          second: {
+            access: second.access_token,
+            refresh: second.refresh_token,
+          },
+        }
+      })
+
+    it('ends the connection in every round where a refresh of the current token races the revoke of a rotated one', async () => {
+      const ROUNDS = 40
+      const connections = await Promise.all(
+        Array.makeBy(ROUNDS, () => newConnection())
+      )
+
+      const rounds = await runtime.runPromise(
+        Effect.forEach(
+          connections,
+          (connection) =>
+            Effect.gen(function* () {
+              const service = yield* OAuthService
+              const { first, second } = yield* rotatedConnection(connection)
+              const [refreshed] = yield* Effect.all(
+                [
+                  Effect.exit(
+                    service.refreshAccessToken({
+                      refreshToken: second.refresh,
+                      clientId: connection.clientId,
+                    })
+                  ),
+                  service.revokeToken(first.refresh),
+                ],
+                { concurrency: 'unbounded' }
+              )
+              const left = yield* stillWorks(connection, second)
+              const third = yield* Exit.match(refreshed, {
+                onFailure: () => Effect.succeed(left),
+                onSuccess: (tokens) =>
+                  stillWorks(connection, {
+                    access: tokens.access_token,
+                    refresh: tokens.refresh_token,
+                  }),
+              })
+              return { left, third }
+            }),
+          { concurrency: 8 }
+        )
+      )
+
+      expect(
+        Array.filter(
+          rounds,
+          ({ left, third }) =>
+            left.access || left.refresh || third.access || third.refresh
+        )
+      ).toEqual([])
+    })
+
+    it('answers every one of two revokes of two refresh tokens of one connection', async () => {
+      const ROUNDS = 40
+      const connections = await Promise.all(
+        Array.makeBy(ROUNDS, () => newConnection())
+      )
+
+      const rounds = await runtime.runPromise(
+        Effect.forEach(
+          connections,
+          (connection) =>
+            Effect.gen(function* () {
+              const service = yield* OAuthService
+              const { first, second } = yield* rotatedConnection(connection)
+              const revokes = yield* Effect.all(
+                [
+                  Effect.exit(service.revokeToken(first.refresh)),
+                  Effect.exit(service.revokeToken(second.refresh)),
+                ],
+                { concurrency: 'unbounded' }
+              )
+              return {
+                failed: Array.filter(revokes, Exit.isFailure).length,
+                left: yield* stillWorks(connection, second),
+              }
+            }),
+          { concurrency: 8 }
+        )
+      )
+
+      expect(
+        Array.filter(
+          rounds,
+          ({ failed, left }) => failed > 0 || left.access || left.refresh
+        )
+      ).toEqual([])
+    })
+
+    it('refuses a rotated refresh token and keeps the connection it rotated into', async () => {
+      const connection = await newConnection()
+
+      const outcome = await runtime.runPromise(
+        Effect.gen(function* () {
+          const service = yield* OAuthService
+          const first = yield* issue(connection, READ, Option.none())
+          const rotated = yield* service.refreshAccessToken({
+            refreshToken: first.refresh,
+            clientId: connection.clientId,
+          })
+          const replay = yield* Effect.flip(
+            service.refreshAccessToken({
+              refreshToken: first.refresh,
+              clientId: connection.clientId,
+            })
+          )
+          const access = yield* Effect.exit(
+            service.validateBearerToken(rotated.access_token)
+          )
+          return { replay, access: Exit.isSuccess(access) }
+        })
+      )
+
+      expect(outcome.replay).toMatchObject({
+        _tag: 'OAuthError',
+        error: 'invalid_grant',
+      })
+      expect(outcome.access).toBe(true)
     })
 
     it('writes the session of an exchange with its tokens, and a refresh grant leaves it', async () => {

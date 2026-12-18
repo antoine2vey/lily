@@ -8,7 +8,7 @@ import {
   rateLimits,
 } from '@lily/db/schema'
 import type { ClientMetadataUrl } from '@lily/mcp/auth/client-metadata'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { Array, Context, DateTime, Effect, Layer, Option, pipe } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -92,6 +92,9 @@ export interface IssuedTokens {
   readonly apiSession: Option.Option<ApiSession>
 }
 
+/** The tokens a refresh grant issues. It never brings an API session. */
+export type RotatedTokens = Omit<IssuedTokens, 'apiSession'>
+
 export interface IOAuthRepository {
   readonly getClient: (
     clientId: string
@@ -131,16 +134,22 @@ export interface IOAuthRepository {
     token: string
   ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
   /**
-   * Deletes a refresh token and, in the same transaction, the access tokens
-   * of its connection (RFC 7009 §2.1).
+   * Ends the connection of a refresh token, current or rotated: deletes
+   * every access and refresh token of its user and client, in one
+   * transaction (RFC 7009 §2.1).
    */
   readonly revokeRefreshTokenGrant: (
     token: string
   ) => Effect.Effect<void, SqlError>
-  /** Atomically consume (delete + return) a refresh token. */
-  readonly consumeRefreshToken: (
-    token: string
-  ) => Effect.Effect<Option.Option<RefreshToken>, SqlError>
+  /**
+   * Marks the refresh token `used` rotated and saves the tokens that replace
+   * it, all or none, only while `used` is not rotated yet. `false` when a
+   * concurrent refresh or a revoke got to it first.
+   */
+  readonly rotateRefreshToken: (
+    used: string,
+    tokens: RotatedTokens
+  ) => Effect.Effect<boolean, SqlError>
   /**
    * Saves the access and refresh tokens of one grant and, when it brings
    * one, replaces the API session of their connection. All of it, or none.
@@ -238,6 +247,9 @@ const rowToRefreshToken = (
   ...(row.resource != null ? { resource: row.resource } : {}),
 })
 
+/** The api's advisory locks (`packages/api/src/kernel/locks.ts`) use keyspaces 1 to 3. */
+const CONNECTION_LOCK_KEYSPACE = 4
+
 export const OAuthRepositoryLive = Layer.effect(
   OAuthRepository,
   Effect.gen(function* () {
@@ -269,6 +281,11 @@ export const OAuthRepositoryLive = Layer.effect(
           expiresAt: token.expiresAt,
         })
         .pipe(Effect.withSpan('OAuthRepository.saveRefreshToken'))
+
+    // A rotation inserts a token that a concurrent revoke's delete could not
+    // see, so both take this lock first and run one after the other.
+    const lockConnection = ({ userId, clientId }: ConnectionKey) =>
+      sqlClient`SELECT pg_advisory_xact_lock(${CONNECTION_LOCK_KEYSPACE}::int4, hashtext(${`${userId}:${clientId}`}))`
 
     const replaceConnectionApiCredentials = (
       creds: ConnectionApiCredentials
@@ -451,39 +468,64 @@ export const OAuthRepositoryLive = Layer.effect(
       revokeRefreshTokenGrant: Effect.fn(
         'OAuthRepository.revokeRefreshTokenGrant'
       )(function* (refreshToken: string) {
-        yield* sqlClient.withTransaction(
-          Effect.gen(function* () {
-            const revoked = yield* db
-              .delete(oauthRefreshTokens)
-              .where(eq(oauthRefreshTokens.token, refreshToken))
-              .returning({
-                userId: oauthRefreshTokens.userId,
-                clientId: oauthRefreshTokens.clientId,
-              })
-            yield* Effect.forEach(
-              revoked,
-              ({ userId, clientId }) =>
-                db
+        const revoked = yield* db
+          .select({
+            userId: oauthRefreshTokens.userId,
+            clientId: oauthRefreshTokens.clientId,
+          })
+          .from(oauthRefreshTokens)
+          .where(eq(oauthRefreshTokens.token, refreshToken))
+        yield* Effect.forEach(
+          revoked,
+          (connection) =>
+            sqlClient.withTransaction(
+              Effect.gen(function* () {
+                yield* lockConnection(connection)
+                yield* db
+                  .delete(oauthRefreshTokens)
+                  .where(
+                    and(
+                      eq(oauthRefreshTokens.userId, connection.userId),
+                      eq(oauthRefreshTokens.clientId, connection.clientId)
+                    )
+                  )
+                yield* db
                   .delete(oauthAccessTokens)
                   .where(
                     and(
-                      eq(oauthAccessTokens.userId, userId),
-                      eq(oauthAccessTokens.clientId, clientId)
+                      eq(oauthAccessTokens.userId, connection.userId),
+                      eq(oauthAccessTokens.clientId, connection.clientId)
                     )
-                  ),
-              { discard: true }
-            )
-          })
+                  )
+              })
+            ),
+          { discard: true }
         )
       }),
 
-      consumeRefreshToken: Effect.fn('OAuthRepository.consumeRefreshToken')(
-        function* (refreshToken: string) {
-          const rows = yield* db
-            .delete(oauthRefreshTokens)
-            .where(eq(oauthRefreshTokens.token, refreshToken))
-            .returning()
-          return pipe(Array.head(rows), Option.map(rowToRefreshToken))
+      rotateRefreshToken: Effect.fn('OAuthRepository.rotateRefreshToken')(
+        function* (used: string, { accessToken, refreshToken }: RotatedTokens) {
+          return yield* sqlClient.withTransaction(
+            Effect.gen(function* () {
+              yield* lockConnection(refreshToken)
+              const spent = yield* db
+                .update(oauthRefreshTokens)
+                .set({ rotatedAt: DateTime.toDateUtc(DateTime.nowUnsafe()) })
+                .where(
+                  and(
+                    eq(oauthRefreshTokens.token, used),
+                    isNull(oauthRefreshTokens.rotatedAt)
+                  )
+                )
+                .returning({ token: oauthRefreshTokens.token })
+              if (!Array.isArrayNonEmpty(spent)) {
+                return false
+              }
+              yield* saveAccessToken(accessToken)
+              yield* saveRefreshToken(refreshToken)
+              return true
+            })
+          )
         }
       ),
 

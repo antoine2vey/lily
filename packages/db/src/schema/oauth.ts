@@ -1,4 +1,5 @@
 import { users } from '@lily/db/schema/users'
+import { sql } from 'drizzle-orm'
 import {
   foreignKey,
   index,
@@ -56,22 +57,37 @@ export const oauthAccessTokens = pgTable('oauth_access_tokens', {
 
 /**
  * OAuth refresh tokens — long-lived tokens for automatic token renewal.
+ * A refresh sets `rotatedAt` on the token it spends and keeps the row until
+ * it expires, so a revoke of a spent token still ends its connection.
  */
-export const oauthRefreshTokens = pgTable('oauth_refresh_tokens', {
-  token: text('token').primaryKey(),
-  clientId: text('client_id')
-    .notNull()
-    .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  scopes: text('scopes').array().notNull(),
-  resource: text('resource'),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-})
+export const oauthRefreshTokens = pgTable(
+  'oauth_refresh_tokens',
+  {
+    token: text('token').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    scopes: text('scopes').array().notNull(),
+    resource: text('resource'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('oauth_refresh_tokens_user_id_client_id_idx').on(
+      table.userId,
+      table.clientId
+    ),
+    index('oauth_refresh_tokens_rotated_expires_at_idx')
+      .on(table.expiresAt)
+      .where(sql`${table.rotatedAt} IS NOT NULL`),
+  ]
+)
 
 /**
  * OAuth authorization codes — short-lived codes exchanged for tokens.

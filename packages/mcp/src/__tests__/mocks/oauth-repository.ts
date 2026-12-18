@@ -19,6 +19,7 @@ export const createInMemoryOAuthRepository = () => {
   let authCodes: AuthorizationCode[] = []
   let accessTokens: AccessToken[] = []
   let refreshTokens: RefreshToken[] = []
+  let rotatedRefreshTokens: RefreshToken[] = []
   let apiCredentials: ConnectionApiCredentials[] = []
 
   const replaceSession = (creds: ConnectionApiCredentials) => {
@@ -110,23 +111,35 @@ export const createInMemoryOAuthRepository = () => {
     revokeRefreshTokenGrant: (token) =>
       Effect.sync(() => {
         Option.map(
-          Array.findFirst(refreshTokens, (t) => t.token === token),
+          Array.findFirst(
+            Array.appendAll(refreshTokens, rotatedRefreshTokens),
+            (t) => t.token === token
+          ),
           (revoked) => {
-            refreshTokens = Array.filter(refreshTokens, (t) => t !== revoked)
-            accessTokens = Array.filter(
-              accessTokens,
-              (t) => !sameConnection(t, revoked)
-            )
+            const kept = (t: ConnectionKey) => !sameConnection(t, revoked)
+            refreshTokens = Array.filter(refreshTokens, kept)
+            rotatedRefreshTokens = Array.filter(rotatedRefreshTokens, kept)
+            accessTokens = Array.filter(accessTokens, kept)
           }
         )
       }),
 
-    consumeRefreshToken: (token) =>
-      Effect.sync(() => {
-        const found = Array.findFirst(refreshTokens, (t) => t.token === token)
-        refreshTokens = Array.filter(refreshTokens, (rt) => rt.token !== token)
-        return found
-      }),
+    rotateRefreshToken: (used, tokens) =>
+      Effect.sync(() =>
+        Option.match(
+          Array.findFirst(refreshTokens, (t) => t.token === used),
+          {
+            onNone: () => false,
+            onSome: (spent) => {
+              refreshTokens = Array.filter(refreshTokens, (t) => t !== spent)
+              rotatedRefreshTokens.push(spent)
+              accessTokens.push(tokens.accessToken)
+              refreshTokens.push(tokens.refreshToken)
+              return true
+            },
+          }
+        )
+      ),
 
     saveIssuedTokens: ({ accessToken, refreshToken, apiSession }) =>
       Effect.sync(() => {
@@ -169,6 +182,7 @@ export const createInMemoryOAuthRepository = () => {
       authCodes,
       accessTokens,
       refreshTokens,
+      rotatedRefreshTokens,
       apiCredentials,
     }),
   }

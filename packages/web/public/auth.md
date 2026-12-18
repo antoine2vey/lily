@@ -356,6 +356,6 @@ Content-Type: application/x-www-form-urlencoded
 token=<refresh_token>&token_type_hint=refresh_token
 ```
 
-The server answers 200 with an empty body, also for a token it does not know. `token_type_hint` is optional. The server revokes the token as either kind, whatever the hint says. Revoking the refresh token also ends the access tokens of that connection. Revoking only the access token leaves the refresh token valid.
+The server answers 200 with an empty body, also for a token it does not know. `token_type_hint` is optional. The server revokes the token as either kind, whatever the hint says. Revoking a refresh token ends its connection: every access and refresh token of that user and client stops working. That holds for a refresh token that a refresh already replaced, until it would have expired. Revoking only the access token leaves the refresh token valid.
 
 More about the server and its tools: https://withlily.app/en/mcp

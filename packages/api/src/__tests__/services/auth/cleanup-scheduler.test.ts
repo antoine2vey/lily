@@ -7,7 +7,12 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 const signInTables = () => {
-  const sweeps = { magicLinks: 0, refreshTokens: 0, oauthCodes: 0 }
+  const sweeps = {
+    magicLinks: 0,
+    refreshTokens: 0,
+    oauthCodes: 0,
+    mcpRotatedRefreshTokens: 0,
+  }
 
   const layer = Layer.mergeAll(
     Layer.mock(MagicLinkRepository, {
@@ -25,6 +30,10 @@ const signInTables = () => {
     Layer.mock(OAuthCodeRepository, {
       deleteExpired: Effect.sync(() => {
         sweeps.oauthCodes++
+        return 0
+      }),
+      deleteExpiredRotatedRefreshTokens: Effect.sync(() => {
+        sweeps.mcpRotatedRefreshTokens++
         return 0
       }),
     })
@@ -62,6 +71,7 @@ describe('auth-cleanup scheduler', () => {
       magicLinks: 3,
       refreshTokens: 3,
       oauthCodes: 3,
+      mcpRotatedRefreshTokens: 3,
     })
   })
 })
