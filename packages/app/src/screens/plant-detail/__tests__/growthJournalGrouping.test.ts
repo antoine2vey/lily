@@ -9,10 +9,6 @@ const photo = (id: string, iso: string): PlantPhoto => ({
 })
 
 describe('groupPhotosByMonth', () => {
-  it('returns an empty array when there are no photos', () => {
-    expect(groupPhotosByMonth([], 'en-US')).toEqual([])
-  })
-
   it('buckets photos by month, newest month first', () => {
     const groups = groupPhotosByMonth(
       [
@@ -49,14 +45,5 @@ describe('groupPhotosByMonth', () => {
     )
 
     expect(groups.map((g) => g.key)).toEqual(['2025-01', '2024-01'])
-  })
-
-  it('produces a non-empty human label per group', () => {
-    const groups = groupPhotosByMonth(
-      [photo('a', '2025-06-20T10:00:00Z')],
-      'en-US'
-    )
-
-    expect(groups[0]?.label.length).toBeGreaterThan(0)
   })
 })

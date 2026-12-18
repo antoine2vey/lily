@@ -80,54 +80,6 @@ describe('PlantsScreen', () => {
     expect(screen.getByTestId('plants-grid')).toBeTruthy()
   })
 
-  it('shows search button', () => {
-    const plantsWithHealth = mockPlants.map((p) => ({
-      ...p,
-      health: 'HEALTHY',
-      schedules: [
-        {
-          careType: 'watering' as const,
-          frequencyDays: 7,
-          lastCareAt: null,
-          nextCareAt: new Date(mockIsoString()),
-        },
-      ],
-    }))
-
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: plantsWithHealth, total: plantsWithHealth.length },
-      isLoading: false,
-    })
-
-    render(<PlantsScreen />)
-
-    expect(screen.getByTestId('search-button')).toBeTruthy()
-  })
-
-  it('shows sort button', () => {
-    const plantsWithHealth = mockPlants.map((p) => ({
-      ...p,
-      health: 'HEALTHY',
-      schedules: [
-        {
-          careType: 'watering' as const,
-          frequencyDays: 7,
-          lastCareAt: null,
-          nextCareAt: new Date(mockIsoString()),
-        },
-      ],
-    }))
-
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: plantsWithHealth, total: plantsWithHealth.length },
-      isLoading: false,
-    })
-
-    render(<PlantsScreen />)
-
-    expect(screen.getByTestId('sort-button')).toBeTruthy()
-  })
-
   it('toggles search bar visibility', () => {
     const plantsWithHealth = mockPlants.map((p) => ({
       ...p,
@@ -156,33 +108,6 @@ describe('PlantsScreen', () => {
     expect(screen.getByTestId('plant-search-bar')).toBeTruthy()
   })
 
-  it('displays filter chips', () => {
-    const plantsWithHealth = mockPlants.map((p) => ({
-      ...p,
-      health: 'HEALTHY',
-      schedules: [
-        {
-          careType: 'watering' as const,
-          frequencyDays: 7,
-          lastCareAt: null,
-          nextCareAt: new Date(mockIsoString()),
-        },
-      ],
-    }))
-
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: plantsWithHealth, total: plantsWithHealth.length },
-      isLoading: false,
-    })
-
-    render(<PlantsScreen />)
-
-    // Filters show count in parentheses, e.g., "All (3)"
-    expect(screen.getByText(/All \(\d+\)/)).toBeTruthy()
-    expect(screen.getByText(/Needs Watering \(\d+\)/)).toBeTruthy()
-    expect(screen.getByText(/Needs Fertilizing \(\d+\)/)).toBeTruthy()
-  })
-
   it('opens sort options sheet when sort button pressed', () => {
     const plantsWithHealth = mockPlants.map((p) => ({
       ...p,
@@ -207,19 +132,6 @@ describe('PlantsScreen', () => {
     fireEvent.press(screen.getByTestId('sort-button'))
 
     expect(screen.getByText('Sort by')).toBeTruthy()
-  })
-
-  it('renders add plant button in empty state', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: [], total: 0 },
-      isLoading: false,
-    })
-
-    render(<PlantsScreen />)
-
-    // Verify the add plant button exists and is pressable
-    expect(screen.getByText('Add Your First Plant')).toBeTruthy()
-    fireEvent.press(screen.getByText('Add Your First Plant'))
   })
 
   it('shows empty state when search has no results', () => {

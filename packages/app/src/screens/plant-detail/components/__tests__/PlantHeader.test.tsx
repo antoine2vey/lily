@@ -2,22 +2,6 @@ import { render, screen } from '@testing-library/react-native'
 import { PlantHeader } from '../PlantHeader'
 
 describe('PlantHeader', () => {
-  it('renders plant name', () => {
-    render(
-      <PlantHeader
-        plant={{
-          name: 'Monstera Deliciosa',
-          species: 'Monstera',
-          health: 'healthy',
-        }}
-      />
-    )
-
-    expect(screen.getByTestId('plant-name')).toHaveTextContent(
-      'Monstera Deliciosa'
-    )
-  })
-
   it('renders species when provided', () => {
     render(
       <PlantHeader

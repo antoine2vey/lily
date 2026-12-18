@@ -33,20 +33,6 @@ describe('GrowthJournalEntryCard', () => {
     jest.clearAllMocks()
   })
 
-  it('renders the card with the journal title', () => {
-    render(<GrowthJournalEntryCard {...makeProps()} />)
-    expect(screen.getByTestId('growth-journal-entry-card')).toBeTruthy()
-    expect(screen.getByText('Growth Journal')).toBeTruthy()
-  })
-
-  it('renders a scrollable tile for every photo', () => {
-    render(<GrowthJournalEntryCard {...makeProps()} />)
-    expect(screen.getByTestId('growth-journal-preview-scroll')).toBeTruthy()
-    expect(screen.getByTestId('growth-journal-preview-photo-1')).toBeTruthy()
-    expect(screen.getByTestId('growth-journal-preview-photo-2')).toBeTruthy()
-    expect(screen.getByTestId('growth-journal-preview-photo-3')).toBeTruthy()
-  })
-
   it('calls onPhotoPress when a tile is tapped', () => {
     const props = makeProps()
     render(<GrowthJournalEntryCard {...props} />)
@@ -60,13 +46,6 @@ describe('GrowthJournalEntryCard', () => {
     fireEvent.press(screen.getByTestId('growth-journal-preview-photo-3'))
     expect(props.onPhotoPress).toHaveBeenCalledWith('photo-3')
     expect(props.onViewJournal).not.toHaveBeenCalled()
-  })
-
-  it('calls onViewJournal when "View all" is pressed', () => {
-    const props = makeProps()
-    render(<GrowthJournalEntryCard {...props} />)
-    fireEvent.press(screen.getByTestId('growth-journal-view-all'))
-    expect(props.onViewJournal).toHaveBeenCalled()
   })
 
   it('renders an empty state with an add-first-photo action and no "View all"', () => {

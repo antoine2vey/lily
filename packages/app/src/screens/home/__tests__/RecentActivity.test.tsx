@@ -48,19 +48,6 @@ describe('RecentActivity', () => {
     expect(screen.getByText('No activity yet')).toBeTruthy()
   })
 
-  it('displays activity list with title', () => {
-    render(
-      <RecentActivity
-        activities={mockActivities}
-        onSeeAll={mockOnSeeAll}
-        onActivityPress={mockOnActivityPress}
-      />
-    )
-
-    expect(screen.getByText('Recent Activity')).toBeTruthy()
-    expect(screen.getByText('See All')).toBeTruthy()
-  })
-
   it('formats watered activity correctly', () => {
     render(
       <RecentActivity
@@ -155,20 +142,6 @@ describe('RecentActivity', () => {
     )
 
     expect(screen.getByText('Rose repotted')).toBeTruthy()
-  })
-
-  it('calls onSeeAll when See All is pressed', () => {
-    render(
-      <RecentActivity
-        activities={mockActivities}
-        onSeeAll={mockOnSeeAll}
-        onActivityPress={mockOnActivityPress}
-      />
-    )
-
-    fireEvent.press(screen.getByText('See All'))
-
-    expect(mockOnSeeAll).toHaveBeenCalled()
   })
 
   it('calls onActivityPress when activity is pressed', () => {

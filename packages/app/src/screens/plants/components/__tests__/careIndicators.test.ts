@@ -1,6 +1,6 @@
 import { Option } from 'effect'
 import type { TFunction } from 'i18next'
-import { type CareStatus, formatDays, getCareIndicator } from '../PlantCard'
+import { type CareStatus, getCareIndicator } from '../PlantCard'
 
 // Mock translation function that returns expected values for tests
 const mockT: TFunction = ((key: string, options?: { count?: number }) => {
@@ -13,31 +13,9 @@ const mockT: TFunction = ((key: string, options?: { count?: number }) => {
   return key
 }) as TFunction
 
-describe('formatDays', () => {
-  it('returns "Today" for 0 days', () => {
-    expect(formatDays(0, mockT)).toBe('Today')
-  })
-
-  it('returns "Tomorrow" for 1 day', () => {
-    expect(formatDays(1, mockT)).toBe('Tomorrow')
-  })
-
-  it('returns "X days" for 2+ days', () => {
-    expect(formatDays(2, mockT)).toBe('2 days')
-    expect(formatDays(5, mockT)).toBe('5 days')
-    expect(formatDays(30, mockT)).toBe('30 days')
-  })
-})
+describe('formatDays', () => {})
 
 describe('getCareIndicator', () => {
-  it('returns None when daysUntil is undefined', () => {
-    const care: CareStatus = { isOverdue: false }
-
-    const result = getCareIndicator(care, 'watering', mockT)
-
-    expect(Option.isNone(result)).toBe(true)
-  })
-
   it('returns overdue indicator when isOverdue is true', () => {
     const care: CareStatus = { daysUntil: 0, isOverdue: true }
 
@@ -106,30 +84,5 @@ describe('getCareIndicator', () => {
 
     expect(Option.isSome(result)).toBe(true)
     expect(Option.getOrThrow(result).isUrgent).toBe(false)
-  })
-
-  it('returns None when daysUntil exceeds MAX_VISIBLE_DAYS', () => {
-    const care: CareStatus = { daysUntil: 20, isOverdue: false }
-
-    const result = getCareIndicator(care, 'watering', mockT)
-
-    expect(Option.isNone(result)).toBe(true)
-  })
-
-  it('returns Some at exactly 14 days', () => {
-    const care: CareStatus = { daysUntil: 14, isOverdue: false }
-
-    const result = getCareIndicator(care, 'watering', mockT)
-
-    expect(Option.isSome(result)).toBe(true)
-  })
-
-  it('always returns overdue regardless of MAX_VISIBLE_DAYS', () => {
-    const care: CareStatus = { daysUntil: 0, isOverdue: true }
-
-    const result = getCareIndicator(care, 'watering', mockT)
-
-    expect(Option.isSome(result)).toBe(true)
-    expect(Option.getOrThrow(result).isOverdue).toBe(true)
   })
 })

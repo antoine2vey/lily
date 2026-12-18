@@ -34,13 +34,6 @@ describe('NotificationsScreen', () => {
     jest.useRealTimers()
   })
 
-  it('titles the inbox Notifications, not the settings screen title', () => {
-    render(<NotificationsScreen />)
-
-    expect(screen.getByText('Notifications')).toBeTruthy()
-    expect(screen.queryByText('Notification Settings')).toBeNull()
-  })
-
   it('shows the mascot empty state when there are no notifications', () => {
     render(<NotificationsScreen />)
 

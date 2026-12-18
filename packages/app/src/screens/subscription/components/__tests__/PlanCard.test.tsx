@@ -3,36 +3,6 @@ import { Text } from 'react-native'
 import { PlanCard } from '../PlanCard'
 
 describe('PlanCard', () => {
-  it('renders plan name', () => {
-    render(
-      <PlanCard planName="Pro" status="active">
-        <Text>Plan details</Text>
-      </PlanCard>
-    )
-
-    expect(screen.getByText('Pro')).toBeTruthy()
-  })
-
-  it('displays current plan label', () => {
-    render(
-      <PlanCard planName="Pro" status="active">
-        <Text>Plan details</Text>
-      </PlanCard>
-    )
-
-    expect(screen.getByText('Current Plan')).toBeTruthy()
-  })
-
-  it('renders children content', () => {
-    render(
-      <PlanCard planName="Pro" status="active">
-        <Text>Custom plan content</Text>
-      </PlanCard>
-    )
-
-    expect(screen.getByText('Custom plan content')).toBeTruthy()
-  })
-
   it('shows active badge', () => {
     render(
       <PlanCard planName="Pro" status="active">

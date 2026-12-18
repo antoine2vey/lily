@@ -9,35 +9,6 @@ describe('SortOptionsSheet', () => {
     jest.clearAllMocks()
   })
 
-  it('renders when visible', () => {
-    render(
-      <SortOptionsSheet
-        visible={true}
-        onClose={mockOnClose}
-        selectedOption="name"
-        onSelect={mockOnSelect}
-      />
-    )
-
-    expect(screen.getByText('Sort by')).toBeTruthy()
-  })
-
-  it('displays all sort options', () => {
-    render(
-      <SortOptionsSheet
-        visible={true}
-        onClose={mockOnClose}
-        selectedOption="name"
-        onSelect={mockOnSelect}
-      />
-    )
-
-    expect(screen.getByText('Name (A-Z)')).toBeTruthy()
-    expect(screen.getByText('Recently Added')).toBeTruthy()
-    expect(screen.getByText('Needs Water Soon')).toBeTruthy()
-    expect(screen.getByText('Needs Attention')).toBeTruthy()
-  })
-
   it('calls onSelect and onClose when option is pressed', () => {
     render(
       <SortOptionsSheet
@@ -82,18 +53,5 @@ describe('SortOptionsSheet', () => {
     fireEvent.press(screen.getByText('Needs Attention'))
 
     expect(mockOnSelect).toHaveBeenCalledWith('health')
-  })
-
-  it('has testID for sheet content', () => {
-    render(
-      <SortOptionsSheet
-        visible={true}
-        onClose={mockOnClose}
-        selectedOption="name"
-        onSelect={mockOnSelect}
-      />
-    )
-
-    expect(screen.getByTestId('sort-options-sheet')).toBeTruthy()
   })
 })

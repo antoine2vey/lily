@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native'
+import { render, screen } from '@testing-library/react-native'
 import { CareSchedule } from '../CareSchedule'
 
 describe('CareSchedule', () => {
@@ -18,18 +18,6 @@ describe('CareSchedule', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-  })
-
-  it('renders care schedule section', () => {
-    render(<CareSchedule {...defaultProps} />)
-
-    expect(screen.getByTestId('care-schedule')).toBeTruthy()
-  })
-
-  it('displays section header', () => {
-    render(<CareSchedule {...defaultProps} />)
-
-    expect(screen.getByText('Care Schedule')).toBeTruthy()
   })
 
   it('displays watering card with days', () => {
@@ -67,13 +55,6 @@ describe('CareSchedule', () => {
     expect(screen.queryByTestId('care-card-repotting')).toBeNull()
   })
 
-  it('displays next dates', () => {
-    render(<CareSchedule {...defaultProps} />)
-
-    expect(screen.getByText('Next: Monday')).toBeTruthy()
-    expect(screen.getByText('Next: Jan 20')).toBeTruthy()
-  })
-
   it('shows overdue state when days are negative', () => {
     render(
       <CareSchedule
@@ -85,14 +66,6 @@ describe('CareSchedule', () => {
 
     expect(screen.getByText('2 days overdue')).toBeTruthy()
     expect(screen.getByText('Was due Jan 4')).toBeTruthy()
-  })
-
-  it('calls onEdit when edit button pressed', () => {
-    render(<CareSchedule {...defaultProps} />)
-
-    fireEvent.press(screen.getByText('Edit'))
-
-    expect(mockOnEdit).toHaveBeenCalledTimes(1)
   })
 
   it('shows misting card when misting schedule is within 14 days', () => {

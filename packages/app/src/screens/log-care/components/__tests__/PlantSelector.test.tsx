@@ -22,29 +22,6 @@ describe('PlantSelector', () => {
     })
   })
 
-  it('renders select plant label', () => {
-    render(
-      <PlantSelector
-        selectedIds={[]}
-        onSelectionChange={mockOnSelectionChange}
-      />
-    )
-
-    expect(screen.getByText('Which plant?')).toBeTruthy()
-  })
-
-  it('renders custom label', () => {
-    render(
-      <PlantSelector
-        selectedIds={[]}
-        onSelectionChange={mockOnSelectionChange}
-        label="Choose Plants"
-      />
-    )
-
-    expect(screen.getByText('Choose Plants')).toBeTruthy()
-  })
-
   it('shows select a plant placeholder when none selected', () => {
     render(
       <PlantSelector

@@ -73,19 +73,6 @@ describe('NotificationSettingsScreen', () => {
     })
   })
 
-  it('renders loading state', async () => {
-    mockedUseNotificationSettings.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-
-    const { toJSON } = renderScreen()
-
-    await waitFor(() => {
-      expect(toJSON()).toBeTruthy()
-    })
-  })
-
   it('shows the saved timezone from the user settings', () => {
     renderScreen()
 

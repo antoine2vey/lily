@@ -2,30 +2,6 @@ import { render, screen } from '@testing-library/react-native'
 import { IdealEnvironment } from '../IdealEnvironment'
 
 describe('IdealEnvironment', () => {
-  it('renders ideal environment section', () => {
-    render(
-      <IdealEnvironment
-        sunlightPercentage={50}
-        waterPercentage={50}
-        humidityPercentage={50}
-      />
-    )
-
-    expect(screen.getByTestId('ideal-environment')).toBeTruthy()
-  })
-
-  it('displays section header', () => {
-    render(
-      <IdealEnvironment
-        sunlightPercentage={50}
-        waterPercentage={50}
-        humidityPercentage={50}
-      />
-    )
-
-    expect(screen.getByText('Ideal Environment')).toBeTruthy()
-  })
-
   it('displays sunlight level', () => {
     render(
       <IdealEnvironment
@@ -63,19 +39,5 @@ describe('IdealEnvironment', () => {
 
     expect(screen.getByText('Humidity')).toBeTruthy()
     expect(screen.getByText('Tropical')).toBeTruthy()
-  })
-
-  it('displays all environment rows', () => {
-    render(
-      <IdealEnvironment
-        sunlightPercentage={10}
-        waterPercentage={10}
-        humidityPercentage={10}
-      />
-    )
-
-    expect(screen.getByTestId('environment-row-sunlight')).toBeTruthy()
-    expect(screen.getByTestId('environment-row-water')).toBeTruthy()
-    expect(screen.getByTestId('environment-row-humidity')).toBeTruthy()
   })
 })

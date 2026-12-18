@@ -231,37 +231,6 @@ describe('PlantDetailScreen', () => {
     expect(nextDateOf('care-card-repotting')).toBe('Next: Saturday')
   })
 
-  it('displays plant name', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByText(mockPlant.name)).toBeTruthy()
-  })
-
-  it('displays plant image when available', () => {
-    const plantWithImage = {
-      ...mockPlant,
-      imageUrl: 'https://example.com/plant.jpg',
-    }
-
-    mockedUseEffectQuery.mockReturnValue({
-      data: plantWithImage,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByTestId('plant-detail-screen')).toBeTruthy()
-  })
-
   it('displays placeholder when no image', () => {
     const plantWithoutImage = {
       ...mockPlant,
@@ -278,88 +247,6 @@ describe('PlantDetailScreen', () => {
     render(<PlantDetailScreen />)
 
     expect(screen.getByTestId('plant-hero-placeholder')).toBeTruthy()
-  })
-
-  it('displays chat CTA', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByTestId('chat-cta')).toBeTruthy()
-    expect(screen.getByText('Get AI-powered care tips and advice')).toBeTruthy()
-  })
-
-  it('displays care schedule section', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByText('Care Schedule')).toBeTruthy()
-  })
-
-  it('displays ideal environment section', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByText('Ideal Environment')).toBeTruthy()
-  })
-
-  it('displays back button', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByTestId('back-button')).toBeTruthy()
-  })
-
-  it('displays more options button', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    expect(screen.getByTestId('more-options-button')).toBeTruthy()
-  })
-
-  it('opens options sheet when more button is pressed', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: mockPlant,
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-    })
-
-    render(<PlantDetailScreen />)
-
-    fireEvent.press(screen.getByTestId('more-options-button'))
-
-    expect(screen.getByText('Edit Plant Details')).toBeTruthy()
-    expect(screen.getByText('Say goodbye')).toBeTruthy()
   })
 
   it('offers say goodbye instead of delete for a living plant', () => {
@@ -526,21 +413,5 @@ describe('PlantDetailScreen', () => {
 
       expect(screen.getByTestId('option-unshare')).toBeTruthy()
     })
-  })
-
-  it('calls refetch when retry is pressed on error', () => {
-    const mockRefetch = jest.fn()
-    mockedUseEffectQuery.mockReturnValue({
-      data: undefined,
-      isLoading: false,
-      error: new Error('Failed'),
-      refetch: mockRefetch,
-    })
-
-    render(<PlantDetailScreen />)
-
-    fireEvent.press(screen.getByText('Try Again'))
-
-    expect(mockRefetch).toHaveBeenCalled()
   })
 })

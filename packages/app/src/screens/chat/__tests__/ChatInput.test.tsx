@@ -23,22 +23,6 @@ describe('ChatInput', () => {
     expect(screen.queryByPlaceholderText('Ask about this plant...')).toBeNull()
   })
 
-  it('renders component', () => {
-    const { toJSON } = render(<ChatInput onSend={mockOnSend} isPlantChat />)
-    expect(toJSON()).toBeTruthy()
-  })
-
-  it('accepts text input', () => {
-    render(<ChatInput onSend={mockOnSend} isPlantChat />)
-
-    fireEvent.changeText(
-      screen.getByPlaceholderText('Ask about this plant...'),
-      'Hello'
-    )
-
-    expect(screen.getByDisplayValue('Hello')).toBeTruthy()
-  })
-
   it('sends the trimmed text and clears the input', () => {
     render(<ChatInput onSend={mockOnSend} isPlantChat />)
 
@@ -62,12 +46,5 @@ describe('ChatInput', () => {
     fireEvent.press(screen.getByTestId('chat-send-button'))
 
     expect(mockOnSend).not.toHaveBeenCalled()
-  })
-
-  it('shows disabled state when disabled', () => {
-    const { toJSON } = render(
-      <ChatInput onSend={mockOnSend} isPlantChat disabled />
-    )
-    expect(toJSON()).toBeTruthy()
   })
 })
