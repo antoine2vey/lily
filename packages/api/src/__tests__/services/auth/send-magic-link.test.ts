@@ -21,7 +21,7 @@ import {
 import { verifyMagicLink } from '@lily/api/services/auth/endpoints/verify-magic-link'
 import { RATE_LIMITS } from '@lily/api/services/rate-limiter/service'
 import { failureOf } from '@lily/shared/testing'
-import { Array, Effect, Exit, Layer, Option } from 'effect'
+import { Array, Effect, Exit, Layer, Logger, Option } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 describe('sendMagicLink', () => {
@@ -161,6 +161,55 @@ describe('sendMagicLink', () => {
         ).pipe(Effect.provide(layer))
       )
       expect(Exit.isSuccess(fromOwner)).toBe(true)
+    })
+
+    it('counts no requests that name no client address against one shared limit', async () => {
+      const layer = createTestLayer()
+
+      for (let i = 0; i <= RATE_LIMITS.MAGIC_LINK_PER_IP.maxRequests; i++) {
+        const exit = await runExitWithConfig(
+          sendMagicLink({ email: `user${i}@example.com` }, {}).pipe(
+            Effect.provide(layer)
+          )
+        )
+        expect(Exit.isSuccess(exit), `sign-in ${i + 1}`).toBe(true)
+      }
+    })
+
+    it('warns once per process when a request names no client address', async () => {
+      vi.resetModules()
+      const fresh = await import(
+        '@lily/api/services/auth/endpoints/send-magic-link'
+      )
+      const warnings: Array<unknown> = []
+      const layer = Layer.mergeAll(
+        createTestLayer(),
+        Layer.succeed(fresh.MagicLinkConfig, {
+          disableVerification: false,
+          reviewerEmails: [],
+        }),
+        Logger.layer([
+          Logger.make(({ logLevel, message }) => {
+            if (logLevel === 'Warn') warnings.push(message)
+          }),
+        ])
+      )
+
+      for (const [email, headers] of [
+        ['a@example.com', {}],
+        ['b@example.com', {}],
+        ['c@example.com', fromIp('198.51.100.23')],
+      ] as const) {
+        await runWithConfig(
+          fresh.sendMagicLink({ email }, headers).pipe(Effect.provide(layer))
+        )
+      }
+
+      expect(warnings).toEqual([
+        [
+          'POST /auth/magic-link got no client address (x-real-ip), so sign-in links count only against the limits of their email',
+        ],
+      ])
     })
   })
 

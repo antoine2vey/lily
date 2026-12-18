@@ -30,4 +30,4 @@ The terms `@lily/shared` defines for itself: its entry point, notification topic
 - [packages/api/CONTEXT.md](../api/CONTEXT.md) owns the concepts most schemas here are named after. It defines [care day, today](../api/CONTEXT.md#time), care type, [care status](../api/CONTEXT.md#care-status), [reminders](../api/CONTEXT.md#reminders), the [canopy](../api/CONTEXT.md#canopy), delegation and vacation under [absence](../api/CONTEXT.md#absence), and the plant itself. `src/domains/care/` implements the care day, care type and care status rules in code, and the api reads them from there.
 - The app and admin bundle the client-safe entry. The app decodes most API responses with its schemas through `HttpApiClient`. A few calls skip it, such as multipart uploads and the chat stream.
 - The db builds its `notification_type` enum from `NOTIFICATION_TOPICS` in `packages/db/src/schema/enums.ts`.
-- The mcp server imports the schemas and `clientIp`.
+- The mcp server imports the schemas and `clientAddress`.

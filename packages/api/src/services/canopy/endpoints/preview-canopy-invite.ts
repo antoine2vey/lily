@@ -10,8 +10,18 @@ import {
   type CanopyInvitePreview,
   isFuture,
 } from '@lily/shared'
-import { clientIp } from '@lily/shared/services/http/client-ip'
-import { DateTime, Effect } from 'effect'
+import { clientAddress } from '@lily/shared/services/http/client-ip'
+import { DateTime, Effect, Option } from 'effect'
+
+// Once per process, so a deployment whose edge sets no `x-real-ip` says so
+// without a line per preview.
+const warnNoAddress = Effect.runSync(
+  Effect.cached(
+    Effect.logWarning(
+      'POST /canopy-invites/preview got no client address (x-real-ip), so previews count only against the limit of their token'
+    )
+  )
+)
 
 export const previewCanopyInvite = Effect.fn(
   'CanopyService.previewCanopyInvite'
@@ -24,10 +34,14 @@ export const previewCanopyInvite = Effect.fn(
 ) {
   const rateLimiter = yield* RateLimiterService
   const repo = yield* CanopyRepository
-  yield* rateLimiter.checkRateLimit(
-    `canopy-invite-preview:${clientIp(headers)}`,
-    RATE_LIMITS.CANOPY_INVITE_PREVIEW
-  )
+  yield* Option.match(clientAddress(headers), {
+    onNone: () => warnNoAddress,
+    onSome: (address) =>
+      rateLimiter.checkRateLimit(
+        `canopy-invite-preview:${address}`,
+        RATE_LIMITS.CANOPY_INVITE_PREVIEW
+      ),
+  })
   yield* rateLimiter.checkRateLimit(
     `canopy-invite-preview:token:${hashInviteToken(token)}`,
     RATE_LIMITS.CANOPY_INVITE_PREVIEW

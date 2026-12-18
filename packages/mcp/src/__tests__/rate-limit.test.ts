@@ -6,13 +6,14 @@ import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
 import { ApiSessionRenewals } from '@lily/mcp/auth/resolve-user'
 import { MiddlewareLayer } from '@lily/mcp/middleware'
 import { OpenApiRoute } from '@lily/mcp/openapi'
-import { Clock, ConfigProvider, Effect, Layer } from 'effect'
+import { Clock, ConfigProvider, Effect, Layer, Logger } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const SERVER_URL = 'http://localhost:3001'
 const clock = Effect.runSync(Effect.scoped(TestClock.make()))
+const warnings: Array<unknown> = []
 const advance = (seconds: number) =>
   Effect.runPromise(clock.adjust(`${seconds} seconds`))
 
@@ -36,7 +37,14 @@ const { handler, dispose } = HttpRouter.toWebHandler(
         ConfigProvider.fromUnknown({ MCP_SERVER_URL: SERVER_URL })
       )
     ),
-    Layer.provideMerge(Layer.succeed(Clock.Clock, clock))
+    Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+    Layer.provideMerge(
+      Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          if (logLevel === 'Warn') warnings.push(message)
+        }),
+      ])
+    )
   ),
   { disableLogger: true }
 )
@@ -187,5 +195,23 @@ describe('the discovery rate limit', () => {
     const restored = await get('/.well-known/mcp.json', address)
     expect(restored.status).toBe(200)
     expect(restored.headers.get('ratelimit')).toBe('"discovery";a=119;w=60')
+  })
+})
+
+describe('a request that names no client address', () => {
+  it('is never counted, so it gets no 429 and no RateLimit fields, and is warned about once', async () => {
+    for (let request = 1; request <= 130; request++) {
+      const response = await handler(
+        new Request(`${SERVER_URL}/.well-known/mcp.json`)
+      )
+      expect(response.status, `request ${request}`).toBe(200)
+      expect(response.headers.get('ratelimit')).toBeNull()
+      expect(response.headers.get('ratelimit-policy')).toBeNull()
+    }
+    expect(warnings).toEqual([
+      [
+        'discovery got no client address (x-real-ip), so requests with none are not counted',
+      ],
+    ])
   })
 })

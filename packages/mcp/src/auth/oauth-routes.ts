@@ -8,12 +8,12 @@ import { RedirectUri } from '@lily/mcp/auth/redirect-uri'
 import { resourceOf } from '@lily/mcp/auth/resource'
 import { McpServerUrl } from '@lily/mcp/config'
 import {
+  countByAddress,
   databaseRateLimitOutcome,
   RATE_LIMIT_POLICIES,
-  rateLimitKey,
 } from '@lily/mcp/rate-limit'
 import { SCOPES_SUPPORTED } from '@lily/shared/auth'
-import { DateTime, Effect, Layer, Schema } from 'effect'
+import { DateTime, Effect, Layer, Option, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 export const ClientRegistrationBody = Schema.Struct({
@@ -133,15 +133,16 @@ export const OAuthRoutes = Layer.mergeAll(
       const repo = yield* OAuthRepository
 
       const policy = RATE_LIMIT_POLICIES.registration
-      const attempt = yield* repo.countAttempt(
-        rateLimitKey(policy, request),
-        policy.windowSeconds
+      const counted = yield* countByAddress('registration', request, (key) =>
+        Effect.gen(function* () {
+          const attempt = yield* repo.countAttempt(key, policy.windowSeconds)
+          return databaseRateLimitOutcome(policy, attempt, yield* DateTime.now)
+        })
       )
-      const { exceeded, headers } = databaseRateLimitOutcome(
-        policy,
-        attempt,
-        yield* DateTime.now
-      )
+      const { exceeded, headers } = Option.getOrElse(counted, () => ({
+        exceeded: false,
+        headers: {},
+      }))
       if (exceeded) {
         return yield* HttpServerResponse.json(
           {

@@ -85,7 +85,12 @@ const validParams = {
 
 const authorize = (params: Record<string, string>) =>
   handler(
-    new Request(`${SERVER_URL}/oauth/authorize?${new URLSearchParams(params)}`)
+    new Request(
+      `${SERVER_URL}/oauth/authorize?${new URLSearchParams(params)}`,
+      {
+        headers: { 'x-real-ip': '198.51.100.1' },
+      }
+    )
   )
 
 const without = (key: keyof typeof validParams) =>

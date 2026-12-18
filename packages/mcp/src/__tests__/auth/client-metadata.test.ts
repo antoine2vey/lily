@@ -17,6 +17,7 @@ import type { ResolvedAddress } from '@lily/mcp/pinned-https'
 import { SCOPES_SUPPORTED } from '@lily/shared/auth'
 import { defectOf, failureOf } from '@lily/shared/testing'
 import {
+  Array as Arr,
   ConfigProvider,
   DateTime,
   Duration,
@@ -824,6 +825,40 @@ describe('authorization request with a metadata document client_id', () => {
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(network.requests).toHaveLength(1)
       expect([...repository.counts.values()]).toEqual([1])
+    })
+
+    it('counts no fetch for a request that names no client address, and warns once', async () => {
+      const repository = countingRepository()
+      const network = echo()
+      const warnings: unknown[] = []
+      const capture = Logger.make(({ logLevel, message }) => {
+        if (logLevel === 'Warn') warnings.push(message)
+      })
+      const unaddressed = HttpServerRequest.fromWeb(
+        new Request('http://localhost:3001/oauth/authorize')
+      )
+
+      const exit = await authorizeAll(
+        Effect.forEach(Arr.range(1, 31), (n) =>
+          parseAuthorizationRequest(new URLSearchParams(forDocument(n))).pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              unaddressed
+            )
+          )
+        ).pipe(Effect.provide(Logger.layer([capture]))),
+        network,
+        repository
+      )
+
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(network.lookups).toHaveLength(31)
+      expect(repository.counts.size).toBe(0)
+      expect(warnings).toEqual([
+        [
+          'client-metadata-fetch got no client address (x-real-ip), so requests with none are not counted',
+        ],
+      ])
     })
   })
 

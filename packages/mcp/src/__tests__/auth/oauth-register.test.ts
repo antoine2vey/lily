@@ -3,7 +3,7 @@ import { ClientMetadata } from '@lily/mcp/auth/client-metadata'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthRoutes } from '@lily/mcp/auth/oauth-routes'
 import { OAuthServiceLive } from '@lily/mcp/auth/oauth-service'
-import { Clock, ConfigProvider, DateTime, Effect, Layer } from 'effect'
+import { Clock, ConfigProvider, DateTime, Effect, Layer, Logger } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -14,7 +14,9 @@ const clock = Effect.runSync(Effect.scoped(TestClock.make()))
 await Effect.runPromise(clock.setTime(NOW))
 
 let attempts = 0
+let counted = 0
 let windowAgeSeconds = 20 * 60
+const warnings: Array<unknown> = []
 
 const { handler, dispose } = HttpRouter.toWebHandler(
   OAuthRoutes.pipe(
@@ -24,9 +26,14 @@ const { handler, dispose } = HttpRouter.toWebHandler(
         Layer.provideMerge(
           Layer.mock(OAuthRepository)({
             countAttempt: () =>
-              Effect.succeed({
-                count: attempts,
-                windowStart: DateTime.makeUnsafe(NOW - windowAgeSeconds * 1000),
+              Effect.sync(() => {
+                counted++
+                return {
+                  count: attempts,
+                  windowStart: DateTime.makeUnsafe(
+                    NOW - windowAgeSeconds * 1000
+                  ),
+                }
               }),
           })
         )
@@ -38,18 +45,28 @@ const { handler, dispose } = HttpRouter.toWebHandler(
         ConfigProvider.fromUnknown({ MCP_SERVER_URL: SERVER_URL })
       )
     ),
-    Layer.provideMerge(Layer.succeed(Clock.Clock, clock))
+    Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+    Layer.provideMerge(
+      Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          if (logLevel === 'Warn') warnings.push(message)
+        }),
+      ])
+    )
   ),
   { disableLogger: true }
 )
 
 afterAll(dispose)
 
-const register = (body: string) =>
+const register = (
+  body: string,
+  address: Record<string, string> = { 'x-real-ip': '198.51.100.1' }
+) =>
   handler(
     new Request(`${SERVER_URL}/oauth/register`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...address },
       body,
     })
   )
@@ -113,6 +130,25 @@ describe('POST /oauth/register', () => {
 
     expect(response.headers.get('retry-after')).toBe('1')
     expect(response.headers.get('ratelimit')).toBe('"oauth-register";a=0;w=1')
+  })
+
+  it('counts no registration that names no client address, and warns once', async () => {
+    attempts = 301
+    counted = 0
+    const first = await register('{}', {})
+    const second = await register('{}', {})
+
+    expect(counted).toBe(0)
+    for (const response of [first, second]) {
+      expect(response.status).toBe(400)
+      expect(response.headers.get('ratelimit')).toBeNull()
+      expect(response.headers.get('ratelimit-policy')).toBeNull()
+    }
+    expect(warnings).toEqual([
+      [
+        'oauth-register got no client address (x-real-ip), so requests with none are not counted',
+      ],
+    ])
   })
 })
 
