@@ -13,12 +13,37 @@ const runWith = (env: Record<string, string>) =>
 
 describe('MCP config', () => {
   describe('McpServerUrl', () => {
-    it('should strip trailing slash', async () => {
-      const result = await McpServerUrl.pipe(
-        runWith({ MCP_SERVER_URL: 'https://mcp.example.com/' }),
-        Effect.runPromise
+    const serverUrl = (env: Record<string, string>) =>
+      McpServerUrl.pipe(runWith(env), Effect.runPromiseExit)
+
+    it('is the local server when not set', async () => {
+      expect(await serverUrl({})).toEqual(Exit.succeed('http://localhost:3001'))
+    })
+
+    it.each([
+      ['a trailing slash', 'https://mcp.example/', 'https://mcp.example'],
+      ['a non-ASCII host', 'https://mcp.éxample', 'https://mcp.xn--xample-9ua'],
+      ['the default port', 'https://mcp.example:443', 'https://mcp.example'],
+      ['a port', 'http://127.0.0.1:3001', 'http://127.0.0.1:3001'],
+    ])('loads a URL with %s as its origin', async (_, value, origin) => {
+      expect(await serverUrl({ MCP_SERVER_URL: value })).toEqual(
+        Exit.succeed(origin)
       )
-      expect(result).toBe('https://mcp.example.com')
+    })
+
+    it.each([
+      ['a quote', 'https://mcp.example/"'],
+      ['a path', 'https://mcp.example/mcp'],
+      ['a query', 'https://mcp.example?x=1'],
+      ['a fragment', 'https://mcp.example#top'],
+      ['credentials', 'https://u:p@mcp.example'],
+      ['another protocol', 'ftp://mcp.example'],
+      ['no protocol', 'mcp.example'],
+    ])('refuses a value with %s, naming MCP_SERVER_URL', async (_, value) => {
+      const error = failureOf(await serverUrl({ MCP_SERVER_URL: value }))
+
+      expect(error).toBeInstanceOf(Config.ConfigError)
+      expect(`${error}`).toContain('MCP_SERVER_URL')
     })
   })
 

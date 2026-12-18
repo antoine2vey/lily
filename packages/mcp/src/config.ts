@@ -10,14 +10,52 @@ import {
   String,
 } from 'effect'
 
-const stripTrailingSlash = (s: string) =>
-  pipe(s, String.endsWith('/')) ? s.slice(0, -1) : s
-
 export const McpPort = Config.Int('MCP_PORT').pipe(Config.withDefault(3001))
 
-export const McpServerUrl = Config.NonEmptyString('MCP_SERVER_URL').pipe(
-  Config.withDefault('http://localhost:3001'),
-  Config.map(stripTrailingSlash)
+const refusedIf = (refused: boolean, why: string) =>
+  refused ? Option.some(why) : Option.none()
+
+const ORIGIN_CHECKS: ReadonlyArray<(url: URL) => Option.Option<string>> = [
+  ({ protocol }) =>
+    refusedIf(
+      protocol !== 'http:' && protocol !== 'https:',
+      `has the protocol ${protocol}`
+    ),
+  ({ username, password }) =>
+    refusedIf(username !== '' || password !== '', 'has credentials'),
+  ({ pathname }) => refusedIf(pathname !== '/', 'has a path'),
+  ({ search }) => refusedIf(search !== '', 'has a query'),
+  ({ hash }) => refusedIf(hash !== '', 'has a fragment'),
+]
+
+const ServerOrigin = Schema.URLFromString.check(
+  Schema.makeFilter((url) =>
+    Option.match(
+      Array.findFirst(ORIGIN_CHECKS, (check) => check(url)),
+      {
+        onNone: () => true,
+        onSome: (why) =>
+          `MCP_SERVER_URL ${why}. Write an http or https origin such as https://mcp.example, with no path, query, fragment or credentials.`,
+      }
+    )
+  )
+).pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transform({
+      decode: (url) => url.origin,
+      encode: (origin) => new URL(origin),
+    })
+  )
+)
+
+/**
+ * The origin clients reach this server at, in ASCII and without a trailing
+ * slash. Routes are absolute, so a value with a path, a query, a fragment or
+ * credentials is refused.
+ */
+export const McpServerUrl = Config.schema(ServerOrigin, 'MCP_SERVER_URL').pipe(
+  Config.withDefault('http://localhost:3001')
 )
 
 export const McpAllowedOrigins = Config.String('MCP_ALLOWED_ORIGINS').pipe(
@@ -37,9 +75,6 @@ interface FileHostParts {
   readonly name: string
   readonly port: Option.Option<string>
 }
-
-const refusedIf = (refused: boolean, why: string) =>
-  refused ? Option.some(why) : Option.none()
 
 const labelRefusal = (label: string) =>
   Match.value(label).pipe(

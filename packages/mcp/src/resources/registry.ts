@@ -60,7 +60,7 @@ export const resourceScope = (name: ResourceName): Option.Option<Scope> =>
 
 // The options and the leading slash of `makeUriMatcher` in effect/ai
 // McpServer, which gives each template its own router.
-const templateMatchers = Array.map(
+export const templateMatchers = Array.map(
   Record.toEntries<ResourceTemplateName, ResourceTemplate>(RESOURCE_TEMPLATES),
   ([name, { route }]) => {
     const matcher = FindMyWay.make<ResourceTemplateName>({
@@ -69,7 +69,11 @@ const templateMatchers = Array.map(
       caseSensitive: true,
     })
     matcher.on('GET', `/${route}`, name)
-    return { name, matcher }
+    return (uri: string): Option.Option<ResourceRoute> =>
+      pipe(
+        Option.fromNullishOr(matcher.find('GET', `/${uri}`)),
+        Option.map(({ params }) => ({ name, params }))
+      )
   }
 )
 
@@ -81,12 +85,7 @@ const fixedRoute = (uri: string): Option.Option<ResourceRoute> =>
   )
 
 const templateRoute = (uri: string): Option.Option<ResourceRoute> =>
-  Array.findFirst(templateMatchers, ({ name, matcher }) =>
-    pipe(
-      Option.fromNullishOr(matcher.find('GET', `/${uri}`)),
-      Option.map(({ params }) => ({ name, params }))
-    )
-  )
+  Array.findFirst(templateMatchers, (match) => match(uri))
 
 /**
  * The resource a `resources/read` URI names, in the order the server looks
