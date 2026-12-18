@@ -1,5 +1,5 @@
 import { problemResponse } from '@lily/mcp/problem'
-import { clientIp } from '@lily/shared/services/http/client-ip'
+import { clientAddress } from '@lily/shared/services/http/client-ip'
 import {
   Clock,
   DateTime,
@@ -8,6 +8,7 @@ import {
   HashMap,
   Option,
   pipe,
+  Record,
   Ref,
 } from 'effect'
 import {
@@ -107,14 +108,36 @@ export const RATE_LIMIT_HEADER_NAMES = [
   'Retry-After',
 ] as const
 
-export const rateLimitKey = (
-  policy: RateLimitPolicy,
-  request: HttpServerRequest.HttpServerRequest
-) =>
-  `${policy.name}:${clientIp({
-    'x-real-ip': request.headers['x-real-ip'],
-    'cf-connecting-ip': request.headers['cf-connecting-ip'],
-  })}`
+const warnNoAddress = Record.map(RATE_LIMIT_POLICIES, (policy) =>
+  Effect.runSync(
+    Effect.cached(
+      Effect.logWarning(
+        `${policy.name} got no client address (x-real-ip), so requests with none are not counted`
+      )
+    )
+  )
+)
+
+/**
+ * A request that names no client address is not counted, since one key shared
+ * by all of them would let one caller lock the others out.
+ */
+export const countByAddress = <A, E, R>(
+  name: RateLimitPolicyName,
+  request: HttpServerRequest.HttpServerRequest,
+  count: (key: string) => Effect.Effect<A, E, R>
+): Effect.Effect<Option.Option<A>, E, R> =>
+  Option.match(
+    clientAddress({
+      'x-real-ip': request.headers['x-real-ip'],
+      'cf-connecting-ip': request.headers['cf-connecting-ip'],
+    }),
+    {
+      onNone: () => Effect.as(warnNoAddress[name], Option.none()),
+      onSome: (address) =>
+        Effect.asSome(count(`${RATE_LIMIT_POLICIES[name].name}:${address}`)),
+    }
+  )
 
 export const rateLimitOutcome = (
   policy: RateLimitPolicy,
@@ -223,8 +246,8 @@ export const makeDiscoveryRateLimit = (serverUrl: string) =>
     ) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const counted = yield* count(
-          rateLimitKey(RATE_LIMIT_POLICIES.discovery, request)
+        const counted = Option.flatten(
+          yield* countByAddress('discovery', request, count)
         )
         if (Option.isNone(counted)) {
           return yield* app

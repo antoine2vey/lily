@@ -15,7 +15,7 @@ import type { RateLimitExceededError } from '@lily/api/services/rate-limiter/err
 import type { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import { AuthError, type LanguageCode } from '@lily/shared'
 import type { MagicLinkRequest, MagicLinkSentResponse } from '@lily/shared/auth'
-import { clientIp } from '@lily/shared/services/http/client-ip'
+import { clientAddress } from '@lily/shared/services/http/client-ip'
 import {
   Array,
   Config,
@@ -64,6 +64,16 @@ export const MagicLinkConfigLive = Layer.effect(
   })
 )
 
+// Once per process, so a deployment whose edge sets no `x-real-ip` says so
+// without a line per sign-in.
+const warnNoAddress = Effect.runSync(
+  Effect.cached(
+    Effect.logWarning(
+      'POST /auth/magic-link got no client address (x-real-ip), so sign-in links count only against the limits of their email'
+    )
+  )
+)
+
 const emailNotSent = (language: LanguageCode) =>
   new AuthError({
     message: Match.value(language).pipe(
@@ -103,7 +113,10 @@ export const sendMagicLink = (
 
     // The client IP is checked first, so a source over its limit is turned
     // away before it can spend the address's own quota.
-    yield* checkMagicLinkAddressLimit(clientIp(headers))
+    yield* Option.match(clientAddress(headers), {
+      onNone: () => warnNoAddress,
+      onSome: checkMagicLinkAddressLimit,
+    })
     yield* checkMagicLinkEmailLimits(normalized)
 
     const { token } = yield* createMagicLinkToken(normalized)

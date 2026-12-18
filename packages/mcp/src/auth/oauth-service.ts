@@ -11,9 +11,9 @@ import {
   OAuthRepository,
 } from '@lily/mcp/auth/oauth-repository'
 import {
+  countByAddress,
   databaseRateLimitOutcome,
   RATE_LIMIT_POLICIES,
-  rateLimitKey,
 } from '@lily/mcp/rate-limit'
 import {
   Array,
@@ -195,21 +195,20 @@ export const OAuthServiceLive = Layer.effect(
     const countDocumentFetch = (
       requester: HttpServerRequest.HttpServerRequest
     ) =>
-      Effect.gen(function* () {
-        const policy = RATE_LIMIT_POLICIES.documentFetch
-        const attempt = yield* repo.countAttempt(
-          rateLimitKey(policy, requester),
-          policy.windowSeconds
-        )
-        const { exceeded, headers } = databaseRateLimitOutcome(
-          policy,
-          attempt,
-          yield* DateTime.now
-        )
-        if (exceeded) {
-          return yield* new TooManyDocumentFetches({ headers })
-        }
-      })
+      countByAddress('documentFetch', requester, (key) =>
+        Effect.gen(function* () {
+          const policy = RATE_LIMIT_POLICIES.documentFetch
+          const attempt = yield* repo.countAttempt(key, policy.windowSeconds)
+          const { exceeded, headers } = databaseRateLimitOutcome(
+            policy,
+            attempt,
+            yield* DateTime.now
+          )
+          if (exceeded) {
+            return yield* new TooManyDocumentFetches({ headers })
+          }
+        })
+      )
 
     const refuseDocument = (
       clientId: string,

@@ -63,12 +63,3 @@ export const clientAddress = (headers: {
         : peer
     )
   )
-
-/**
- * `clientAddress`, with every request that has none counted as the one
- * address `unknown`.
- */
-export const clientIp = (headers: {
-  readonly 'x-real-ip'?: string | undefined
-  readonly 'cf-connecting-ip'?: string | undefined
-}): string => Option.getOrElse(clientAddress(headers), () => 'unknown')
