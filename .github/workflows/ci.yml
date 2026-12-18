@@ -147,14 +147,16 @@ jobs:
         run: ${{ matrix.run }}
 
   models:
-    name: Quint models (${{ matrix.shard }}/3)
+    name: Quint models (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.models == 'true' && needs.changes.outputs.pr_run == ''
-    runs-on: ubuntu-latest
+    # The checks run one per processor. The four processors of the arm64
+    # runner are four cores, and those of the x64 runner are two.
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       # Quint fetches its evaluator through the GitHub API without a token,
@@ -165,8 +167,12 @@ jobs:
       - uses: actions/cache@v6
         id: evaluator
         with:
-          path: ~/.quint/rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}
-          key: quint-${{ steps.quint.outputs.QUINT_VERSION }}-rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+          # ~/.npm/_npx holds the Quint that npx installs, so npx finds it
+          # there and downloads nothing.
+          path: |
+            ~/.quint/rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}
+            ~/.npm/_npx
+          key: quint-${{ steps.quint.outputs.QUINT_VERSION }}-npx-rust-evaluator-${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - name: Fetch the Quint evaluator with a token
         if: steps.evaluator.outputs.cache-hit != 'true'
         env:
@@ -174,7 +180,7 @@ jobs:
           EVALUATOR: ${{ steps.quint.outputs.QUINT_EVALUATOR_VERSION }}
         run: |
           dir=~/.quint/rust-evaluator-$EVALUATOR
-          asset=quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
+          asset=quint_evaluator-$(uname -m)-unknown-linux-gnu.tar.gz
           mkdir -p "$dir"
           gh release download "evaluator/$EVALUATOR" --repo quint-co/quint --pattern "$asset" --dir "$RUNNER_TEMP"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$dir"
@@ -182,7 +188,7 @@ jobs:
       - name: Check each model gives its expected verdict
         timeout-minutes: 10
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/4
         run: bash scripts/check-models.sh
 
   docs:

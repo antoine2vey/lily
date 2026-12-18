@@ -14,9 +14,11 @@
 # another one can replay its traces: seeds 0x1, 0x11 and 0xff all find the
 # violation of la_cooldown10h in the same trace. To sample other traces, move
 # the seed by more than the draws of one run.
-# SHARD=k/n checks every nth line of the list from the kth, so CI spreads the
-# lines over runners. A module's scenario tests run with the first line that
-# names it.
+# SHARD=k/n runs the kth of n shares of the checks, so CI spreads them over
+# runners. A check is the run of one line, or the scenario tests of one module.
+# A run that must hold samples every trace, so it weighs about ten of the
+# other checks, and more with more invariants. The heaviest check goes first,
+# each to the share that weighs least so far.
 # Usage: [JOBS=n] [SHARD=k/n] scripts/check-models.sh [file.qnt]
 set -euo pipefail
 
@@ -173,7 +175,7 @@ start() {
 	print_finished
 }
 
-# Prints the reports in list order, each as soon as every check before it is done.
+# Prints the reports in the order the checks started, each as soon as every check before it is done.
 print_finished() {
 	while [ "$printed" -lt "$started" ] && [ -e "$tmp/$printed.done" ]; do
 		print_next
@@ -190,24 +192,40 @@ only=${1:-}
 ran=0
 
 tested=' '
-line=0
+checks=''
+count=0
 
 while read -r file module invariants verdict _; do
 	[ -n "$file" ] || continue
 	[ -z "$only" ] || [ "$only" = "$file" ] || continue
 	ran=$((ran + 1))
-	mine=$((line % shard_count == shard_index))
-	line=$((line + 1))
-	if ((mine)) && [ "$verdict" != scenarios ]; then
-		start check_verdict "$file" "$module" "$invariants" "$verdict"
+	if [ "$verdict" != scenarios ]; then
+		weight=1
+		if [ "$verdict" = holds ]; then
+			commas=${invariants//[^,]/}
+			weight=$((9 + ${#commas}))
+		fi
+		checks+="$weight $count check_verdict $file $module $invariants $verdict"$'\n'
+		count=$((count + 1))
 	fi
 
 	case "$tested" in *" $file:$module "*) continue ;; esac
 	tested="$tested$file:$module "
-	if ((mine)); then
-		start check_scenarios "$file" "$module"
-	fi
+	checks+="1 $count check_scenarios $file $module"$'\n'
+	count=$((count + 1))
 done <<<"$MODELS"
+
+weights=()
+for ((shard = 0; shard < shard_count; shard++)); do weights[shard]=0; done
+while read -r weight _ check; do
+	[ -n "$weight" ] || continue
+	least=0
+	for ((shard = 1; shard < shard_count; shard++)); do
+		if ((weights[shard] < weights[least])); then least=$shard; fi
+	done
+	weights[least]=$((weights[least] + weight))
+	[ "$least" -ne "$shard_index" ] || start $check
+done < <(sort -k1,1nr -k2,2n <<<"$checks")
 while [ "$printed" -lt "$started" ]; do
 	print_next
 done
