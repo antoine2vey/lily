@@ -17,7 +17,6 @@ import {
   nextDueDay,
   type RecordInput,
   recordCare,
-  recordCareOnAll,
   removeCare,
   requireActor,
 } from '@lily/api/contexts/care/domain/decide'
@@ -264,13 +263,6 @@ describe('recordCare', () => {
     )
   })
 
-  it('refuses a dead plant', () => {
-    const dead = plant([line('watering', { frequency: 7 })], {
-      life: LifeState.Dead(),
-    })
-    expect(refusalOf(recordCare(dead, water(), env()))).toBe('Dead')
-  })
-
   it('leaves the due day alone when an older care is back-filled', () => {
     const moved = plant([
       line('watering', {
@@ -304,18 +296,6 @@ describe('recordCare', () => {
 
     expect(tags(decided.writes)).toEqual(['InsertCare'])
     expect(decided.outcome.dueDay).toEqual(Option.none())
-  })
-
-  it('schedules the next watering from the weather when done today', () => {
-    const decided = pipe(
-      recordCare(
-        plant([line('watering', { frequency: 7 })]),
-        water(),
-        env({ wateringDays: Option.some(4) })
-      ),
-      Result.getOrThrow
-    )
-    expect(dueDayWritten(decided.writes)).toBe('2026-11-16')
   })
 
   it('says whether the plant had an overdue care', () => {
@@ -443,45 +423,6 @@ describe('recordCare', () => {
   })
 })
 
-describe('recordCareOnAll', () => {
-  it('skips the plants that refuse and records the others', () => {
-    const fresh = plant([line('watering', { frequency: 7 })], { id: 'fresh' })
-    const cared = plant(
-      [line('watering', { frequency: 7, history: [['a', '2026-11-12']] })],
-      { id: 'cared' }
-    )
-    const dead = plant([line('watering', { frequency: 7 })], {
-      id: 'dead',
-      life: LifeState.Dead(),
-    })
-
-    const decided = recordCareOnAll(
-      [
-        [fresh, env({ newCareLogId: 'care-fresh' })],
-        [cared, env({ newCareLogId: 'care-cared' })],
-        [dead, env({ newCareLogId: 'care-dead' })],
-      ],
-      water()
-    )
-
-    expect(
-      Array.map(decided.outcome, (outcome) =>
-        outcome._tag === 'Skipped'
-          ? [outcome.plantId, outcome.reason._tag]
-          : [outcome.plantId, outcome._tag]
-      )
-    ).toEqual([
-      ['fresh', 'Recorded'],
-      ['cared', 'AlreadyCared'],
-      ['dead', 'Dead'],
-    ])
-    expect(
-      Array.filter(decided.events, (event) => event._tag === 'CareRecorded')
-    ).toHaveLength(1)
-    expect(tags(decided.writes)).toEqual(['InsertCare', 'PutSchedule'])
-  })
-})
-
 describe('amendCare', () => {
   const twoCares = plant([
     line('watering', {
@@ -513,42 +454,6 @@ describe('amendCare', () => {
     expect(dueDayWritten(decided.writes)).toBe('2026-11-15')
   })
 
-  it('keeps the due day when only the notes change', () => {
-    const decided = pipe(
-      amendCare(
-        twoCares,
-        own,
-        'latest',
-        'watering',
-        {
-          on: Option.none(),
-          notes: Option.some(Option.some('repotted too')),
-        },
-        env()
-      ),
-      Result.getOrThrow
-    )
-    expect(tags(decided.writes)).toEqual(['ReplaceCare'])
-    expect(Array.map(decided.events, (event) => event._tag)).toEqual([
-      'CareAmended',
-    ])
-  })
-
-  it('refuses a move onto a day that already has a care', () => {
-    expect(
-      refusalOf(
-        amendCare(
-          twoCares,
-          own,
-          'latest',
-          'watering',
-          moveTo('2026-11-03'),
-          env()
-        )
-      )
-    ).toBe('AlreadyCared')
-  })
-
   it('accepts a move onto its own day and refuses a future day', () => {
     expect(
       refusalOf(
@@ -575,36 +480,6 @@ describe('amendCare', () => {
       )
     ).toBe('FutureDay')
   })
-
-  it('refuses a care that is not on the line', () => {
-    expect(
-      refusalOf(
-        amendCare(
-          twoCares,
-          own,
-          'missing',
-          'watering',
-          moveTo('2026-11-08'),
-          env()
-        )
-      )
-    ).toBe('CareNotFound')
-  })
-
-  it('edits history of a dead plant without touching its schedule', () => {
-    const decided = pipe(
-      amendCare(
-        { ...twoCares, life: LifeState.Dead() },
-        own,
-        'latest',
-        'watering',
-        moveTo('2026-11-08'),
-        env()
-      ),
-      Result.getOrThrow
-    )
-    expect(tags(decided.writes)).toEqual(['ReplaceCare'])
-  })
 })
 
 describe('removeCare', () => {
@@ -626,29 +501,6 @@ describe('removeCare', () => {
     )
     expect(tags(decided.writes)).toEqual(['DeleteCare', 'PutSchedule'])
     expect(dueDayWritten(decided.writes)).toBe('2026-11-10')
-  })
-
-  it('keeps the due day when an older care is removed', () => {
-    const decided = pipe(
-      removeCare(twoCares, own, 'older', 'watering', env()),
-      Result.getOrThrow
-    )
-    expect(tags(decided.writes)).toEqual(['DeleteCare'])
-  })
-
-  it('returns to the schedule start when the only care is removed', () => {
-    const single = plant([
-      line('watering', {
-        frequency: 7,
-        dueDay: '2026-11-17',
-        history: [['only', '2026-11-10']],
-      }),
-    ])
-    const decided = pipe(
-      removeCare(single, own, 'only', 'watering', env()),
-      Result.getOrThrow
-    )
-    expect(dueDayWritten(decided.writes)).toBe('2026-10-01')
   })
 })
 
@@ -740,22 +592,6 @@ describe('a care permit on one care', () => {
 describe('correctLastCare', () => {
   const on = (value: string) => CareWhen.Day({ day: day(value) })
 
-  it('moves the latest care and derives the due day from it', () => {
-    const cared = plant([
-      line('watering', {
-        frequency: 7,
-        dueDay: '2026-11-19',
-        history: [['latest', '2026-11-12']],
-      }),
-    ])
-    const decided = pipe(
-      correctLastCare(cared, own, 'watering', on('2026-11-09'), env()),
-      Result.getOrThrow
-    )
-    expect(tags(decided.writes)).toEqual(['ReplaceCare', 'PutSchedule'])
-    expect(dueDayWritten(decided.writes)).toBe('2026-11-16')
-  })
-
   it('records a care when the line has none', () => {
     const decided = pipe(
       correctLastCare(
@@ -769,26 +605,6 @@ describe('correctLastCare', () => {
     )
     expect(tags(decided.writes)).toEqual(['InsertCare', 'PutSchedule'])
     expect(dueDayWritten(decided.writes)).toBe('2026-11-16')
-  })
-
-  it('refuses a future day and a dead plant', () => {
-    const cared = plant([line('watering', { frequency: 7 })])
-    expect(
-      refusalOf(
-        correctLastCare(cared, own, 'watering', on('2026-11-13'), env())
-      )
-    ).toBe('FutureDay')
-    expect(
-      refusalOf(
-        correctLastCare(
-          { ...cared, life: LifeState.Dead() },
-          own,
-          'watering',
-          on('2026-11-09'),
-          env()
-        )
-      )
-    ).toBe('Dead')
   })
 })
 

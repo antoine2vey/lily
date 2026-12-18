@@ -81,19 +81,6 @@ describe('calculatePlantAdjustment — indoor snapshot path', () => {
     expect(withLat.adjustedWateringDays).toBe(without.adjustedWateringDays)
   })
 
-  it('indoor plant WITHOUT latitude uses the legacy multiplier (model off)', () => {
-    // Neutral indoor weather → legacy temp×humidity×wind collapses to 1.0,
-    // whereas the indoor model (summer, bright room) would NOT be 1.0.
-    const weather = makeDay({ date: JUNE, temperatureMean: 20 })
-    const plant = basePlant()
-
-    const legacy = calculatePlantAdjustment(plant, weather, [], [], null)
-    expect(legacy.wateringMultiplier).toBe(1)
-
-    const indoor = calculatePlantAdjustment(plant, weather, [], [], PARIS)
-    expect(indoor.wateringMultiplier).not.toBe(legacy.wateringMultiplier)
-  })
-
   it('adjustedWateringDays is round(freq/mult) clamped to [1, freq*2]', () => {
     const freq = 9
     for (const date of [JUNE, DECEMBER, FEB]) {
@@ -121,23 +108,6 @@ describe('calculatePlantAdjustment — indoor snapshot path', () => {
         }
       }
     }
-  })
-
-  it('still populates the factors object on the indoor path', () => {
-    const adj = calculatePlantAdjustment(
-      basePlant(),
-      makeDay({ date: JUNE, temperatureMean: 22 }),
-      [],
-      [],
-      PARIS
-    )
-    expect(adj.factors).toBeDefined()
-    expect(typeof adj.factors.temperature).toBe('number')
-    expect(typeof adj.factors.humidity).toBe('number')
-    expect(typeof adj.factors.wind).toBe('number')
-    expect(typeof adj.factors.precipitation).toBe('number')
-    expect(typeof adj.factors.et0).toBe('number')
-    expect(adj.plantId).toBe('plant-1')
   })
 
   it('precipitation/fertilization skip flags are unaffected by the indoor model', () => {

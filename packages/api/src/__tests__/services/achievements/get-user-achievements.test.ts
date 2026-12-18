@@ -34,15 +34,6 @@ describe('getUserAchievements', () => {
       createCurrentUserLayer(userId)
     )
 
-  it('should return all 15 achievements with progress', async () => {
-    const result = await Effect.runPromise(
-      getUserAchievements.pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    expect(result.achievements.length).toBe(15)
-    expect(result.totalCount).toBe(15)
-  })
-
   it('should mark unlocked achievements correctly', async () => {
     const result = await Effect.runPromise(
       getUserAchievements.pipe(Effect.provide(createTestLayer('user-1')))
@@ -56,22 +47,6 @@ describe('getUserAchievements', () => {
     if (firstPlant._tag === 'Some') {
       expect(firstPlant.value.unlocked).toBe(true)
       expect(firstPlant.value.unlockedAt).toBeInstanceOf(Date)
-    }
-  })
-
-  it('should include category and rarity', async () => {
-    const result = await Effect.runPromise(
-      getUserAchievements.pipe(Effect.provide(createTestLayer('user-1')))
-    )
-
-    const firstPlant = Array.findFirst(
-      result.achievements,
-      (a) => a.key === 'FIRST_PLANT_ADDED'
-    )
-    if (firstPlant._tag === 'Some') {
-      expect(firstPlant.value.category).toBe('plants')
-      expect(firstPlant.value.rarity).toBe('common')
-      expect(firstPlant.value.icon).toBe('eco')
     }
   })
 

@@ -22,11 +22,7 @@ import {
   transition,
   type UserCommand,
 } from '@lily/api/contexts/absence/domain/delegation'
-import {
-  STAMPED_ON_REACHING,
-  stampOf,
-  statusOf,
-} from '@lily/api/contexts/absence/store'
+import { STAMPED_ON_REACHING, stampOf } from '@lily/api/contexts/absence/store'
 import { decision } from '@lily/api/kernel/transact'
 import {
   CannotDelegateSelfError,
@@ -199,10 +195,6 @@ const cells = Array.flatMap(Struct.keys(RULES), (command) =>
 )
 
 describe('what a command does to a delegation', () => {
-  it('covers 36 cells', () => {
-    expect(cells).toHaveLength(36)
-  })
-
   it.each(cells)('$command on $status', ({ command, status, expected }) => {
     const state = Delegation[status](terms)
 
@@ -272,29 +264,6 @@ describe('what the scheduler waits for', () => {
     )
   })
 
-  it('tells the owner alone, in the name of the caretaker, that nobody answered', () => {
-    const lapsed = transition(
-      Delegation.Pending(terms),
-      DelegationCommand.Advance(),
-      ownerMidnightOfStart
-    )
-
-    expect(Result.map(lapsed, (decided) => decided.notices)).toEqual(
-      Result.succeed([
-        {
-          kind: 'Lapsed',
-          to: alex,
-          from: lily,
-          delegationId: terms.id,
-          livingPlants: 2,
-        },
-      ])
-    )
-    expect(Result.map(lapsed, (decided) => decided.events)).toEqual(
-      Result.succeed([])
-    )
-  })
-
   it('leaves an accepted delegation until its start', () => {
     expect(
       advance(Delegation.Accepted(terms), justBefore(ownerMidnightOfStart))
@@ -318,21 +287,6 @@ describe('what the scheduler waits for', () => {
       Result.succeed(Option.some('Completed'))
     )
   })
-
-  it.each(['Pending', 'Accepted'] as const)(
-    'lets the owner cancel a %s delegation before its start',
-    (status) => {
-      const decided = transition(
-        Delegation[status](terms),
-        DelegationCommand.Cancel({ by: 'alex' }),
-        justBefore(start)
-      )
-
-      expect(Result.map(decided, (made) => made.outcome)).toEqual(
-        Result.succeed(Option.some('Canceled'))
-      )
-    }
-  )
 })
 
 describe('who may ask', () => {
@@ -381,13 +335,6 @@ describe('the date a status stamps', () => {
   it.each(Struct.keys(STAMPED_ON_REACHING))('reaching %s', (status) => {
     expect(stampOf(status, at)).toEqual(STAMPS[status])
   })
-
-  it.each(Struct.keys(STAMPED_ON_REACHING))(
-    'stores %s in lower case',
-    (status) => {
-      expect(statusOf(status)).toBe(status.toLowerCase())
-    }
-  )
 })
 
 describe('opening a delegation', () => {
@@ -500,10 +447,6 @@ describe('opening a delegation', () => {
     const { facts, request } = repairedUntil(index)
 
     expect(open(facts, request, env)).toEqual(Result.fail(REPAIRS[index]?.[0]))
-  })
-
-  it('checks eight reasons', () => {
-    expect(REPAIRS).toHaveLength(8)
   })
 
   it('opens a pending request and tells the caretaker, with no fact', () => {

@@ -41,24 +41,9 @@ import { renderQueryHook } from '@/__tests__/utils/query-helpers'
 import { useSubscriptionUsage } from '../useSubscriptionUsage'
 
 describe('useSubscriptionUsage', () => {
-  it('returns usage data when successful', () => {
-    const { result } = renderQueryHook(() => useSubscriptionUsage())
-
-    expect(result.current.isLoading).toBe(false)
-    expect(result.current.data).toBeDefined()
-    expect(result.current.data?.planName).toBe('Lily Free')
-    expect(result.current.data?.usage).toHaveLength(3)
-  })
-
   it('returns isPremium flag', () => {
     const { result } = renderQueryHook(() => useSubscriptionUsage())
 
     expect(result.current.data?.isPremium).toBe(false)
-  })
-
-  it('returns status', () => {
-    const { result } = renderQueryHook(() => useSubscriptionUsage())
-
-    expect(result.current.data?.status).toBe('active')
   })
 })

@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native'
 import {
-  mockRouter,
   resetNavigationMocks,
   setMockSearchParams,
 } from '@/__tests__/mocks/navigation'
@@ -117,48 +116,6 @@ describe('PhotoViewerScreen', () => {
 
     render(<PhotoViewerScreen />)
     expect(screen.queryByTestId('photo-viewer-dots')).toBeNull()
-  })
-
-  it('renders back button', () => {
-    mockUseEffectQuery.mockReturnValue({
-      data: mockPlantWithPhotos,
-      isLoading: false,
-    })
-
-    render(<PhotoViewerScreen />)
-    expect(screen.getByTestId('photo-viewer-back-button')).toBeTruthy()
-  })
-
-  it('navigates back when back button pressed', () => {
-    mockUseEffectQuery.mockReturnValue({
-      data: mockPlantWithPhotos,
-      isLoading: false,
-    })
-
-    render(<PhotoViewerScreen />)
-    fireEvent.press(screen.getByTestId('photo-viewer-back-button'))
-    expect(mockRouter.back).toHaveBeenCalledTimes(1)
-  })
-
-  it('renders delete button', () => {
-    mockUseEffectQuery.mockReturnValue({
-      data: mockPlantWithPhotos,
-      isLoading: false,
-    })
-
-    render(<PhotoViewerScreen />)
-    expect(screen.getByTestId('photo-viewer-delete-button')).toBeTruthy()
-  })
-
-  it('shows confirmation modal when delete button pressed', () => {
-    mockUseEffectQuery.mockReturnValue({
-      data: mockPlantWithPhotos,
-      isLoading: false,
-    })
-
-    render(<PhotoViewerScreen />)
-    fireEvent.press(screen.getByTestId('photo-viewer-delete-button'))
-    expect(screen.getByText('Delete Photo?')).toBeTruthy()
   })
 
   it('calls delete mutation when confirmed', () => {

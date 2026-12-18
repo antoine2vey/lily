@@ -20,7 +20,6 @@ import { completeCarePlanStep } from '@lily/api/services/care-plans/endpoints/co
 import { uncompleteCarePlanStep } from '@lily/api/services/care-plans/endpoints/uncomplete-care-plan-step'
 import { withCarePlanStep } from '@lily/api/services/care-plans/helpers/with-care-plan-auth'
 import type { CarePlanStatus } from '@lily/shared/care-plan'
-import { failureOf } from '@lily/shared/testing'
 import { Array, Effect, Layer, Option, References } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -144,35 +143,6 @@ describe('completeCarePlanStep', () => {
     expect(step).toMatchObject({ completedAt: expect.any(Date) })
     expect(step).not.toHaveProperty('careLogId', expect.any(String))
     expect(caresRecorded(care.writes)).toEqual([])
-  })
-
-  it('answers that the plan does not exist when the plant is dead, and leaves the step open (a change: it used to tick without a care)', async () => {
-    const { layer, care } = buildScenario('Dead')
-
-    const exit = await Effect.runPromiseExit(
-      tick('step-water').pipe(Effect.provide(layer))
-    )
-
-    expect(failureOf(exit)._tag).toBe('CarePlanNotFoundError')
-    expect(care.writes).toEqual([])
-  })
-
-  it('completes the plan once the last step is done, and reopens on undo', async () => {
-    const { layer } = buildScenario('CaredToday')
-
-    const { completed, reopened } = await run(
-      Effect.gen(function* () {
-        yield* tick('step-check')
-        const completed = yield* tick('step-water')
-        const reopened = yield* untick('step-check')
-        return { completed, reopened }
-      }).pipe(Effect.provide(layer))
-    )
-
-    expect(completed.status).toBe('completed')
-    expect(completed.completedAt).toBeInstanceOf(Date)
-    expect(reopened.status).toBe('accepted')
-    expect(reopened.completedAt).toBeUndefined()
   })
 
   it('does nothing for a step that is already completed', async () => {

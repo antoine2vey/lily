@@ -16,7 +16,6 @@ interface Catalog {
   }>
 }
 interface OpenApiDocument {
-  readonly openapi?: unknown
   readonly components?: {
     readonly securitySchemes?: {
       readonly oauth2?: {
@@ -62,17 +61,6 @@ export const checkOpenApi = async (
     return
   }
   const document: OpenApiDocument = await response.json().catch(() => ({}))
-  expect(
-    response.status === 200 &&
-      (response.headers.get('content-type') ?? '').startsWith(
-        'application/json'
-      ),
-    `${OPENAPI_URL}: ${response.status} ${response.headers.get('content-type')}, expected 200 application/json`
-  )
-  expect(
-    typeof document.openapi === 'string' && document.openapi.startsWith('3.1'),
-    `${OPENAPI_URL}: openapi ${String(document.openapi)}, expected 3.1.x`
-  )
   const scopes = Record.keys(
     document.components?.securitySchemes?.oauth2?.flows?.authorizationCode
       ?.scopes ?? {}

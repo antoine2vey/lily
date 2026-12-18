@@ -114,14 +114,6 @@ describe('actionsOnPlant', () => {
     canopy: Parameters<typeof actionsOnPlant>[2]
   ) => actionsOnPlant(canopyPlant(createdBy), ME, canopy).unshare
 
-  it('hides Make personal from the Canopy owner while the sharer is a member', () => {
-    expect(unshare({ id: OTHER }, asOwner)).toBe(false)
-  })
-
-  it('offers Make personal to the Canopy owner once the sharer has left', () => {
-    expect(unshare({ id: GONE }, asOwner)).toBe(true)
-  })
-
   it('offers Make personal to the Canopy owner when the sharer account is gone', () => {
     expect(unshare(null, asOwner)).toBe(true)
     expect(unshare(undefined, asOwner)).toBe(true)

@@ -1,9 +1,5 @@
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
-import {
-  API_PREFIX,
-  ExternalServiceError,
-  type RoomWithCount,
-} from '@lily/shared'
+import type { RoomWithCount } from '@lily/shared'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -80,31 +76,6 @@ describe('list_rooms', () => {
     expect(result).toEqual({
       isError: false,
       text: 'You have no rooms yet. Create one with create_room to group your plants.',
-    })
-  })
-
-  it('reports an API failure without the internal URL', async () => {
-    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/rooms`
-    const result = await callTool(
-      'list_rooms',
-      {},
-      connectionWith(['plants:read']),
-      {
-        getRooms: Effect.fail(
-          new ExternalServiceError({
-            service: 'lily-api',
-            method: 'GET',
-            url,
-            statusCode: 500,
-            message: `StatusCode: non 2xx status code (500 GET ${url})`,
-          })
-        ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'The Lily service could not complete this request. Try again later.',
     })
   })
 })

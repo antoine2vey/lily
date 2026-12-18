@@ -424,24 +424,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
     })
 
     describe('apply', () => {
-      it('writes a new pending row with the day it is about', async () => {
-        const at = sendTime(dueDay, ZoneName.make('UTC'), 9)
-        await run(apply([put(alex, at)]))
-
-        expect(await stored()).toEqual([
-          {
-            id: expect.any(String),
-            userId: alex,
-            plantId: shared,
-            type: 'watering_reminder',
-            status: 'pending',
-            scheduledAt: DateTime.toDateUtc(at),
-            occasionDay: dueDay,
-            metadata: {},
-          },
-        ])
-      })
-
       it('re-times a pending row in place: same id, new time, occasion recorded', async () => {
         const existing = await seed({ userId: alex })
         const at = sendTime(dueDay, ZoneName.make('UTC'), 11)

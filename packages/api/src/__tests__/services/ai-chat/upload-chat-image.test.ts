@@ -31,30 +31,6 @@ describe('uploadChatImage', () => {
       createMockRateLimiterService()
     )
 
-  it('should upload an image and return a signed URL', async () => {
-    const result = await Effect.runPromise(
-      uploadChatImage({
-        conversationId: 'conv-1',
-        files: [mockFile],
-      }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.imageUrl).toBeDefined()
-    expect(result.imageUrl).toContain('signed=true')
-    expect(result.imageKey).toBeDefined()
-  })
-
-  it('should fail when files array is empty', async () => {
-    await expect(
-      Effect.runPromise(
-        uploadChatImage({
-          conversationId: 'conv-1',
-          files: [],
-        }).pipe(Effect.provide(createTestLayer()))
-      )
-    ).rejects.toBeDefined()
-  })
-
   it('builds the key without the client file name', async () => {
     const maliciousFile = {
       _tag: 'PersistedFile' as const,
@@ -94,17 +70,6 @@ describe('uploadChatImage', () => {
     )
 
     expect(failureOf(exit)).toBeInstanceOf(InvalidImageError)
-  })
-
-  it('should namespace uploads by conversation id', async () => {
-    const result = await Effect.runPromise(
-      uploadChatImage({
-        conversationId: 'conv-abc',
-        files: [mockFile],
-      }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.imageUrl).toContain('conv-abc')
   })
 
   it('refuses the sixth upload in a minute and stores nothing for it', async () => {

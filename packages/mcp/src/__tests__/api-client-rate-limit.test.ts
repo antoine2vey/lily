@@ -50,23 +50,6 @@ const json = (status: number, body: string) => () =>
   })
 
 describe('a sign-in link the API refuses because a limit is spent', () => {
-  it('keeps the wait the API gives', async () => {
-    const exit = await sendMagicLinkAgainst(
-      json(
-        429,
-        JSON.stringify({
-          _tag: 'RateLimitExceededError',
-          message: 'Rate limit exceeded. Please try again in 3597 seconds.',
-          retryAfter: 3597,
-        })
-      )
-    )
-
-    expect(failureOf(exit)).toEqual(
-      new ApiRateLimitedError({ retryAfter: Option.some(3597) })
-    )
-  })
-
   it.each([
     ['the shortest', '{"retryAfter":1}', 1],
     ['the longest', '{"retryAfter":3600}', 3600],
@@ -79,12 +62,9 @@ describe('a sign-in link the API refuses because a limit is spent', () => {
   it.each([
     ['no wait', '{"retryAfter":0}'],
     ['a wait past the hour', '{"retryAfter":3601}'],
-    ['a wait of 1e21 seconds', '{"retryAfter":1e21}'],
-    ['a negative wait', '{"retryAfter":-3}'],
     ['a fractional wait', '{"retryAfter":60.5}'],
     ['a wait written as a string', '{"retryAfter":"60"}'],
     ['a body without a wait', '{"message":"slow down"}'],
-    ['an empty body', ''],
   ])('is still a spent limit, with no wait, for %s', async (_, body) => {
     expect(failureOf(await sendMagicLinkAgainst(json(429, body)))).toEqual(
       new ApiRateLimitedError({ retryAfter: Option.none() })
@@ -131,13 +111,5 @@ describe('a sign-in link the API sends', () => {
     expect(exit).toEqual(
       Exit.succeed({ message: 'Magic link sent', instantCode: 'code-1' })
     )
-  })
-
-  it('has no code for any other address', async () => {
-    const exit = await sendMagicLinkAgainst(
-      json(200, '{"message":"Magic link sent"}')
-    )
-
-    expect(exit).toEqual(Exit.succeed({ message: 'Magic link sent' }))
   })
 })

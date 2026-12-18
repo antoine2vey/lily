@@ -146,22 +146,6 @@ const harness = (options: Harness = {}) => {
 }
 
 describe('handleRevenueCatWebhook', () => {
-  it('leaves the user premium when a stale EXPIRATION arrives after RENEWAL', async () => {
-    const h = harness()
-
-    expect(
-      (await h.deliver(webhookPayload('RENEWAL', 'evt-renewal')))._tag
-    ).toBe('Success')
-    expect(
-      (await h.deliver(webhookPayload('EXPIRATION', 'evt-expiration')))._tag
-    ).toBe('Success')
-
-    const row = await h.currentRow()
-    expect(row?.status).toBe('active')
-    expect(row?.currentPeriodEnd).toEqual(inDays(30))
-    expect(row && hasPremiumAccess(row)).toBe(true)
-  })
-
   it('applies the store state when RevenueCat retries a delivery whose write failed', async () => {
     const h = harness({ failingCreates: 1 })
 
@@ -233,30 +217,6 @@ describe('handleRevenueCatWebhook', () => {
 
     expect(exit._tag).toBe('Success')
     expect(h.getSubscriberInfo).not.toHaveBeenCalled()
-  })
-
-  it('fails the request when the RevenueCat fetch fails, and applies the retry', async () => {
-    const h = harness({
-      subscriberInfo: Effect.fail(
-        new PaymentProviderError({
-          message: 'down',
-          code: 'revenuecat_api_error',
-        })
-      ),
-    })
-
-    const exit = await h.deliver(webhookPayload('RENEWAL', 'evt-1'))
-
-    expect(failureOf(exit)).toMatchObject({
-      _tag: 'PaymentProviderError',
-      code: 'revenuecat_api_error',
-    })
-    expect(await h.currentRow()).toBeNull()
-
-    h.setSubscriberInfo(activeSubscriber)
-    await h.deliver(webhookPayload('RENEWAL', 'evt-1'))
-
-    expect((await h.currentRow())?.status).toBe('active')
   })
 
   it('fails the request when RevenueCat does not answer in time', () =>

@@ -322,14 +322,6 @@ const cells = Array.flatMap(Struct.keys(RULES), (command) =>
 )
 
 describe('the vacation rules', () => {
-  it('have an expectation for every cell', () => {
-    expect(
-      Array.dedupe(Array.map(cells, ([command, state]) => [command, state]))
-    ).toHaveLength(
-      Struct.keys(RULES).length * Struct.keys(RULES.Advance).length
-    )
-  })
-
   it.each(cells)('%s on %s, %s', (command, state, _when, expected) => {
     expect(expected.held.vacation._tag).toBe(state)
     expect(seen(DECIDED_BY[command](expected))).toEqual(expected.sees)

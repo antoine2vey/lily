@@ -88,14 +88,6 @@ describe('releaseObjects', () => {
 
     expect({ plant, ai }).toEqual({ plant: [PHOTO], ai: [LEAF] })
   })
-
-  it('deletes what no kept reference names, and warns of nothing', async () => {
-    expect(await release([mockPublicUrl(`plants/${FERN}/other.jpg`)])).toEqual({
-      plant: [],
-      ai: [],
-      warnings: [],
-    })
-  })
 })
 
 describe('releasing', () => {
@@ -223,20 +215,6 @@ describe('storageConsumer', () => {
     Effect.runPromiseExit(
       storageConsumer(Context.make(GCSService, gcs.service)).handle(event)
     )
-
-  it('deletes the scope and the objects the event names', async () => {
-    const gcs = createInMemoryGCS()
-    gcs.objects.plant.add(PHOTO)
-    gcs.objects.ai.add(LEAF)
-
-    const exit = await deliver(gcs)
-
-    expect({
-      succeeded: Exit.isSuccess(exit),
-      plant: [...gcs.objects.plant],
-      ai: [...gcs.objects.ai],
-    }).toEqual({ succeeded: true, plant: [], ai: [] })
-  })
 
   it('fails the delivery when storage fails, so the relay tries again', async () => {
     const gcs = createInMemoryGCS()

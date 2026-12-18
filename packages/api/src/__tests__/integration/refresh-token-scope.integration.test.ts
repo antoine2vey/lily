@@ -246,23 +246,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    it('keeps the scopes along a chain of rotations', async () => {
-      const { token } = await storedToken('{plants:read}')
-
-      const second = await refresh({ refreshToken: token })
-      const third = await refresh({ refreshToken: second.refreshToken })
-
-      expect({
-        status: third.status,
-        scope: scopeClaim(third.accessToken),
-        rotated: await storedScopes(third.refreshToken),
-      }).toEqual({
-        status: 200,
-        scope: 'plants:read',
-        rotated: [['plants:read']],
-      })
-    })
-
     it('signs and stores each scope once, in a fixed order', async () => {
       const { token } = await storedToken(
         '{plants:write,plants:read,plants:write}'

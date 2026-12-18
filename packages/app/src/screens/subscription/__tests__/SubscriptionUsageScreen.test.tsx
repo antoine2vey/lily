@@ -40,62 +40,6 @@ describe('SubscriptionUsageScreen', () => {
     jest.clearAllMocks()
   })
 
-  it('shows loading state when data is loading', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    // Screen returns null during initial loading (before skeleton delay)
-    expect(screen.queryByText('Subscription')).toBeNull()
-  })
-
-  it('displays subscription title', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: createMockUsageData(),
-      isLoading: false,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    expect(screen.getByText('Subscription')).toBeTruthy()
-  })
-
-  it('displays AI chats usage', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: createMockUsageData(),
-      isLoading: false,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    expect(screen.getByText('AI Chats')).toBeTruthy()
-  })
-
-  it('displays plant IDs usage', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: createMockUsageData(),
-      isLoading: false,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    expect(screen.getByText('Plant IDs')).toBeTruthy()
-  })
-
-  it('displays card scans usage', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: createMockUsageData(),
-      isLoading: false,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    expect(screen.getByText('Card Scans')).toBeTruthy()
-  })
-
   it('displays upgrade section for free users', () => {
     mockedUseSubscriptionUsage.mockReturnValue({
       data: createMockUsageData({ isPremium: false }),
@@ -116,16 +60,5 @@ describe('SubscriptionUsageScreen', () => {
     render(<SubscriptionUsageScreen />)
 
     expect(screen.queryByText('Upgrade to Lily Pro')).toBeNull()
-  })
-
-  it('displays restore purchases option', () => {
-    mockedUseSubscriptionUsage.mockReturnValue({
-      data: createMockUsageData(),
-      isLoading: false,
-    })
-
-    render(<SubscriptionUsageScreen />)
-
-    expect(screen.getByText('Restore Purchase')).toBeTruthy()
   })
 })

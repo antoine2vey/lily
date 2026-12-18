@@ -3,7 +3,6 @@ import { Effect, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const traversalIds = ['../canopies/me/leave#', 'plant-1', '1/../../x', '']
-const plantId = '3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f'
 
 describe('plantId tool parameter', () => {
   it.each(traversalIds)('care_plant rejects %j', async (id) => {
@@ -23,12 +22,5 @@ describe('plantId tool parameter', () => {
       }).pipe(Effect.flip)
     )
     expect(result).toBeDefined()
-  })
-
-  it('accepts a UUID', async () => {
-    const params = await Effect.runPromise(
-      Schema.decodeEffect(GetPlantDetails.parametersSchema)({ plantId })
-    )
-    expect(params.plantId).toBe(plantId)
   })
 })

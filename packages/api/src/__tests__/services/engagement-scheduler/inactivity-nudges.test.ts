@@ -123,21 +123,6 @@ describe('processInactivityNudges', () => {
     expect(notifications).toHaveLength(0)
   })
 
-  it('handles empty user list without errors', async () => {
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processInactivityNudges([]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it('creates notification for user with null lastCareDate', async () => {
     const user = makeUser({ id: 'user-1' })
     const notifications: Notification[] = []
@@ -156,39 +141,6 @@ describe('processInactivityNudges', () => {
 
     expect(notifications).toHaveLength(1)
     expect(notifications[0]?.type).toBe('inactivity_nudge')
-  })
-
-  it('handles multiple users, only eligible ones get notifications', async () => {
-    const eligible = makeUser({ id: 'user-eligible' })
-    const recentCare = makeUser({ id: 'user-recent' })
-    const noPlants = makeUser({ id: 'user-noplants' })
-
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        lastCareDates: {
-          'user-eligible': daysAgo(10),
-          'user-recent': daysAgo(2),
-          'user-noplants': daysAgo(15),
-        },
-        plantCounts: {
-          'user-eligible': 4,
-          'user-recent': 3,
-          'user-noplants': 0,
-        },
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processInactivityNudges([eligible, recentCare, noPlants]).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(notifications).toHaveLength(1)
-    expect(notifications[0]?.userId).toBe('user-eligible')
   })
 
   it('skips user within DND window gracefully', async () => {

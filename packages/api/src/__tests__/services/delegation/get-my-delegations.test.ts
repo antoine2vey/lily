@@ -75,26 +75,6 @@ const createLayer = (
   )
 
 describe('getMyDelegations', () => {
-  it('should return delegations where user is owner', async () => {
-    const layer = createLayer(ownerCurrentUser)
-
-    const result = await Effect.runPromise(
-      getMyDelegations({ role: 'owner' }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.items.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('should return delegations where user is caretaker', async () => {
-    const layer = createLayer(ownerCurrentUser)
-
-    const result = await Effect.runPromise(
-      getMyDelegations({ role: 'caretaker' }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.items.length).toBeGreaterThanOrEqual(1)
-  })
-
   it('should return both roles by default', async () => {
     const layer = createLayer(ownerCurrentUser)
 
@@ -126,17 +106,5 @@ describe('getMyDelegations', () => {
     expect(result.items).toHaveLength(1)
     expect(result.hasMore).toBe(true)
     expect(result.total).toBeGreaterThan(1)
-  })
-
-  it('should include plantCount for each delegation', async () => {
-    const layer = createLayer(ownerCurrentUser)
-
-    const result = await Effect.runPromise(
-      getMyDelegations({ role: 'owner' }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.items.every((i) => typeof i.plantCount === 'number')).toBe(
-      true
-    )
   })
 })

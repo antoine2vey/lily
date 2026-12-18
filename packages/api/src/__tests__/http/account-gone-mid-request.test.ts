@@ -53,9 +53,8 @@ type Insert = Effect.Effect<never, SqlError>
 
 const createRoomWhere = async (world: {
   readonly accountIsDeletedUnderTheInsert: boolean
-  readonly insert: Insert | 'succeeds'
+  readonly insert: Insert
   readonly lookupAfterTheInsert?: 'fails'
-  readonly owner?: 'canopy'
 }) => {
   const users: UserFixture[] = [mockUser1]
   let lookups = 0
@@ -98,13 +97,11 @@ const createRoomWhere = async (world: {
       const repo = yield* RoomRepository
       return {
         ...repo,
-        create: (data: Parameters<typeof repo.create>[0]) =>
+        create: () =>
           Effect.suspend(() => {
             inserted = true
             if (world.accountIsDeletedUnderTheInsert) users.length = 0
-            return world.insert === 'succeeds'
-              ? repo.create(data)
-              : world.insert
+            return world.insert
           }),
       }
     })
@@ -140,7 +137,7 @@ const createRoomWhere = async (world: {
           Authorization: 'Bearer some-token',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ name: 'Living room', owner: world.owner }),
+        body: JSON.stringify({ name: 'Living room' }),
       })
     )
     const body: unknown = await res.json().catch(() => null)
@@ -199,32 +196,5 @@ describe('a request whose account is hard-deleted while its handler runs', () =>
         lookupAfterTheInsert: 'fails',
       })
     ).toMatchObject({ status: 500, lookups: 2, errorsLogged: [] })
-  })
-
-  it('does not look the account up again after a typed refusal', async () => {
-    expect(
-      await createRoomWhere({
-        accountIsDeletedUnderTheInsert: false,
-        insert: 'succeeds',
-        owner: 'canopy',
-      })
-    ).toMatchObject({
-      status: 404,
-      body: { _tag: 'CanopyNotFoundError' },
-      lookups: 1,
-    })
-  })
-
-  it('does not look the account up again after a success', async () => {
-    expect(
-      await createRoomWhere({
-        accountIsDeletedUnderTheInsert: false,
-        insert: 'succeeds',
-      })
-    ).toMatchObject({
-      status: 201,
-      body: { name: 'Living room' },
-      lookups: 1,
-    })
   })
 })

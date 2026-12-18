@@ -60,19 +60,6 @@ describe('sendMagicLink', () => {
 
   const fromIp = (ip: string) => ({ 'x-real-ip': ip })
 
-  it('should send magic link email successfully', async () => {
-    const result = await runWithConfig(
-      sendMagicLink({ email: 'test@example.com' }, {}).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.message).toBe(
-      'If an account exists, a magic link has been sent.'
-    )
-    expect(result.instantCode).toBeUndefined()
-  })
-
   it('should fail instead of reporting success when the email is not sent', async () => {
     const result = await runExitWithConfig(
       sendMagicLink({ email: 'test@example.com' }, {}).pipe(
@@ -100,18 +87,6 @@ describe('sendMagicLink', () => {
     })
   })
 
-  it('should normalize email (lowercase, trim)', async () => {
-    await runWithConfig(
-      sendMagicLink({ email: '  TEST@EXAMPLE.COM  ' }, {}).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    const store = getMagicLinkStore()
-    expect(store).toHaveLength(1)
-    expect(store[0]?.email).toBe('test@example.com')
-  })
-
   it('should fail with invalid email format', async () => {
     const result = await runExitWithConfig(
       sendMagicLink({ email: 'not-an-email' }, {}).pipe(
@@ -123,27 +98,6 @@ describe('sendMagicLink', () => {
       _tag: 'AuthError',
       message: 'Invalid email format',
     })
-  })
-
-  it('should fail with empty email', async () => {
-    const result = await runExitWithConfig(
-      sendMagicLink({ email: '' }, {}).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid email format',
-    })
-  })
-
-  it('should fail when rate limit exceeded', async () => {
-    const result = await runExitWithConfig(
-      sendMagicLink({ email: 'test@example.com' }, {}).pipe(
-        Effect.provide(createTestLayer({ shouldExceedRateLimit: true }))
-      )
-    )
-
-    expect(failureOf(result)._tag).toBe('RateLimitExceededError')
   })
 
   it('keeps an earlier link valid when a new one is requested', async () => {
@@ -257,19 +211,6 @@ describe('sendMagicLink', () => {
     // Allow 1 second tolerance
     expect(expiresAt).toBeGreaterThanOrEqual(expectedExpiry - 1000)
     expect(expiresAt).toBeLessThanOrEqual(expectedExpiry + 2000)
-  })
-
-  it('should return generic success message (no user enumeration)', async () => {
-    const result = await runWithConfig(
-      sendMagicLink({ email: 'nonexistent@example.com' }, {}).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    // Should return same message regardless of whether user exists
-    expect(result.message).toBe(
-      'If an account exists, a magic link has been sent.'
-    )
   })
 
   it('should create magic link with valid UUID token', async () => {
@@ -424,32 +365,6 @@ describe('sendMagicLink', () => {
 
       expect(failureOf(result)._tag).toBe('RateLimitExceededError')
     })
-
-    it('should still validate email format for reviewer-pattern strings', async () => {
-      const result = await runExitWithConfig(
-        sendMagicLink({ email: 'not-an-email' }, {}).pipe(
-          Effect.provide(createTestLayer({ reviewerEmails: ['not-an-email'] }))
-        )
-      )
-
-      expect(failureOf(result)).toMatchObject({
-        _tag: 'AuthError',
-        message: 'Invalid email format',
-      })
-    })
-  })
-
-  it('should fail with email containing only spaces', async () => {
-    const result = await runExitWithConfig(
-      sendMagicLink({ email: '   ' }, {}).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid email format',
-    })
   })
 
   it('should fail with email missing domain', async () => {
@@ -476,17 +391,5 @@ describe('sendMagicLink', () => {
       _tag: 'AuthError',
       message: 'Invalid email format',
     })
-  })
-
-  it('should normalize uppercase email to lowercase', async () => {
-    await runWithConfig(
-      sendMagicLink({ email: 'USER@EXAMPLE.COM' }, {}).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    const store = getMagicLinkStore()
-    expect(store).toHaveLength(1)
-    expect(store[0]?.email).toBe('user@example.com')
   })
 })

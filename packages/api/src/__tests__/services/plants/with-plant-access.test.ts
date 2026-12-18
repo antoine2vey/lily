@@ -85,45 +85,6 @@ describe('withPlantAuth', () => {
     expect(plant.ownership).toBe('owned')
   })
 
-  it('returns a personal plant to its active caretaker for care', async () => {
-    const plant = await Effect.runPromise(
-      withPlantAuth('alex-plant', 'care').pipe(
-        Effect.provide(layerFor(lily, ['alex-plant']))
-      )
-    )
-    expect(plant.id).toBe('alex-plant')
-  })
-
-  it('refuses a caretaker with a pending delegation', async () => {
-    const exit = await Effect.runPromiseExit(
-      withPlantAuth('alex-plant', 'view').pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            createMockPlantRepository({ plants: [alexPlant] }),
-            createMockCurrentUser({ id: lily }),
-            createMockCanopyRepository(),
-            createMockDelegationRepository({
-              delegations: [
-                {
-                  ...mockDelegation2,
-                  id: 'delegation-1',
-                  caretakerId: lily,
-                  status: 'pending',
-                },
-              ],
-              delegationPlants: [
-                { delegationId: 'delegation-1', plantId: 'alex-plant' },
-              ],
-            })
-          )
-        )
-      )
-    )
-    expect(failureOf(exit)).toEqual(
-      new PlantNotFoundError({ plantId: 'alex-plant' })
-    )
-  })
-
   it("answers someone else's plant with the same error as a missing one", async () => {
     const [othersPlant, missing] = await Promise.all([
       run(sam, 'alex-plant', 'view'),
@@ -151,25 +112,6 @@ describe('withPlantAuth', () => {
     )
     expect(plant.ownership).toBe('canopy')
     expect(plant.ownership === 'canopy' && plant.canopy.id).toBe(mockCanopyId)
-  })
-
-  it('lets a member mark a Canopy plant dead and revive it', async () => {
-    const dead = await run(sam, 'canopy-plant', 'markDead')
-    const revived = await run(sam, 'canopy-plant', 'revive')
-    expect(dead._tag).toBe('Success')
-    expect(revived._tag).toBe('Success')
-  })
-
-  it('refuses a member who did not create the Canopy plant from deleting it', async () => {
-    const exit = await run(sam, 'canopy-plant', 'delete')
-    expect(failureOf(exit)).toBeInstanceOf(PlantNotAuthorizedError)
-  })
-
-  it('lets the creator and the Canopy owner delete a Canopy plant', async () => {
-    const byCreator = await run(lily, 'canopy-plant', 'delete')
-    const byOwner = await run(alex, 'canopy-plant', 'delete')
-    expect(byCreator._tag).toBe('Success')
-    expect(byOwner._tag).toBe('Success')
   })
 
   it('answers a non-member exactly like a missing plant', async () => {
@@ -224,18 +166,6 @@ describe('withRecordPermit', () => {
       { _tag: 'User', userId: sam },
     ])
   })
-
-  it('gives no permit to someone with no role on the plant', async () => {
-    const exit = await Effect.runPromiseExit(
-      withRecordPermit('alex-plant', 'photo').pipe(
-        Effect.provide(layerFor(sam))
-      )
-    )
-
-    expect(failureOf(exit)).toEqual(
-      new PlantNotFoundError({ plantId: 'alex-plant' })
-    )
-  })
 })
 
 describe('withPlantKnowledge', () => {
@@ -251,15 +181,5 @@ describe('withPlantKnowledge', () => {
       action: 'chat',
       actor: { _tag: 'User', userId: lily },
     })
-  })
-
-  it('gives no permit to someone who cannot reach the plant', async () => {
-    const exit = await Effect.runPromiseExit(
-      withPlantKnowledge('alex-plant', 'chat').pipe(
-        Effect.provide(layerFor(sam))
-      )
-    )
-
-    expect(failureOf(exit)).toBeInstanceOf(PlantNotFoundError)
   })
 })

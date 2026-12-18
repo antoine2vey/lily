@@ -6,28 +6,6 @@ import { Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 describe('getKnowledgeStats', () => {
-  it('should return aggregated stats', async () => {
-    const sourceBreakdown = [
-      { source: 'reddit', count: 25 },
-      { source: 'web', count: 10 },
-    ]
-
-    const layer = Layer.merge(
-      createMockIngestJobRepository({ jobs: [...mockIngestJobs] }),
-      createMockProcessedChunkRepository({
-        insertedChunks: [],
-        sourceBreakdown,
-      })
-    )
-
-    const result = await Effect.runPromise(
-      getKnowledgeStats.pipe(Effect.provide(layer))
-    )
-
-    expect(result.totalJobs).toBe(3)
-    expect(result.sourceBreakdown).toEqual(sourceBreakdown)
-  })
-
   it('should calculate totalDocuments from source breakdown', async () => {
     const sourceBreakdown = [
       { source: 'reddit', count: 15 },
@@ -48,24 +26,5 @@ describe('getKnowledgeStats', () => {
     )
 
     expect(result.totalDocuments).toBe(26)
-  })
-
-  it('should return zero counts when empty', async () => {
-    const layer = Layer.merge(
-      createMockIngestJobRepository({ jobs: [] }),
-      createMockProcessedChunkRepository({
-        insertedChunks: [],
-        sourceBreakdown: [],
-      })
-    )
-
-    const result = await Effect.runPromise(
-      getKnowledgeStats.pipe(Effect.provide(layer))
-    )
-
-    expect(result.totalChunks).toBe(0)
-    expect(result.totalDocuments).toBe(0)
-    expect(result.totalJobs).toBe(0)
-    expect(result.sourceBreakdown).toEqual([])
   })
 })

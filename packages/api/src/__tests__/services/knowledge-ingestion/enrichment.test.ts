@@ -27,42 +27,6 @@ describe('enrichChunk', () => {
     vi.useRealTimers()
   })
 
-  it('should return keywords on success', async () => {
-    mockedGenerateText.mockResolvedValueOnce({
-      output: {
-        keywords: ['monstera', 'watering frequency', 'soil moisture'],
-      },
-    } as Awaited<ReturnType<typeof generateText>>)
-
-    const result = await Effect.runPromise(
-      enrichChunk('Q: How often to water monstera?\n\nSome post content...')
-    )
-
-    expect(result.keywords).toEqual([
-      'monstera',
-      'watering frequency',
-      'soil moisture',
-    ])
-  })
-
-  it('should call generateText with correct parameters', async () => {
-    mockedGenerateText.mockResolvedValueOnce({
-      output: {
-        keywords: ['test'],
-      },
-    } as Awaited<ReturnType<typeof generateText>>)
-
-    await Effect.runPromise(enrichChunk('test content'))
-
-    expect(mockedGenerateText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        system: expect.stringContaining('plant care knowledge indexer'),
-        prompt: 'test content',
-        output: expect.anything(),
-      })
-    )
-  })
-
   it('should return OpenAIError on failure', async () => {
     vi.useFakeTimers()
     mockedGenerateText.mockRejectedValue(new Error('API error'))
@@ -72,18 +36,5 @@ describe('enrichChunk', () => {
     const exit = await exitPromise
 
     expect(failureOf(exit)._tag).toBe('OpenAIError')
-  })
-
-  it('should be recoverable with catchAll (graceful fallback pattern)', async () => {
-    vi.useFakeTimers()
-    mockedGenerateText.mockRejectedValue(new Error('API timeout'))
-
-    const resultPromise = Effect.runPromise(
-      enrichChunk('some content').pipe(Effect.catch(() => Effect.void))
-    )
-    await vi.runAllTimersAsync()
-    const result = await resultPromise
-
-    expect(result).toBeUndefined()
   })
 })

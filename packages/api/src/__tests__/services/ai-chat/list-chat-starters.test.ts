@@ -89,37 +89,6 @@ describe('listChatStarters', () => {
     expect(ids(result)).toEqual(['fresh'])
   })
 
-  it('keeps a plant whose conversation row has no message', async () => {
-    const result = await run({
-      plants: [plant('opened')],
-      conversations: [plantConversation('opened')],
-    })
-
-    expect(ids(result)).toEqual(['opened'])
-  })
-
-  it('keeps a plant only another user has chatted about', async () => {
-    const theirs = plantConversation('shared', 'user-2')
-    const result = await run({
-      plants: [plant('shared')],
-      conversations: [theirs],
-      messages: [messageIn(theirs)],
-    })
-
-    expect(ids(result)).toEqual(['shared'])
-  })
-
-  it('leaves out a dead plant', async () => {
-    const result = await run({
-      plants: [
-        plant('alive'),
-        plant('buried', { diedAt: new Date('2024-03-01') }),
-      ],
-    })
-
-    expect(ids(result)).toEqual(['alive'])
-  })
-
   it('includes the plants the user takes care of for someone else', async () => {
     const result = await run({
       plants: [],

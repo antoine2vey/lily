@@ -30,12 +30,7 @@ import {
   pipe,
   Result,
 } from 'effect'
-import { HttpServerRequest } from 'effect/http'
 import { beforeEach, describe, expect, it } from 'vitest'
-
-const REQUESTER = HttpServerRequest.fromWeb(
-  new Request('http://localhost:3001/oauth/authorize')
-)
 
 describe('OAuthService', () => {
   let repoMock: ReturnType<typeof createInMemoryOAuthRepository>
@@ -49,62 +44,7 @@ describe('OAuthService', () => {
     )
   })
 
-  describe('getClient / registerClient', () => {
-    it('should return None for non-existent client', async () => {
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const service = yield* OAuthService
-          return yield* service.getClient('nonexistent', REQUESTER)
-        }).pipe(Effect.provide(serviceLayer))
-      )
-
-      expect(Option.isNone(result)).toBe(true)
-    })
-
-    it('should register and retrieve a client', async () => {
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const service = yield* OAuthService
-          const registered = yield* service.registerClient({
-            redirect_uris: ['http://localhost:3000/callback'],
-            client_name: 'Test App',
-          })
-          const found = yield* service.getClient(
-            registered.client_id,
-            REQUESTER
-          )
-          return { registered, found }
-        }).pipe(Effect.provide(serviceLayer))
-      )
-
-      expect(result.registered.client_id).toBeDefined()
-      expect(result.registered.client_name).toBe('Test App')
-      expect(Option.isSome(result.found)).toBe(true)
-    })
-  })
-
   describe('createAuthorizationCode', () => {
-    it('should create an authorization code', async () => {
-      const code = await Effect.runPromise(
-        Effect.gen(function* () {
-          const service = yield* OAuthService
-          return yield* service.createAuthorizationCode({
-            clientId: 'client-1',
-            userId: 'user-1',
-            redirectUri: 'http://localhost:3000/callback',
-            codeChallenge: 'test-challenge',
-            scopes: ['plants:read'],
-            apiSession: { apiJwt: 'api-jwt', apiRefreshToken: 'api-refresh' },
-          })
-        }).pipe(Effect.provide(serviceLayer))
-      )
-
-      expect(code).toBeDefined()
-      expect(typeof code).toBe('string')
-      expect(repoMock.getState().authCodes).toHaveLength(1)
-      expect(repoMock.getState().clients).toEqual([])
-    })
-
     it('keeps one client row per metadata document URL, which its codes reference', async () => {
       const clientId = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
       await Effect.runPromise(

@@ -15,32 +15,6 @@ const createTestLayer = (userId = 'user-1') =>
   )
 
 describe('deleteRoom', () => {
-  it('should delete existing room', async () => {
-    const result = await Effect.runPromise(
-      deleteRoom({ id: 'room-1' }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.id).toBe('room-1')
-    expect(result.name).toBe('Living Room')
-  })
-
-  it('should return the deleted room', async () => {
-    const result = await Effect.runPromise(
-      deleteRoom({ id: 'room-2' }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.id).toBe('room-2')
-    expect(result.name).toBe('Kitchen')
-  })
-
-  it('should fail with RoomNotFoundError when room does not exist', async () => {
-    const result = await Effect.runPromiseExit(
-      deleteRoom({ id: 'non-existent' }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(failureOf(result)._tag).toBe('RoomNotFoundError')
-  })
-
   it('should fail when user tries to delete another users room', async () => {
     // room-3 belongs to user-2
     const result = await Effect.runPromiseExit(

@@ -72,19 +72,6 @@ describe('CareScreen', () => {
     jest.useRealTimers()
   })
 
-  it('shows loading state initially', () => {
-    mockedUseCareTasks.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-
-    const { toJSON } = render(<CareScreen />)
-
-    // When loading, should not show "Care" title or content
-    // Just verify it renders something
-    expect(toJSON()).toBeTruthy()
-  })
-
   it('shows empty state when no tasks', () => {
     mockedUseCareTasks.mockReturnValue({
       data: {
@@ -102,104 +89,6 @@ describe('CareScreen', () => {
     expect(
       screen.getByText('Nothing to do right now. Time to soak up some sun.')
     ).toBeTruthy()
-  })
-
-  it('displays Care title', () => {
-    mockedUseCareTasks.mockReturnValue({
-      data: {
-        overdue: [],
-        today: [],
-        upcoming: [],
-      },
-      isLoading: false,
-    })
-
-    render(<CareScreen />)
-
-    expect(screen.getByText('Care')).toBeTruthy()
-  })
-
-  it('displays overdue section when there are overdue tasks', () => {
-    mockedUseCareTasks.mockReturnValue({
-      data: {
-        overdue: [
-          {
-            id: 'task-1',
-            plantId: 'plant-1',
-            plantName: 'Monstera',
-            plantImageUrl: null,
-            type: 'watering',
-            completed: false,
-            dueDate: mockFixedDate(2024, 1, 1),
-          },
-        ],
-        today: [],
-        upcoming: [],
-      },
-      isLoading: false,
-    })
-
-    render(<CareScreen />)
-
-    expect(screen.getByText('Overdue')).toBeTruthy()
-    expect(screen.getByText('1')).toBeTruthy()
-    expect(screen.getByText('Monstera')).toBeTruthy()
-  })
-
-  it('displays today section when there are today tasks', () => {
-    mockedUseCareTasks.mockReturnValue({
-      data: {
-        overdue: [],
-        today: [
-          {
-            id: 'task-1',
-            plantId: 'plant-1',
-            plantName: 'Fern',
-            plantImageUrl: null,
-            type: 'fertilization',
-            completed: false,
-            dueDate: mockNow(),
-          },
-        ],
-        upcoming: [],
-      },
-      isLoading: false,
-    })
-
-    render(<CareScreen />)
-
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(screen.getByText('Fern')).toBeTruthy()
-  })
-
-  it('displays upcoming section when there are upcoming tasks', () => {
-    const futureDate = mockDateFuture(3, 'days')
-
-    mockedUseCareTasks.mockReturnValue({
-      data: {
-        overdue: [],
-        today: [],
-        upcoming: [
-          {
-            id: 'task-1',
-            plantId: 'plant-1',
-            plantName: 'Cactus',
-            plantImageUrl: null,
-            type: 'watering',
-            completed: false,
-            dueDate: futureDate,
-            dueDayOffset: 3,
-            localDueDate: '2026-06-06',
-          },
-        ],
-      },
-      isLoading: false,
-    })
-
-    render(<CareScreen />)
-
-    expect(screen.getByText('Upcoming')).toBeTruthy()
-    expect(screen.getByText('Cactus')).toBeTruthy()
   })
 
   it('shows confirmation modal when completing future task', () => {

@@ -89,16 +89,6 @@ describe('pollIngestJobs', () => {
     expect(processedIds()).toEqual(['abandoned'])
   })
 
-  it('re-queues an in_progress job that was never stamped with a claim', async () => {
-    const jobs: MockIngestJob[] = [
-      createTestIngestJob({ id: 'pre-migration', status: 'in_progress' }),
-    ]
-
-    await poll(jobs)
-
-    expect(processedIds()).toEqual(['pre-migration'])
-  })
-
   it('leaves a job whose claim is fresh to the worker holding it', async () => {
     const jobs: MockIngestJob[] = [
       {

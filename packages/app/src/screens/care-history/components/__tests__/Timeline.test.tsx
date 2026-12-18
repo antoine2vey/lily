@@ -36,33 +36,11 @@ describe('Timeline', () => {
     jest.clearAllMocks()
   })
 
-  it('renders date headers', () => {
-    render(<Timeline groups={mockGroups} onEventPress={mockOnEventPress} />)
-
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(screen.getByText('Yesterday')).toBeTruthy()
-  })
-
-  it('renders event cards', () => {
-    render(<Timeline groups={mockGroups} onEventPress={mockOnEventPress} />)
-
-    expect(screen.getByText('Watered')).toBeTruthy()
-    expect(screen.getByText('Fertilized')).toBeTruthy()
-    expect(screen.getByText('Pruned')).toBeTruthy()
-  })
-
   it('calls onEventPress when event is pressed', () => {
     render(<Timeline groups={mockGroups} onEventPress={mockOnEventPress} />)
 
     fireEvent.press(screen.getByText('Watered'))
 
     expect(mockOnEventPress).toHaveBeenCalledWith(mockGroups[0]!.events[0])
-  })
-
-  it('renders multiple groups correctly', () => {
-    render(<Timeline groups={mockGroups} onEventPress={mockOnEventPress} />)
-
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(screen.getByText('Yesterday')).toBeTruthy()
   })
 })

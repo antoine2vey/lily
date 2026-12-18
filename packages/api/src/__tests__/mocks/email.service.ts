@@ -40,13 +40,3 @@ export const createMockEmailService = (
 }
 
 export const getSentEmails = () => [...sentEmails]
-
-export const getLastSentEmail = () =>
-  sentEmails.length > 0 ? sentEmails[sentEmails.length - 1] : null
-
-export const clearSentEmails = () => {
-  sentEmails = []
-}
-
-export const wasEmailSentTo = (email: string) =>
-  sentEmails.some((e) => e.to === email)

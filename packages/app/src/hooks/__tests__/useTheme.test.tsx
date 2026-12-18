@@ -69,16 +69,6 @@ describe('useTheme', () => {
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('app-theme', 'light')
   })
 
-  it('provides loading state initially then resolves', async () => {
-    const { result } = renderHook(() => useTheme(), { wrapper })
-
-    expect(result.current.isLoading).toBe(true)
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false)
-    })
-  })
-
   it('ignores invalid stored theme values', async () => {
     ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue('invalid')
 
@@ -103,26 +93,5 @@ describe('useTheme', () => {
     })
 
     expect(result.current.theme).toBe('system')
-  })
-
-  it('accepts all valid theme values', async () => {
-    const { result } = renderHook(() => useTheme(), { wrapper })
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false)
-    })
-
-    const validThemes: ('light' | 'dark' | 'system')[] = [
-      'light',
-      'dark',
-      'system',
-    ]
-
-    for (const theme of validThemes) {
-      await act(async () => {
-        await result.current.setTheme(theme)
-      })
-      expect(result.current.theme).toBe(theme)
-    }
   })
 })

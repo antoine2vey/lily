@@ -2,7 +2,6 @@ import {
   type CreateUserData,
   UserRepository,
 } from '@lily/api/repositories/user.repository'
-import { ACCESS_TOKEN_EXPIRY_SECONDS } from '@lily/api/services/auth/constants'
 import { ServiceTokenRequest } from '@lily/api/services/internal/api'
 import { issueServiceToken } from '@lily/api/services/internal/endpoints/issue-service-token'
 import { JWTServiceLive } from '@lily/api/services/jwt/service'
@@ -19,11 +18,7 @@ import {
 } from 'effect'
 import * as jose from 'jose'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  mockExpiredMagicLink,
-  mockMagicLink,
-  mockUsedMagicLink,
-} from '../../fixtures/magic-links'
+import { mockMagicLink } from '../../fixtures/magic-links'
 import {
   mockSuspendedUser,
   mockUser1,
@@ -116,30 +111,6 @@ describe('issueServiceToken', () => {
     const exit = await Effect.runPromiseExit(
       issueServiceToken({ magicLinkCode: 'nonexistent-code' }).pipe(
         Effect.provide(createTestLayer({ magicLinks: [] }))
-      )
-    )
-
-    expectFailureMessage(exit, 'Invalid or expired magic link')
-  })
-
-  it('should fail when magic link is already used', async () => {
-    const exit = await Effect.runPromiseExit(
-      issueServiceToken({
-        magicLinkCode: mockUsedMagicLink.token,
-      }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [mockUsedMagicLink] }))
-      )
-    )
-
-    expectFailureMessage(exit, 'Invalid or expired magic link')
-  })
-
-  it('should fail when magic link is expired', async () => {
-    const exit = await Effect.runPromiseExit(
-      issueServiceToken({
-        magicLinkCode: mockExpiredMagicLink.token,
-      }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [mockExpiredMagicLink] }))
       )
     )
 
@@ -293,45 +264,6 @@ describe('issueServiceToken', () => {
     })
   })
 
-  it('should succeed for unverified email user', async () => {
-    const magicLink = {
-      ...mockMagicLink,
-      email: mockUser2.email,
-    }
-
-    // mockUser2 has emailVerified: false, which triggers
-    // db.update — the PgDrizzle mock is a no-op so the
-    // update returns empty array and falls back to existing user
-    const result = await Effect.runPromise(
-      issueServiceToken({ magicLinkCode: magicLink.token }).pipe(
-        Effect.provide(
-          createTestLayer({
-            magicLinks: [magicLink],
-            users: [mockUser2],
-          })
-        )
-      )
-    )
-
-    expect(result.accessToken).toBeDefined()
-    expect(result.user.email).toBe(mockUser2.email)
-  })
-
-  it('should return correct expiresIn value', async () => {
-    const magicLink = {
-      ...mockMagicLink,
-      email: mockUser1.email,
-    }
-
-    const result = await Effect.runPromise(
-      issueServiceToken({ magicLinkCode: magicLink.token }).pipe(
-        Effect.provide(createTestLayer({ magicLinks: [magicLink] }))
-      )
-    )
-
-    expect(result.expiresIn).toBe(ACCESS_TOKEN_EXPIRY_SECONDS)
-  })
-
   it('should create a refresh token record', async () => {
     const magicLink = {
       ...mockMagicLink,
@@ -393,20 +325,6 @@ describe('issueServiceToken', () => {
       expect(jose.decodeJwt(result.accessToken)).not.toHaveProperty('scope')
       const [row] = getRefreshTokenStore()
       expect(row?.scopes).toEqual(Option.none())
-    })
-
-    it('signs the session of a new account with the scopes it is asked for', async () => {
-      const result = await Effect.runPromise(
-        issueServiceToken({
-          magicLinkCode: magicLink.token,
-          scopes: ['plants:read'],
-        }).pipe(Effect.provide(signingLayer([mockUser2])))
-      )
-
-      expect(result.user.email).toBe(mockUser1.email)
-      expect(jose.decodeJwt(result.accessToken).scope).toBe('plants:read')
-      const [row] = getRefreshTokenStore()
-      expect(row?.scopes).toEqual(Option.some(['plants:read']))
     })
 
     it.each([

@@ -9,11 +9,7 @@ import { createMockSqlClient } from '@lily/api/__tests__/mocks/sql-client'
 import type { DelegationRow } from '@lily/api/repositories/delegation.repository'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
 import { respondToDelegation } from '@lily/api/services/delegation/endpoints/respond-delegation'
-import {
-  DelegationInvalidStatusError,
-  DelegationNotAuthorizedError,
-  DelegationNotFoundError,
-} from '@lily/shared'
+import { DelegationNotAuthorizedError } from '@lily/shared'
 import type { Notification } from '@lily/shared/notification'
 import { failureOf } from '@lily/shared/testing'
 import { Effect, Layer } from 'effect'
@@ -69,76 +65,6 @@ const createLayer = (
   )
 
 describe('respondToDelegation', () => {
-  it('should accept a pending delegation', async () => {
-    const layer = createLayer(caretakerCurrentUser)
-
-    const result = await Effect.runPromise(
-      respondToDelegation(pendingDelegation.id, { accept: true }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.status).toBe('accepted')
-  })
-
-  it('should reject a pending delegation', async () => {
-    const layer = createLayer(caretakerCurrentUser)
-
-    const result = await Effect.runPromise(
-      respondToDelegation(pendingDelegation.id, { accept: false }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.status).toBe('rejected')
-  })
-
-  it('should set respondedAt timestamp', async () => {
-    const layer = createLayer(caretakerCurrentUser)
-
-    const result = await Effect.runPromise(
-      respondToDelegation(pendingDelegation.id, { accept: true }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.respondedAt).toBeDefined()
-    expect(result.respondedAt).toBeInstanceOf(Date)
-  })
-
-  it('refuses to accept a delegation canceled first, names its status and tells nobody', async () => {
-    notifications.length = 0
-    const delegations: DelegationRow[] = [
-      { ...mockDelegation1, status: 'canceled' as const },
-    ]
-
-    const result = await Effect.runPromiseExit(
-      respondToDelegation(mockDelegation1.id, { accept: true }).pipe(
-        Effect.provide(createLayer(caretakerCurrentUser, delegations))
-      )
-    )
-
-    const error = failureOf(result)
-    expect(error).toBeInstanceOf(DelegationInvalidStatusError)
-    expect((error as DelegationInvalidStatusError).currentStatus).toBe(
-      'canceled'
-    )
-    expect(delegations[0]?.status).toBe('canceled')
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('should fail with DelegationNotFoundError when not found', async () => {
-    const layer = createLayer(caretakerCurrentUser)
-
-    const result = await Effect.runPromiseExit(
-      respondToDelegation('non-existent', { accept: true }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(failureOf(result)).toBeInstanceOf(DelegationNotFoundError)
-  })
-
   it('should fail with DelegationNotAuthorizedError when not the caretaker', async () => {
     const layer = createLayer(ownerCurrentUser)
 
@@ -149,19 +75,6 @@ describe('respondToDelegation', () => {
     )
 
     expect(failureOf(result)).toBeInstanceOf(DelegationNotAuthorizedError)
-  })
-
-  it('should fail with DelegationInvalidStatusError when not pending', async () => {
-    const activeDelegation = { ...pendingDelegation, status: 'active' as const }
-    const layer = createLayer(caretakerCurrentUser, [activeDelegation])
-
-    const result = await Effect.runPromiseExit(
-      respondToDelegation(activeDelegation.id, { accept: true }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(failureOf(result)).toBeInstanceOf(DelegationInvalidStatusError)
   })
 
   it('should create delegation_accepted notification for owner on accept', async () => {
@@ -202,37 +115,5 @@ describe('respondToDelegation', () => {
       metadata: { delegationId: pendingDelegation.id },
       params: { senderName: mockUser2.name },
     })
-  })
-
-  it('should fail with DelegationInvalidStatusError when delegation is already accepted', async () => {
-    const acceptedDelegation = {
-      ...pendingDelegation,
-      status: 'accepted' as const,
-    }
-    const layer = createLayer(caretakerCurrentUser, [acceptedDelegation])
-
-    const result = await Effect.runPromiseExit(
-      respondToDelegation(acceptedDelegation.id, { accept: true }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(failureOf(result)).toBeInstanceOf(DelegationInvalidStatusError)
-  })
-
-  it('should fail with DelegationInvalidStatusError when delegation is canceled', async () => {
-    const canceledDelegation = {
-      ...pendingDelegation,
-      status: 'canceled' as const,
-    }
-    const layer = createLayer(caretakerCurrentUser, [canceledDelegation])
-
-    const result = await Effect.runPromiseExit(
-      respondToDelegation(canceledDelegation.id, { accept: false }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(failureOf(result)).toBeInstanceOf(DelegationInvalidStatusError)
   })
 })

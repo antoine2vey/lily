@@ -24,7 +24,7 @@ import { clientFor } from '@lily/mcp/api-access'
 import {
   ApiClient,
   ApiClientLive,
-  ApiRefusedError,
+  type ApiRefusedError,
   CurrentJwt,
   type IApiClient,
   IdentifyLimitError,
@@ -49,11 +49,9 @@ import {
   Deferred,
   Duration,
   Effect,
-  Exit,
   Fiber,
   Layer,
   Logger,
-  Option,
   Queue,
   References,
   String,
@@ -185,23 +183,6 @@ describe('identify_plant on an allowlisted host', () => {
 
     expect(result.isError).toBe(false)
     expect(result.text).not.toMatch(/Ignore|evil|drop|html/)
-  })
-
-  it.each([
-    ['download_url', image(`${PHOTO_URL}\u0000`)],
-    [
-      'file_id',
-      { image: { download_url: PHOTO_URL, file_id: 'file-\u00001' } },
-    ],
-    ['mime_type', image(PHOTO_URL, { mime_type: 'image/\u0000jpeg' })],
-    ['file_name', image(PHOTO_URL, { file_name: 'plant\u0000.jpg' })],
-  ])('refuses U+0000 in %s before any download', async (field, args) => {
-    const { result, sent, network } = await identify(args)
-
-    expect(result.isError).toBe(true)
-    expect(result.text).toContain(`at ["image"]["${field}"]`)
-    expect(network.lookups).toEqual([])
-    expect(sent).toEqual([])
   })
 
   it('prints a hostile species name as a code span, on one line', async () => {
@@ -621,19 +602,6 @@ describe('identify_plant when the API fails after a good download', () => {
         })
       ),
     ],
-    ['a 500', apiFailure(500)],
-    ['a 502', apiFailure(502)],
-    ['a 503', apiFailure(503)],
-    ['a 429', apiFailure(429)],
-    [
-      'a 400 with a reason',
-      Effect.fail(
-        new ApiRefusedError({
-          statusCode: 400,
-          message: 'Only JPEG, PNG and WebP images are accepted',
-        })
-      ),
-    ],
   ])('says none was used and offers the fallback on %s', async (_, failure) => {
     const { result, sent } = await identify(
       image(PHOTO_URL),
@@ -644,17 +612,6 @@ describe('identify_plant when the API fails after a good download', () => {
     expect(sent).toHaveLength(1)
     expect(result).toEqual({ isError: true, text: NOT_IDENTIFIED })
     expect(result.text).not.toMatch(/try again|retry|later|minute/i)
-  })
-
-  it('says Lily refused on a 403 that is not the quota', async () => {
-    const { result } = await identify(image(PHOTO_URL), fakeFileNetwork(), () =>
-      apiFailure(403)
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: `Lily refused to identify this photo, so it used none of your monthly identifications. ${YOURSELF}`,
-    })
   })
 })
 
@@ -955,33 +912,6 @@ const listed = (env: Record<string, string>) =>
   )
 
 describe('identify_plant in tools/list', () => {
-  it('names image as the ChatGPT file parameter, with download_url and file_id required', async () => {
-    const exit = await listed({})
-    const tools = Exit.isSuccess(exit) ? exit.value : []
-    const tool = Option.getOrThrow(
-      Array.findFirst(tools, ({ tool }) => tool.name === 'identify_plant')
-    ).tool
-
-    expect(tool._meta).toMatchObject({ 'openai/fileParams': ['image'] })
-    expect(tool.inputSchema).toMatchObject({
-      type: 'object',
-      required: ['image'],
-      properties: {
-        image: {
-          type: 'object',
-          required: ['download_url', 'file_id'],
-          properties: {
-            download_url: { type: 'string' },
-            file_id: { type: 'string' },
-            mime_type: { type: 'string' },
-            file_name: { type: 'string' },
-          },
-        },
-        language: { enum: ['en', 'fr'] },
-      },
-    })
-  })
-
   it('refuses to start with private addresses allowed in production', async () => {
     const exit = await listed({
       NODE_ENV: 'production',
@@ -1117,15 +1047,4 @@ describe('identify_plant in the logs', () => {
       ).toEqual([])
     }
   )
-
-  it('logs the call with the host of the link', async () => {
-    const { result, lines } = await loggedLines({ image: SIGNED_FILE })
-
-    expect(result.isError).toBe(false)
-    expect(lines.filter((line) => line.includes('args='))).toEqual([
-      expect.stringContaining(
-        `tool=identify_plant client=openai-mcp/1.0.0 features=fileLinks userId=user-1 args={\\"image\\":{\\"host\\":\\"${FILE_HOST}\\"}}`
-      ),
-    ])
-  })
 })

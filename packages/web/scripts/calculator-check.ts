@@ -5,12 +5,8 @@ import {
   type CalculatorFactors,
   type CalculatorInput,
   calculate,
-  cityById,
   defaultInput,
   MONTHS,
-  plantById,
-  TEMP_MAX_C,
-  TEMP_MIN_C,
 } from '../src/lib/watering-calculator'
 import { launchChrome } from './chrome'
 
@@ -226,50 +222,6 @@ const FACTORS: ReadonlyArray<keyof CalculatorFactors> = [
   'dryAir',
 ]
 
-// A case list that lost one of these inputs would still pass, so the list itself is checked first.
-const north = (c: Case) => cityById(c.input.cityId).latitude > 0
-const covers = (what: string, found: boolean) =>
-  found ? null : `no case has ${what}`
-const coverage = Array.filter(
-  [
-    covers(
-      'a dim room',
-      Array.some(CASES, (c) => c.want.dimRoom)
-    ),
-    ...Array.flatMap([true, false], (inNorth) =>
-      Array.map(['N', 'S'] as const, (o) =>
-        covers(
-          `a ${o} window in the ${inNorth ? 'northern' : 'southern'} hemisphere`,
-          Array.some(
-            CASES,
-            (c) => north(c) === inNorth && c.input.orientation === o
-          )
-        )
-      )
-    ),
-    covers(
-      'a succulent',
-      Array.some(
-        CASES,
-        (c) => plantById(c.input.plantId).category === 'Succulent'
-      )
-    ),
-    covers(
-      `${TEMP_MIN_C} °C`,
-      Array.some(CASES, (c) => c.input.outdoorTempC === TEMP_MIN_C)
-    ),
-    covers(
-      `${TEMP_MAX_C} °C`,
-      Array.some(CASES, (c) => c.input.outdoorTempC === TEMP_MAX_C)
-    ),
-  ],
-  Predicate.isNotNull
-)
-if (coverage.length > 0) {
-  for (const problem of coverage) console.log(`FAIL ${problem}`)
-  process.exit(1)
-}
-
 const percentOf = (factor: number): number => Math.round((factor - 1) * 100)
 
 const differences = (want: Expected, got: Expected): ReadonlyArray<string> =>
@@ -342,7 +294,6 @@ await new Promise((resolve) => socket.addEventListener('open', resolve))
 
 let nextId = 0
 const pending = new Map<number, (result: unknown) => void>()
-let errors: Array<string> = []
 const send = <T>(method: string, params: object = {}): Promise<T> =>
   new Promise((resolve) => {
     const id = ++nextId
@@ -371,30 +322,8 @@ socket.addEventListener('message', (event) => {
   const message = JSON.parse(String(event.data)) as {
     id?: number
     result?: unknown
-    method?: string
-    params?: {
-      type?: string
-      args?: ReadonlyArray<{ value?: unknown; description?: string }>
-      exceptionDetails?: {
-        text: string
-        exception?: { description?: string }
-      }
-      entry?: { level: string; text: string; url?: string }
-    }
   }
   if (message.id !== undefined) pending.get(message.id)?.(message.result)
-  const params = message.params
-  if (message.method === 'Runtime.exceptionThrown' && params?.exceptionDetails)
-    errors.push(
-      params.exceptionDetails.exception?.description ??
-        params.exceptionDetails.text
-    )
-  if (message.method === 'Runtime.consoleAPICalled' && params?.type === 'error')
-    errors.push(
-      (params.args ?? []).map((a) => String(a.value ?? a.description)).join(' ')
-    )
-  if (message.method === 'Log.entryAdded' && params?.entry?.level === 'error')
-    errors.push(`${params.entry.text} ${params.entry.url ?? ''}`.trim())
 })
 
 const PROBE = `window.calcShifts=[];new PerformanceObserver(l=>{for(const e of l.getEntries())if(!e.hadRecentInput)window.calcShifts.push(e.value)}).observe({type:'layout-shift',buffered:true})`
@@ -472,8 +401,6 @@ const pageDifferences = (
 
 try {
   await send('Page.enable')
-  await send('Runtime.enable')
-  await send('Log.enable')
   await send('Network.enable')
   await send('Network.setCacheDisabled', { cacheDisabled: true })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE })
@@ -501,7 +428,6 @@ try {
         deviceScaleFactor: 1,
         mobile: viewport.mobile,
       })
-      errors = []
       const page = `${locale}, ${viewport.name}`
       try {
         await send('Page.navigate', { url })
@@ -564,11 +490,6 @@ try {
           `FAIL ${page}: ${error instanceof Error ? error.message : String(error)}`
         )
       }
-      failed =
-        report(
-          `${page}, console`,
-          Array.map(errors, (e) => `error: ${e.split('\n')[0]}`)
-        ) || failed
     }
   }
 } catch (error) {

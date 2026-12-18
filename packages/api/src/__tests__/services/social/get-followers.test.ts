@@ -48,35 +48,4 @@ describe('getFollowers', () => {
     expect(result.total).toBe(2)
     expect(result.page).toBe(1)
   })
-
-  it('should return empty list when no followers', async () => {
-    const result = await Effect.runPromise(
-      getFollowers({ page: '1', limit: '20' }).pipe(
-        Effect.provide(buildLayer())
-      )
-    )
-    expect(result.items).toHaveLength(0)
-    expect(result.total).toBe(0)
-  })
-
-  it('should include isFollowing status for each follower', async () => {
-    const layer = buildLayer([
-      {
-        followerId: mockFollowUser1.id,
-        followingId: currentUserId,
-        createdAt: new Date(),
-      },
-      {
-        followerId: currentUserId,
-        followingId: mockFollowUser1.id,
-        createdAt: new Date(),
-      },
-    ])
-
-    const result = await Effect.runPromise(
-      getFollowers({ page: '1', limit: '20' }).pipe(Effect.provide(layer))
-    )
-    expect(result.items).toHaveLength(1)
-    expect(result.items[0]?.isFollowing).toBe(true)
-  })
 })

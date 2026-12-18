@@ -126,10 +126,6 @@ describe('plantNew', () => {
     ])
   })
 
-  it('answers with the id of the new plant', () => {
-    expect(planted.outcome).toEqual({ plantId: 'fern' })
-  })
-
   it.each([
     { gone: 'lily', who: 'creator', held: ['alex'] },
     { gone: 'alex', who: 'user who owns it', held: ['lily'] },

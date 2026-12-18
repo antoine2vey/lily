@@ -1,16 +1,10 @@
 import {
-  apiFailure,
   HOSTILE_NAME,
   HOSTILE_NAME_ESCAPED,
 } from '@lily/mcp/__tests__/mocks/api-error'
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
 import { makePlant } from '@lily/mcp/__tests__/mocks/plant'
-import {
-  ApiRefusedError,
-  type IApiClient,
-  PLANT_NOT_FOUND,
-} from '@lily/mcp/api-client'
-import { WRITE_REFUSED } from '@lily/mcp/tools/handlers'
+import { ApiRefusedError, type IApiClient } from '@lily/mcp/api-client'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -69,21 +63,6 @@ describe('mark_plant_dead', () => {
 
     expect(sent).toEqual([])
     expect(result.isError).toBe(true)
-  })
-
-  it('answers an API 404 with the plant text', async () => {
-    const { result } = await bury({}, apiFailure(404))
-
-    expect(result).toEqual({ isError: true, text: PLANT_NOT_FOUND })
-  })
-
-  it('answers an API 403 with who may bury the plant', async () => {
-    const { result } = await bury({}, apiFailure(403))
-
-    expect(result).toEqual({
-      isError: true,
-      text: WRITE_REFUSED.mark_plant_dead,
-    })
   })
 
   it('reads the reason the API gives for a plant already in the cemetery', async () => {

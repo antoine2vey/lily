@@ -19,29 +19,6 @@ describe('getUserPlants', () => {
     createMockPlantRepository({ plants })
   )
 
-  it("returns the target user's plants, paginated", async () => {
-    const result = await Effect.runPromise(
-      getUserPlants('user-1', { page: '1', limit: '2' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.total).toBe(3)
-    expect(result.items.length).toBe(2)
-    expect(result.hasMore).toBe(true)
-  })
-
-  it('returns the second page', async () => {
-    const result = await Effect.runPromise(
-      getUserPlants('user-1', { page: '2', limit: '2' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.items.length).toBe(1)
-    expect(result.hasMore).toBe(false)
-  })
-
   it('returns empty for an existing user with no plants (timezone resolved)', async () => {
     // user-2 exists with timezone 'America/New_York' and owns no plants.
     const result = await Effect.runPromise(

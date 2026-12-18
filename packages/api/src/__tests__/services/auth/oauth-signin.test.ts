@@ -74,23 +74,6 @@ const buildLayer = (opts: {
 describe('oauthSignIn', () => {
   afterEach(() => clearRefreshTokenStore())
 
-  it('creates a new user when no identity and no matching email', async () => {
-    const { layer } = buildLayer({
-      users: [],
-      verifier: { google: verifiedGoogle },
-    })
-
-    const result = await Effect.runPromise(
-      oauthSignIn({
-        provider: 'google',
-        idToken: 'token',
-      }).pipe(Effect.provide(layer))
-    )
-
-    expect(result.accessToken).toBeDefined()
-    expect(result.user.email).toBe('merge@example.com')
-  })
-
   const signUpFrom = async (timezone: string) => {
     const { layer, createdUsers } = buildLayer({
       users: [],

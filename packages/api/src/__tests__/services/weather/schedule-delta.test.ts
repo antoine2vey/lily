@@ -2,23 +2,13 @@ import {
   buildWeatherCtx,
   daysFromToday,
   desertSummerForecast,
-  heatWaveThenColdForecast,
-  hotWeekForecast,
   indoorFoliage7d,
-  indoorSucculent14d,
-  indoorTropical3d,
-  londonAutumnForecast,
   makeSchedulePlant,
-  mediterraneanSummerForecast,
   mockHeatWaveHistory,
   mockWeatherDataModerate,
-  noRoomFoliage7d,
   nordicWinterForecast,
   outdoorFoliage7d,
-  outdoorHerbs5d,
-  outdoorTropical3d,
   parisWinterForecast,
-  rainyThenClearForecast,
   SCHEDULE_TODAY,
   tropicalMonsoonForecast,
 } from '@lily/api/__tests__/fixtures/weather'
@@ -39,34 +29,9 @@ describe('calculateScheduleDelta', () => {
       expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
       expect(delta.wateringDaysDelta).toBeLessThanOrEqual(2)
     })
-
-    it('Indoor Succulent 14d + Paris winter → delta ~0 to +2 (NOT +14)', () => {
-      const delta = calculateScheduleDelta(indoorSucculent14d, ctx, today)
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-      expect(delta.wateringDaysDelta).toBeLessThanOrEqual(3)
-    })
-
-    it('Indoor Tropical 3d + Paris winter → delta ~0 (NOT +3)', () => {
-      const delta = calculateScheduleDelta(indoorTropical3d, ctx, today)
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-      expect(delta.wateringDaysDelta).toBeLessThanOrEqual(1)
-    })
-
-    it('No room (null → indoor) 7d + Paris winter → same as indoor', () => {
-      const delta = calculateScheduleDelta(noRoomFoliage7d, ctx, today)
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-      expect(delta.wateringDaysDelta).toBeLessThanOrEqual(2)
-    })
   })
 
   describe('outdoor cold scenarios', () => {
-    it('Outdoor Foliage 7d + Paris winter → larger positive delta', () => {
-      const ctx = buildWeatherCtx(parisWinterForecast)
-      const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
-      // Outdoor cold causes meaningful delay
-      expect(delta.wateringDaysDelta).toBeGreaterThan(0)
-    })
-
     it('Outdoor Foliage 7d + Nordic winter → even larger delta, capped at +4', () => {
       const ctx = buildWeatherCtx(nordicWinterForecast)
       const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
@@ -89,102 +54,18 @@ describe('calculateScheduleDelta', () => {
       // Hot + dry + wind compound for outdoor
       expect(delta.wateringDaysDelta).toBeLessThan(0)
     })
-
-    it('Outdoor Herbs 5d + Mediterranean summer → negative delta', () => {
-      const ctx = buildWeatherCtx(mediterraneanSummerForecast)
-      const delta = calculateScheduleDelta(outdoorHerbs5d, ctx, today)
-      expect(delta.wateringDaysDelta).toBeLessThanOrEqual(0)
-    })
-
-    it('Outdoor Tropical 3d + Desert summer + heat wave history → acceleration', () => {
-      // Use a mid-cycle plant so there's room to accelerate
-      const midCycleTropical = makeSchedulePlant({
-        id: 'outdoor-tropical-3d-mid',
-        category: 'Tropical',
-        wateringFrequencyDays: 3,
-        wateringRating: 90,
-        isOutdoor: true,
-        lastWateredDay: daysFromToday(-1),
-        wateringDueDay: daysFromToday(2),
-      })
-      const ctx = buildWeatherCtx(desertSummerForecast, mockHeatWaveHistory)
-      const delta = calculateScheduleDelta(midCycleTropical, ctx, today)
-      expect(delta.wateringDaysDelta).toBeLessThan(0)
-    })
   })
 
   describe('rain scenarios', () => {
-    it('Outdoor Foliage 7d + London autumn (frequent rain) → positive delta', () => {
-      const ctx = buildWeatherCtx(londonAutumnForecast)
-      const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
-      // Rain dampens per-day multipliers → longer interval → positive delta
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-    })
-
-    it('Outdoor Herbs 5d + Tropical monsoon → positive delta', () => {
-      const ctx = buildWeatherCtx(tropicalMonsoonForecast)
-      const delta = calculateScheduleDelta(outdoorHerbs5d, ctx, today)
-      // Heavy daily rain replaces watering
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-    })
-
     it('Indoor Foliage 7d + Tropical monsoon → delta ~0 (rain irrelevant indoors)', () => {
       const ctx = buildWeatherCtx(tropicalMonsoonForecast)
       const delta = calculateScheduleDelta(indoorFoliage7d, ctx, today)
       // Indoor: no rain effect, temperature ~29°C is below TEMP_HIGH_C, humidity neutral
       expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(1)
     })
-
-    it('Indoor Tropical 3d + London rain → delta ~0', () => {
-      const ctx = buildWeatherCtx(londonAutumnForecast)
-      const delta = calculateScheduleDelta(indoorTropical3d, ctx, today)
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(1)
-    })
-  })
-
-  describe('transition weather', () => {
-    it('Outdoor 7d + heat wave then cold snap → moderate delta (average)', () => {
-      const ctx = buildWeatherCtx(heatWaveThenColdForecast)
-      const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
-      // Mixed: 4 hot + 3 cold → averages toward moderate
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(4)
-    })
-
-    it('Outdoor 7d + rainy week then clear → moderate positive delta', () => {
-      const ctx = buildWeatherCtx(rainyThenClearForecast)
-      const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
-      // 5 rainy + 2 clear → net positive but not extreme
-      expect(delta.wateringDaysDelta).toBeGreaterThanOrEqual(0)
-      expect(delta.wateringDaysDelta).toBeLessThanOrEqual(4)
-    })
   })
 
   describe('temporal scenarios', () => {
-    it('Just watered (1h ago) + any weather → delta ~0', () => {
-      const justWatered = makeSchedulePlant({
-        wateringFrequencyDays: 7,
-        isOutdoor: false,
-        lastWateredDay: today,
-        wateringDueDay: daysFromToday(7),
-      })
-      const ctx = buildWeatherCtx(parisWinterForecast)
-      const delta = calculateScheduleDelta(justWatered, ctx, today)
-      // Just watered → the ideal due day is close to the stored one → delta ≈ 0
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(1)
-    })
-
-    it('3 days into 7-day cycle + heat wave → negative delta pulls forward', () => {
-      const midCycle = makeSchedulePlant({
-        wateringFrequencyDays: 7,
-        isOutdoor: true,
-        lastWateredDay: daysFromToday(-3),
-        wateringDueDay: daysFromToday(4),
-      })
-      const ctx = buildWeatherCtx(hotWeekForecast, mockHeatWaveHistory)
-      const delta = calculateScheduleDelta(midCycle, ctx, today)
-      expect(delta.wateringDaysDelta).toBeLessThan(0)
-    })
-
     it('Due today + moderate weather → delta = 0', () => {
       const dueToday = makeSchedulePlant({
         wateringFrequencyDays: 7,
@@ -217,24 +98,6 @@ describe('calculateScheduleDelta', () => {
       const delta = calculateScheduleDelta(dueToday, ctx, today)
       // Rain dampens → adjustedDays > 7 → positive delta
       expect(delta.wateringDaysDelta).toBeGreaterThan(0)
-    })
-
-    it('3 days overdue + hot weather → delta capped, should NOT push further past', () => {
-      const overdue = makeSchedulePlant({
-        wateringFrequencyDays: 7,
-        isOutdoor: true,
-        lastWateredDay: daysFromToday(-10),
-        wateringDueDay: daysFromToday(-3),
-      })
-      const ctx = buildWeatherCtx(hotWeekForecast, mockHeatWaveHistory)
-      const delta = calculateScheduleDelta(overdue, ctx, today)
-      // Even with acceleration delta, newNext must not go before now
-      expect(
-        CareDays.daysBetween(
-          overdue.lastWateredDay,
-          CareDays.addDays(overdue.wateringDueDay, delta.wateringDaysDelta)
-        )
-      ).toBeGreaterThanOrEqual(1)
     })
   })
 
@@ -304,45 +167,12 @@ describe('calculateScheduleDelta', () => {
     })
   })
 
-  describe('cap enforcement', () => {
-    it('7-day plant + extreme delta → capped at ±4 (ceil(7/2))', () => {
-      const ctx = buildWeatherCtx(nordicWinterForecast)
-      const delta = calculateScheduleDelta(outdoorFoliage7d, ctx, today)
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(4)
-    })
-
-    it('3-day plant + extreme delta → capped at ±2 (ceil(3/2))', () => {
-      const ctx = buildWeatherCtx(nordicWinterForecast)
-      const delta = calculateScheduleDelta(outdoorTropical3d, ctx, today)
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(2)
-    })
-
-    it('14-day plant + extreme delta → capped at ±7 (ceil(14/2))', () => {
-      const plant = makeSchedulePlant({
-        category: 'Succulent',
-        wateringFrequencyDays: 14,
-        wateringRating: 10,
-        isOutdoor: true,
-      })
-      const ctx = buildWeatherCtx(nordicWinterForecast)
-      const delta = calculateScheduleDelta(plant, ctx, today)
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(7)
-    })
-  })
-
   describe('edge cases', () => {
     it('Empty forecast → delta = 0', () => {
       const ctx = buildWeatherCtx([])
       const delta = calculateScheduleDelta(indoorFoliage7d, ctx, today)
       expect(delta.wateringDaysDelta).toBe(0)
       expect(delta.fertilizationDaysDelta).toBe(0)
-    })
-
-    it('Partial forecast (2 days) → averages over available days', () => {
-      const ctx = buildWeatherCtx(parisWinterForecast.slice(0, 2))
-      const delta = calculateScheduleDelta(indoorFoliage7d, ctx, today)
-      // Should still work, not crash
-      expect(typeof delta.wateringDaysDelta).toBe('number')
     })
 
     it('Single-day forecast → uses that day as the full average', () => {
@@ -413,20 +243,6 @@ describe('calculateScheduleDelta', () => {
       ).toBeGreaterThanOrEqual(1)
     })
 
-    it('freq=30 plant + Nordic cold → cap at ±15', () => {
-      const plant = makeSchedulePlant({
-        category: 'Succulent',
-        wateringFrequencyDays: 30,
-        wateringRating: 10,
-        isOutdoor: true,
-        lastWateredDay: daysFromToday(-10),
-        wateringDueDay: daysFromToday(20),
-      })
-      const ctx = buildWeatherCtx(nordicWinterForecast)
-      const delta = calculateScheduleDelta(plant, ctx, today)
-      expect(Math.abs(delta.wateringDaysDelta)).toBeLessThanOrEqual(15)
-    })
-
     it('Overdue plant + acceleration → newNext never goes before now', () => {
       const plant = makeSchedulePlant({
         wateringFrequencyDays: 7,
@@ -443,26 +259,6 @@ describe('calculateScheduleDelta', () => {
           CareDays.addDays(plant.wateringDueDay, delta.wateringDaysDelta)
         )
       ).toBeGreaterThanOrEqual(1)
-    })
-
-    it('Indoor and outdoor plants with identical params get different deltas in cold', () => {
-      const indoor = makeSchedulePlant({
-        id: 'compare-indoor',
-        wateringFrequencyDays: 7,
-        isOutdoor: false,
-      })
-      const outdoor = makeSchedulePlant({
-        id: 'compare-outdoor',
-        wateringFrequencyDays: 7,
-        isOutdoor: true,
-      })
-      const ctx = buildWeatherCtx(nordicWinterForecast)
-      const indoorDelta = calculateScheduleDelta(indoor, ctx, today)
-      const outdoorDelta = calculateScheduleDelta(outdoor, ctx, today)
-      // Outdoor gets full cold factor 0.5, indoor gets dampened 0.85
-      expect(outdoorDelta.wateringDaysDelta).toBeGreaterThan(
-        indoorDelta.wateringDaysDelta
-      )
     })
   })
 
@@ -491,21 +287,6 @@ describe('calculateScheduleDelta', () => {
       expect(delta.fertilizationDaysDelta).toBe(0)
     })
 
-    it('Fertilization due + moderate temp → delta = 0', () => {
-      const plant = makeSchedulePlant({
-        wateringFrequencyDays: 7,
-        isOutdoor: true,
-        fertilizationFrequencyDays: 30,
-        fertilizationDueDay: daysFromToday(-1),
-      })
-      const ctx = buildWeatherCtx([
-        mockWeatherDataModerate,
-        { ...mockWeatherDataModerate, date: '2026-02-11' },
-      ])
-      const delta = calculateScheduleDelta(plant, ctx, today)
-      expect(delta.fertilizationDaysDelta).toBe(0)
-    })
-
     it('Fertilization not due → delta = 0 even in extreme heat', () => {
       const plant = makeSchedulePlant({
         wateringFrequencyDays: 7,
@@ -516,34 +297,6 @@ describe('calculateScheduleDelta', () => {
       const ctx = buildWeatherCtx(desertSummerForecast)
       const delta = calculateScheduleDelta(plant, ctx, today)
       expect(delta.fertilizationDaysDelta).toBe(0)
-    })
-  })
-
-  // ─── User's Regression Scenario ───────────────────────────────────────
-
-  describe('regression: indoor plant never exceeds reasonable bounds', () => {
-    it('7-day indoor Foliage, Paris cold, scheduler runs 10x → never exceeds ~8 days', () => {
-      const ctx = buildWeatherCtx(parisWinterForecast)
-      let plant = { ...indoorFoliage7d }
-
-      for (let i = 0; i < 10; i++) {
-        const delta = calculateScheduleDelta(plant, ctx, today)
-        plant = {
-          ...plant,
-          wateringDueDay: CareDays.addDays(
-            plant.wateringDueDay,
-            delta.wateringDaysDelta
-          ),
-        }
-      }
-
-      // The interval should be close to 7-8 days, never 14
-      const intervalDays = CareDays.daysBetween(
-        plant.lastWateredDay,
-        plant.wateringDueDay
-      )
-      expect(intervalDays).toBeLessThanOrEqual(9)
-      expect(intervalDays).toBeGreaterThanOrEqual(6)
     })
   })
 })

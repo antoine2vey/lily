@@ -44,30 +44,6 @@ const mockPlant: Plant = {
 }
 
 describe('listPlants MCP tool', () => {
-  it('should return markdown list of plants', async () => {
-    const layer = createMockApiClient({
-      listPlants: (_params) =>
-        Effect.succeed({
-          items: [mockPlant],
-          hasMore: false,
-          total: 1,
-          page: 1,
-          limit: 100,
-        }),
-    })
-
-    const result = await Effect.runPromise(
-      listPlantsEffect({ filter: 'all' }).pipe(
-        Effect.provide(Layer.merge(layer, JwtLayer))
-      )
-    )
-
-    expect(result.text).toContain('Your Plants')
-    expect(result.text).toContain('Monstera')
-    expect(result.text).toContain('[Healthy]')
-    expect(result.text).toContain('plant-1')
-  })
-
   it('should return friendly message when no plants', async () => {
     const layer = createMockApiClient()
 

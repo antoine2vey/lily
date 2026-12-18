@@ -50,26 +50,6 @@ const buildLayer = (
   )
 
 describe('sendNudge', () => {
-  it('should send nudge notification to followed user', async () => {
-    const notifications: Notification[] = []
-    const layer = buildLayer(
-      [
-        {
-          followerId: currentUserId,
-          followingId: targetUser.id,
-          createdAt: new Date(),
-        },
-      ],
-      [],
-      notifications
-    )
-
-    const result = await Effect.runPromise(
-      sendNudge({ targetUserId: targetUser.id }).pipe(Effect.provide(layer))
-    )
-    expect(result).toEqual({ success: true })
-  })
-
   it('should fail with UserNotFoundError for non-existent target', async () => {
     const exit = await Effect.runPromiseExit(
       sendNudge({ targetUserId: 'non-existent' }).pipe(

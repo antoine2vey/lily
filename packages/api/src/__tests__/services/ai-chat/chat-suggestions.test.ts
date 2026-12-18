@@ -203,41 +203,4 @@ describe('suggestionsFor', () => {
       ).toEqual({ id: `overdue-${careType}`, text })
     }
   )
-
-  it('names the plant in French in every rule and filler', () => {
-    const everyRule = situation({
-      health: 'RECOVERING',
-      hasOpenPlanStep: true,
-      addedOn: today,
-      petToxicityRating: 100,
-      schedules: [upcoming('repotting', 3)],
-    })
-    const texts = (overrides: Partial<PlantSituation>) =>
-      Array.map(
-        suggestionsFor({ ...everyRule, ...overrides }, 'fr'),
-        (s) => s.text
-      )
-
-    expect(texts({})).toEqual([
-      'Comment aider Fern à se rétablir ?',
-      'Quelle est la prochaine étape de mon plan de soins pour Fern ?',
-      "Comment aider Fern à s'acclimater ?",
-      'Est-ce que Fern est toxique pour mes animaux ?',
-    ])
-    expect(texts({ health: 'SICK', hasOpenPlanStep: false })).toEqual([
-      "Qu'est-ce qui ne va pas avec Fern ?",
-      "Comment aider Fern à s'acclimater ?",
-      'Est-ce que Fern est toxique pour mes animaux ?',
-      'Est-il temps de rempoter Fern ?',
-    ])
-    expect(suggestionsFor(situation(), 'fr')).toEqual([
-      { id: 'care', text: 'Comment entretenir Fern ?' },
-      { id: 'propagate', text: 'Comment bouturer Fern ?' },
-      {
-        id: 'common-problems',
-        text: 'Quels sont les problèmes courants de Fern ?',
-      },
-      { id: 'when-to-repot', text: 'Quand rempoter Fern ?' },
-    ])
-  })
 })

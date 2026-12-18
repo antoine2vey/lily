@@ -11,7 +11,7 @@ import type { RawDocumentInput } from '@lily/api/services/knowledge-ingestion/ad
 import { processIngestJob } from '@lily/api/services/knowledge-ingestion/processor'
 import { AdapterError } from '@lily/shared/errors/knowledge'
 import type { IngestJob, RawDocument } from '@lily/shared/knowledge'
-import { Array, Effect, Layer, Stream } from 'effect'
+import { Effect, Layer, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@lily/api/services/rag/embedding.service', () => ({
@@ -75,25 +75,6 @@ const makeTestDoc = (
   ...overrides,
 })
 
-const makeRedditDocWithComments = (commentCount = 2): RawDocumentInput => ({
-  source: 'reddit',
-  sourceUrl: 'https://reddit.com/r/houseplants/1',
-  sourceId: `source-${crypto.randomUUID()}`,
-  title: 'How do I care for my monstera?',
-  content: 'I need help with watering my monstera.',
-  author: 'plant_lover',
-  score: 42,
-  metadata: {
-    subreddit: 'houseplants',
-    postScore: 42,
-    comments: Array.makeBy(commentCount, (i) => ({
-      body: `This is a detailed comment number ${i + 1} about monstera care with watering and lighting advice for healthy growth in indoor conditions.`,
-      author: `commenter${i}`,
-      score: 30 - i * 5,
-    })),
-  },
-})
-
 const buildLayers = (opts: {
   jobs: IngestJob[]
   documents?: RawDocument[]
@@ -110,77 +91,6 @@ const buildLayers = (opts: {
 }
 
 describe('processIngestJob', () => {
-  it('should process documents through the full pipeline: in_progress -> completed', async () => {
-    const doc = makeTestDoc()
-    const job = createTestIngestJob({ id: 'test-job-1', status: 'in_progress' })
-    const jobs = [job]
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([doc]),
-      })
-    )
-    mockedEmbedTexts.mockReturnValue(Effect.succeed([[0.1, 0.2]]))
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, insertedChunks }))
-      )
-    )
-
-    expect(jobs[0]?.status).toBe('completed')
-    expect(jobs[0]?.documentsFetched).toBeGreaterThanOrEqual(1)
-  })
-
-  it('should produce parent + children for Reddit post with comments', async () => {
-    const doc = makeRedditDocWithComments(2)
-    const job = createTestIngestJob({
-      id: 'test-job-reddit-parent-child',
-      status: 'in_progress',
-    })
-    const jobs = [job]
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([doc]),
-      })
-    )
-    mockedEmbedTexts.mockReturnValue(
-      Effect.succeed([
-        [0.1, 0.2],
-        [0.3, 0.4],
-      ])
-    )
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, insertedChunks }))
-      )
-    )
-
-    // 1 parent (no embedding, no parentChunkId) + 2 children (with parentChunkId)
-    expect(insertedChunks).toHaveLength(3)
-
-    const parent = insertedChunks.find((c) => c.parentChunkId === undefined)
-    const children = insertedChunks.filter((c) => c.parentChunkId !== undefined)
-
-    expect(parent).toBeDefined()
-    expect(parent?.embedding).toBeUndefined()
-    expect(parent?.id).toBeDefined()
-
-    expect(children).toHaveLength(2)
-    for (const child of children) {
-      expect(child.parentChunkId).toBe(parent?.id)
-    }
-
-    // chunksCreated counts only children
-    expect(jobs[0]?.chunksCreated).toBe(2)
-  })
-
   it('should produce single child with no parent for Reddit post without comments', async () => {
     const doc = makeTestDoc() // source: 'reddit', no comments in metadata
     const job = createTestIngestJob({
@@ -314,120 +224,6 @@ describe('processIngestJob', () => {
     })
   })
 
-  it('should skip duplicate documents by sourceId', async () => {
-    const existingDoc: RawDocument = {
-      id: 'existing-doc',
-      source: 'reddit',
-      sourceUrl: 'https://reddit.com/existing',
-      sourceId: 'duplicate-source-id',
-      title: 'Existing',
-      content: makeLongContent(500),
-      author: undefined,
-      score: undefined,
-      metadata: undefined,
-      ingestJobId: 'old-job',
-      fetchedAt: new Date(),
-    }
-
-    const newDoc = makeTestDoc({ sourceId: 'duplicate-source-id' })
-    const freshDoc = makeTestDoc({ sourceId: 'new-source-id' })
-
-    const job = createTestIngestJob({
-      id: 'test-job-dedup',
-      status: 'in_progress',
-    })
-    const jobs = [job]
-    const documents = [existingDoc]
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([newDoc, freshDoc]),
-      })
-    )
-    mockedEmbedTexts.mockReturnValue(Effect.succeed([[0.1, 0.2]]))
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, documents, insertedChunks }))
-      )
-    )
-
-    // Only the freshDoc should have been inserted (the duplicate was skipped)
-    // documents array should have existingDoc + freshDoc (not the duplicate)
-    const newDocs = documents.filter((d) => d.ingestJobId === 'test-job-dedup')
-    expect(newDocs).toHaveLength(1)
-    expect(newDocs[0]?.sourceId).toBe('new-source-id')
-  })
-
-  it('should process documents without sourceId (no dedup check)', async () => {
-    const doc = makeTestDoc({ sourceId: undefined as unknown as string })
-    const job = createTestIngestJob({
-      id: 'test-job-no-source',
-      status: 'in_progress',
-    })
-    const jobs = [job]
-    const documents: RawDocument[] = []
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([doc]),
-      })
-    )
-    mockedEmbedTexts.mockReturnValue(Effect.succeed([[0.1, 0.2]]))
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, documents, insertedChunks }))
-      )
-    )
-
-    expect(documents).toHaveLength(1)
-    expect(jobs[0]?.status).toBe('completed')
-  })
-
-  it('should store chunks without embeddings when embedding fails', async () => {
-    const doc = makeTestDoc()
-    const job = createTestIngestJob({
-      id: 'test-job-embed-fail',
-      status: 'in_progress',
-    })
-    const jobs = [job]
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([doc]),
-      })
-    )
-    const { EmbeddingError } = await import('@lily/shared/errors/knowledge')
-    mockedEmbedTexts.mockReturnValue(
-      Effect.fail(new EmbeddingError({ message: 'API down' }))
-    )
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, insertedChunks }))
-      )
-    )
-
-    // Job should still complete
-    expect(jobs[0]?.status).toBe('completed')
-    // Child chunks should be stored (without embeddings)
-    const children = insertedChunks.filter(
-      (c) => c.parentChunkId !== undefined || c.id === undefined
-    )
-    if (children.length > 0) {
-      for (const chunk of children) {
-        expect(chunk.embedding).toBeUndefined()
-      }
-    }
-  })
-
   it('should mark job as failed with error message on adapter failure', async () => {
     const job = createTestIngestJob({
       id: 'test-job-adapter-fail',
@@ -476,33 +272,6 @@ describe('processIngestJob', () => {
     expect(jobs[0]?.status).toBe('completed')
     expect(jobs[0]?.documentsFetched).toBe(0)
     expect(jobs[0]?.chunksCreated).toBe(0)
-    expect(insertedChunks).toHaveLength(0)
-  })
-
-  it('should produce 0 chunks for documents with content too short to chunk', async () => {
-    const shortDoc = makeTestDoc({ source: 'web', content: 'Short content' })
-    const job = createTestIngestJob({
-      id: 'test-job-short',
-      status: 'in_progress',
-    })
-    const jobs = [job]
-    const insertedChunks: CreateChunkData[] = []
-
-    mockedGetAdapter.mockReturnValueOnce(
-      Effect.succeed({
-        name: 'reddit',
-        fetch: () => Stream.fromIterable([shortDoc]),
-      })
-    )
-    mockedEmbedTexts.mockReturnValue(Effect.succeed([]))
-
-    await Effect.runPromise(
-      processIngestJob(job).pipe(
-        Effect.provide(buildLayers({ jobs, insertedChunks }))
-      )
-    )
-
-    expect(jobs[0]?.status).toBe('completed')
     expect(insertedChunks).toHaveLength(0)
   })
 

@@ -25,7 +25,7 @@ export interface MockCanopyInvite {
   revokedAt: Date | null
 }
 
-export interface MockCanopyPlant {
+interface MockCanopyPlant {
   readonly id: string
   readonly remindersEnabled: boolean
   readonly diedAt: Date | null

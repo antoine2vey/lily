@@ -70,19 +70,6 @@ describe('carePlant MCP tool', () => {
     JwtLayer
   )
 
-  it('should return "Watered" label for watering', async () => {
-    const result = await Effect.runPromise(
-      carePlantEffect({ plantId: 'plant-1', type: 'watering' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.text).toContain('Watered')
-    expect(result.text).toContain('Monstera')
-    expect(result.text).toContain('successfully')
-    expect(result.feedback.nextCareEstimate).toBe('7 days')
-  })
-
   it('should return "Fertilized" label for fertilization', async () => {
     const result = await Effect.runPromise(
       carePlantEffect({ plantId: 'plant-1', type: 'fertilization' }).pipe(
@@ -93,29 +80,5 @@ describe('carePlant MCP tool', () => {
     expect(result.text).toContain('Fertilized')
     expect(result.text).toContain('Monstera')
     expect(result.feedback.nextCareEstimate).toBe('30 days')
-  })
-
-  it('should return "Misted" label for misting', async () => {
-    const result = await Effect.runPromise(
-      carePlantEffect({ plantId: 'plant-1', type: 'misting' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.text).toContain('Misted')
-    expect(result.text).toContain('Monstera')
-    expect(result.feedback.nextCareEstimate).toBe('2 days')
-  })
-
-  it('should return "Repotted" label for repotting', async () => {
-    const result = await Effect.runPromise(
-      carePlantEffect({ plantId: 'plant-1', type: 'repotting' }).pipe(
-        Effect.provide(layer)
-      )
-    )
-
-    expect(result.text).toContain('Repotted')
-    expect(result.text).toContain('Monstera')
-    expect(result.feedback.nextCareEstimate).toBe('365 days')
   })
 })

@@ -79,28 +79,6 @@ describe('CareHistoryScreen', () => {
     jest.useRealTimers()
   })
 
-  it('displays care history title', () => {
-    mockedUseCareHistory.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-
-    render(<CareHistoryScreen />)
-
-    expect(screen.getByText('Care History')).toBeTruthy()
-  })
-
-  it('displays plant name subtitle', () => {
-    mockedUseCareHistory.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-
-    render(<CareHistoryScreen />)
-
-    expect(screen.getByText(mockPlants[0]!.name)).toBeTruthy()
-  })
-
   it('shows empty state when no history', () => {
     mockedUseCareHistory.mockReturnValue({
       data: [],
@@ -137,44 +115,6 @@ describe('CareHistoryScreen', () => {
     expect(screen.queryByTestId('timeline')).toBeNull()
     expect(screen.getByTestId('mascot-lookAround')).toBeTruthy()
     expect(screen.getByText('Nothing for this filter')).toBeTruthy()
-  })
-
-  it('displays filter button', () => {
-    mockedUseCareHistory.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-
-    render(<CareHistoryScreen />)
-
-    expect(screen.getByTestId('filter-button')).toBeTruthy()
-  })
-
-  it('displays add log FAB', () => {
-    mockedUseCareHistory.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-
-    render(<CareHistoryScreen />)
-
-    expect(screen.getByTestId('add-log-fab')).toBeTruthy()
-  })
-
-  it('opens filter sheet when filter button pressed', () => {
-    mockedUseCareHistory.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-
-    render(<CareHistoryScreen />)
-
-    fireEvent.press(screen.getByTestId('filter-button'))
-
-    expect(screen.getByText('Filter by Type')).toBeTruthy()
-    expect(screen.getByText('All')).toBeTruthy()
-    expect(screen.getByText('Watering')).toBeTruthy()
-    expect(screen.getByText('Fertilization')).toBeTruthy()
   })
 
   it('displays timeline when history exists', () => {

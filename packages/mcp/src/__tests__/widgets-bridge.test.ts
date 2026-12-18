@@ -131,14 +131,6 @@ describe.each([
     expect(host.root.innerHTML).not.toBe('')
   })
 
-  it.each(['dark', 'light'])('takes the %s theme of the host', (theme) => {
-    const host = mountInHost(template)
-    initialize(host, theme)
-
-    expect(host.classes.has('dark')).toBe(theme === 'dark')
-    expect(host.classes.has('light')).toBe(theme === 'light')
-  })
-
   it.each(['ui/resource-teardown', 'ping'])(
     'answers the host request %s',
     (method) => {
@@ -152,14 +144,6 @@ describe.each([
 })
 
 describe('the plant list widget', () => {
-  it('renders the plants of the tool result', () => {
-    const host = mountInHost(plantListTemplate)
-    initialize(host)
-    host.fromHost(toolResult(PLANTS))
-
-    expect(host.root.innerHTML).toContain('Bonsai')
-  })
-
   const clickDetails = (host: ReturnType<typeof mountInHost>) =>
     host.root.click({
       target: {

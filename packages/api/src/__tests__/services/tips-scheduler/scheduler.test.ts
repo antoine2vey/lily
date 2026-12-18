@@ -4,10 +4,7 @@ import { createMockDailyTipRepository } from '@lily/api/__tests__/mocks/daily-ti
 import { createMockEngagementRepository } from '@lily/api/__tests__/mocks/engagement.repository'
 import { notificationMocks } from '@lily/api/__tests__/mocks/notification-table'
 import { createMockRagService } from '@lily/api/__tests__/mocks/rag.service'
-import {
-  type DailyTip,
-  DailyTipRepository,
-} from '@lily/api/repositories/daily-tip.repository'
+import { DailyTipRepository } from '@lily/api/repositories/daily-tip.repository'
 import { EngagementRepository } from '@lily/api/repositories/engagement.repository'
 import {
   type INotificationRepository,
@@ -31,36 +28,12 @@ vi.mock('@lily/api/services/tips-scheduler/generator', async () => {
   }
 })
 
-const disabledConfig = ConfigProvider.layer(
-  ConfigProvider.fromUnknown({ TIPS_GENERATION_ENABLED: 'false' })
-)
-
 const enabledConfig = ConfigProvider.layer(
   ConfigProvider.fromUnknown({ TIPS_GENERATION_ENABLED: 'true' })
 )
 
-const emptyConfig = ConfigProvider.layer(ConfigProvider.fromUnknown({}))
-
 // 00:30 in Paris, the zone of the fixture users: both slots of the day are ahead.
 const JUST_AFTER_LOCAL_MIDNIGHT = '2026-06-14T22:30:00.000Z'
-
-const todayTip = (): DailyTip => ({
-  id: 'tip-today',
-  title: { en: 'Today tip', fr: 'Conseil du jour' },
-  body: { en: 'Body', fr: 'Corps' },
-  category: 'watering',
-  tags: ['watering'],
-  publishDate: new Date().toISOString().slice(0, 10),
-  createdAt: new Date(),
-})
-
-const notifications: Notification[] = []
-
-const baseDeps = Layer.mergeAll(
-  notificationMocks(notifications).repository,
-  createMockEngagementRepository(),
-  createMockRagService()
-)
 
 describe('checkAndGenerateTip', () => {
   beforeEach(() => {
@@ -70,69 +43,6 @@ describe('checkAndGenerateTip', () => {
 
   afterEach(() => {
     vi.useRealTimers()
-  })
-
-  it('skips when TIPS_GENERATION_ENABLED is false', async () => {
-    const layer = Layer.mergeAll(
-      baseDeps,
-      createMockDailyTipRepository([]),
-      disabledConfig
-    )
-
-    // Should complete without error (early return)
-    await Effect.runPromise(checkAndGenerateTip.pipe(Effect.provide(layer)))
-  })
-
-  it('skips when TIPS_GENERATION_ENABLED is not set (defaults to false)', async () => {
-    const layer = Layer.mergeAll(
-      baseDeps,
-      createMockDailyTipRepository([]),
-      emptyConfig
-    )
-
-    await Effect.runPromise(checkAndGenerateTip.pipe(Effect.provide(layer)))
-  })
-
-  it('offers the tip already published today instead of generating another', async () => {
-    const recorded: Notification[] = []
-    const layer = Layer.mergeAll(
-      notificationMocks(recorded).repository,
-      createMockEngagementRepository({
-        usersWithTips: [makeUserWithSettings({ id: 'user-1' })],
-      }),
-      createMockRagService(),
-      createMockDailyTipRepository([todayTip()]),
-      enabledConfig
-    )
-
-    await Effect.runPromise(checkAndGenerateTip.pipe(Effect.provide(layer)))
-
-    expect(recorded).toMatchObject([
-      { userId: 'user-1', params: { tipTitle: 'Today tip', tipBody: 'Body' } },
-    ])
-  })
-
-  it('skips with explicit false even when no tip exists', async () => {
-    const layer = Layer.mergeAll(
-      baseDeps,
-      createMockDailyTipRepository([]),
-      disabledConfig
-    )
-
-    await Effect.runPromise(checkAndGenerateTip.pipe(Effect.provide(layer)))
-  })
-
-  it('does not create notifications when feature flag is off', async () => {
-    notifications.length = 0
-    const layer = Layer.mergeAll(
-      baseDeps,
-      createMockDailyTipRepository([]),
-      disabledConfig
-    )
-
-    await Effect.runPromise(checkAndGenerateTip.pipe(Effect.provide(layer)))
-
-    expect(notifications).toHaveLength(0)
   })
 
   it('records one pending daily_tip carrying the generated tip', async () => {

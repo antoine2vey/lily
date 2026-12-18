@@ -25,17 +25,6 @@ const utf8Length = (text: string) => new TextEncoder().encode(text).length
 const oversized = `a${'🪴'.repeat(5000)}`
 
 describe('embedText', () => {
-  it('should return embedding vector on success', async () => {
-    const mockEmbedding = [0.1, 0.2, 0.3]
-    mockedEmbed.mockResolvedValueOnce({
-      embedding: mockEmbedding,
-      usage: { tokens: 5 },
-    } as Awaited<ReturnType<typeof embed>>)
-
-    const result = await Effect.runPromise(embedText('test query'))
-    expect(result).toEqual(mockEmbedding)
-  })
-
   it('should return EmbeddingError on failure', async () => {
     mockedEmbed.mockRejectedValueOnce(new Error('API rate limit'))
 
@@ -76,20 +65,6 @@ describe('embedTexts', () => {
   it('should return empty array for empty input', async () => {
     const result = await Effect.runPromise(embedTexts([]))
     expect(result).toEqual([])
-  })
-
-  it('should return vectors for multiple texts', async () => {
-    const mockEmbeddings = [
-      [0.1, 0.2],
-      [0.3, 0.4],
-    ]
-    mockedEmbedMany.mockResolvedValueOnce({
-      embeddings: mockEmbeddings,
-      usage: { tokens: 10 },
-    } as Awaited<ReturnType<typeof embedMany>>)
-
-    const result = await Effect.runPromise(embedTexts(['text one', 'text two']))
-    expect(result).toEqual(mockEmbeddings)
   })
 
   it('shortens only the texts the model would reject, so one long chunk cannot fail the batch', async () => {

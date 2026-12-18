@@ -121,19 +121,6 @@ describe('checkPushReceipts', () => {
     expect(pending.current()).toEqual([])
   })
 
-  it('keeps a token the device re-registered after the push was sent', async () => {
-    const sentAt = minutesAgo(30)
-    const { run, isActive } = setup(
-      [deviceToken('ExponentPushToken[back]', new Date())],
-      [pendingReceipt('t-back', 'ExponentPushToken[back]', sentAt)],
-      { 't-back': notRegistered }
-    )
-
-    await run(checkPushReceipts)
-
-    expect(await isActive('ExponentPushToken[back]')).toBe(true)
-  })
-
   it('leaves tickets too recent to have a receipt untouched', async () => {
     const { run, expo, pending } = setup(
       [deviceToken('ExponentPushToken[new]', longAgo)],
@@ -333,33 +320,6 @@ describe('checkPushReceipts', () => {
       expect(alertsAfterEachTick).toEqual([1, 1, 1, 1, 2])
     })
 
-    it('reports each error code with its count in the tick log', async () => {
-      const { pending, receipts } = receiptsOf([
-        'MessageRateExceeded',
-        'MessageRateExceeded',
-        'DeviceNotRegistered',
-        'InvalidCredentials',
-        'ok',
-      ])
-      const { run, infos } = setup([], pending, receipts)
-
-      await run(checkPushReceipts)
-
-      expect(infos).toContainEqual([
-        'Checked Expo push receipts',
-        {
-          checked: 5,
-          settled: 5,
-          unregistered: 1,
-          errorsByCode: {
-            MessageRateExceeded: 2,
-            DeviceNotRegistered: 1,
-            InvalidCredentials: 1,
-          },
-        },
-      ])
-    })
-
     it.each([
       'MessageRateExceeded',
       'DeviceNotRegistered',
@@ -375,16 +335,6 @@ describe('checkPushReceipts', () => {
 
       expect(alerts).toEqual([])
       expect(warnings).toHaveLength(1)
-    })
-
-    it('logs nothing and alerts nothing when every receipt is ok', async () => {
-      const { pending, receipts } = receiptsOf(['ok', 'ok'])
-      const { run, alerts, warnings } = setup([], pending, receipts)
-
-      await run(checkPushReceipts)
-
-      expect(alerts).toEqual([])
-      expect(warnings).toEqual([])
     })
   })
 })

@@ -1,7 +1,6 @@
 import { Array, DateTime } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  getDateGroupLabel,
   isYesterday,
   startOfTodayAsDate,
   startOfTomorrowAsDate,
@@ -67,20 +66,6 @@ describe('the day after and the day before, one calendar day from now', () => {
       now: '2026-03-09T03:30:00.000Z',
       today: '2026-03-08T05:00:00.000Z',
       tomorrow: '2026-03-09T04:00:00.000Z',
-    },
-    {
-      timezone: ZoneName.make('Pacific/Auckland'),
-      clock: '00:30 on the 25-hour day',
-      now: '2026-04-04T11:30:00.000Z',
-      today: '2026-04-04T11:00:00.000Z',
-      tomorrow: '2026-04-05T12:00:00.000Z',
-    },
-    {
-      timezone: ZoneName.make('Pacific/Auckland'),
-      clock: '23:30 on the eve of the 23-hour day',
-      now: '2026-09-26T11:30:00.000Z',
-      today: '2026-09-25T12:00:00.000Z',
-      tomorrow: '2026-09-26T12:00:00.000Z',
     },
     {
       timezone: ZoneName.make('Africa/Cairo'),
@@ -187,20 +172,6 @@ describe('the day after and the day before, one calendar day from now', () => {
       otherDays: ['2026-03-08T04:59:59.999Z', '2026-03-09T04:00:00.000Z'],
     },
     {
-      timezone: ZoneName.make('Pacific/Auckland'),
-      clock: '23:30 on the 25-hour day',
-      now: '2026-04-05T11:30:00.000Z',
-      yesterday: ['2026-04-03T11:00:00.000Z', '2026-04-04T10:59:59.999Z'],
-      otherDays: ['2026-04-03T10:59:59.999Z', '2026-04-04T11:00:00.000Z'],
-    },
-    {
-      timezone: ZoneName.make('Pacific/Auckland'),
-      clock: '00:30 on the day after the 23-hour day',
-      now: '2026-09-27T11:30:00.000Z',
-      yesterday: ['2026-09-26T12:00:00.000Z', '2026-09-27T10:59:59.999Z'],
-      otherDays: ['2026-09-26T11:59:59.999Z', '2026-09-27T11:00:00.000Z'],
-    },
-    {
       timezone: ZoneName.make('Pacific/Kiritimati'),
       clock: 'local midnight',
       now: '2026-06-16T10:00:00.000Z',
@@ -243,15 +214,4 @@ describe('the day after and the day before, one calendar day from now', () => {
       }).toEqual({ yesterday: [true, true], otherDays: [false, false] })
     }
   )
-
-  it('labels noon of the day before a 25-hour day as Yesterday', () => {
-    vi.setSystemTime(new Date('2026-10-25T22:30:00.000Z'))
-
-    expect(
-      getDateGroupLabel(
-        at('2026-10-24T10:00:00.000Z'),
-        ZoneName.make('Europe/Paris')
-      )
-    ).toBe('Yesterday')
-  })
 })

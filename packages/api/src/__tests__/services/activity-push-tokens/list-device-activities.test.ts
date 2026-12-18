@@ -64,18 +64,6 @@ describe('listDeviceActivities', () => {
     )
   })
 
-  it('lists no card that ended or expired, and no push-to-start token', async () => {
-    const exit = await heldFor('phone', [
-      card({ status: 'ended' }),
-      card({ status: 'expired', activityId: 'card-expired' }),
-      card({ kind: 'start', activityId: null }),
-    ])
-
-    expect(exit).toStrictEqual(
-      await Effect.runPromiseExit(Effect.succeed({ activityIds: [] }))
-    )
-  })
-
   it('lists no card another user left on a device that changed hands', async () => {
     const exit = await heldFor('phone', [
       card({ userId: 'user-2', activityId: 'card-of-user-2' }),

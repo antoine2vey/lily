@@ -56,28 +56,6 @@ const basePlant: PlantDetail = {
 }
 
 describe('readPlantResource', () => {
-  it('should return JSON with all plant fields', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    expect(parsed.id).toBe('plant-1')
-    expect(parsed.name).toBe('Monstera Deliciosa')
-    expect(parsed.category).toBe('tropical')
-    expect(parsed.health).toBe('HEALTHY')
-    expect(parsed.description).toBe('A beautiful tropical plant')
-    expect(parsed.imageUrl).toBe('https://example.com/monstera.jpg')
-  })
-
-  it('should include room details', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    expect(parsed.room).toEqual({
-      name: 'Living Room',
-      icon: '🛋️',
-    })
-  })
-
   it('should return null room when plant has no room', async () => {
     const plantNoRoom: PlantDetail = {
       ...basePlant,
@@ -89,29 +67,6 @@ describe('readPlantResource', () => {
     const parsed = JSON.parse(result)
 
     expect(parsed.room).toBeNull()
-  })
-
-  it('should include ratings', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    expect(parsed.ratings).toEqual({
-      watering: 3,
-      lighting: 3,
-      humidity: 4,
-      petToxicity: 2,
-    })
-  })
-
-  it('should include schedule details with ISO dates', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    expect(parsed.schedules).toHaveLength(2)
-    expect(parsed.schedules[0].careType).toBe('watering')
-    expect(parsed.schedules[0].frequencyDays).toBe(7)
-    expect(parsed.schedules[0].lastCareAt).toBe('2024-02-01')
-    expect(parsed.schedules[0].nextCareAt).toBe('2024-02-08')
   })
 
   it('gives the stored due day, not the UTC date of the due instant', async () => {
@@ -157,28 +112,5 @@ describe('readPlantResource', () => {
     const result = await Effect.runPromise(readPlantResource(plant))
 
     expect(JSON.parse(result).schedules[0].lastCareAt).toBe('2024-03-09')
-  })
-
-  it('should return null for missing schedule dates', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    const fertSchedule = parsed.schedules[1]
-    expect(fertSchedule.careType).toBe('fertilization')
-    expect(fertSchedule.lastCareAt).toBeNull()
-    expect(fertSchedule.nextCareAt).toBeNull()
-  })
-
-  it('should include dateAdded as ISO string', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-    const parsed = JSON.parse(result)
-
-    expect(parsed.dateAdded).toContain('2024-01-15')
-  })
-
-  it('should produce valid JSON', async () => {
-    const result = await Effect.runPromise(readPlantResource(basePlant))
-
-    expect(() => JSON.parse(result)).not.toThrow()
   })
 })

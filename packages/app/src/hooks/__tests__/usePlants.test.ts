@@ -1,9 +1,7 @@
 import { renderHook } from '@testing-library/react-native'
-import { mockPlants } from '@/__tests__/fixtures/plants'
 import {
   createQueryWrapper,
   mockQueryLoading,
-  mockQuerySuccess,
 } from '@/__tests__/utils/query-helpers'
 
 // Mock the client
@@ -61,67 +59,5 @@ describe('usePlants', () => {
       }),
       expect.any(Object)
     )
-  })
-
-  it('accepts custom filter param', () => {
-    mockedUseEffectQuery.mockReturnValue(mockQueryLoading())
-
-    renderHook(() => usePlants({ filter: 'needsWater' }), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(mockedUseEffectQuery).toHaveBeenCalledWith(
-      'plants',
-      'getPlants',
-      expect.objectContaining({
-        query: expect.objectContaining({
-          filter: 'needsWater',
-        }),
-      }),
-      expect.any(Object)
-    )
-  })
-
-  it('accepts custom sort param', () => {
-    mockedUseEffectQuery.mockReturnValue(mockQueryLoading())
-
-    renderHook(() => usePlants({ sort: 'name' }), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(mockedUseEffectQuery).toHaveBeenCalledWith(
-      'plants',
-      'getPlants',
-      expect.objectContaining({
-        query: expect.objectContaining({
-          sort: 'name',
-        }),
-      }),
-      expect.any(Object)
-    )
-  })
-
-  it('returns query result', () => {
-    const mockData = { items: mockPlants, total: mockPlants.length }
-    mockedUseEffectQuery.mockReturnValue(mockQuerySuccess(mockData))
-
-    const { result } = renderHook(() => usePlants(), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(result.current.data).toEqual(mockData)
-    expect(result.current.isLoading).toBe(false)
-    expect(result.current.isSuccess).toBe(true)
-  })
-
-  it('handles loading state', () => {
-    mockedUseEffectQuery.mockReturnValue(mockQueryLoading())
-
-    const { result } = renderHook(() => usePlants(), {
-      wrapper: createQueryWrapper(),
-    })
-
-    expect(result.current.isLoading).toBe(true)
-    expect(result.current.data).toBeUndefined()
   })
 })

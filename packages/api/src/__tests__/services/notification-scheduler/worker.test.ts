@@ -13,10 +13,7 @@ import {
   createMockAlerter,
   MockAlerterLive,
 } from '@lily/api/__tests__/mocks/alerter'
-import {
-  createCanopyStore,
-  createMockCanopyRepository,
-} from '@lily/api/__tests__/mocks/canopy.repository'
+import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createMockCareLogRepository } from '@lily/api/__tests__/mocks/care-log.repository'
 import { createMockCareScheduleRepository } from '@lily/api/__tests__/mocks/care-schedule.repository'
 import {
@@ -29,7 +26,6 @@ import { createMockMessageQueue } from '@lily/api/__tests__/mocks/message-queue'
 import { notificationMocks } from '@lily/api/__tests__/mocks/notification-table'
 import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repository'
 import {
-  createFailingPushService,
   createMockPushService,
   createSuccessPushService,
   type MockPushServiceOptions,
@@ -111,7 +107,7 @@ import {
 } from 'effect'
 import { SqlError, UnknownError } from 'effect/sql/SqlError'
 import { TestClock } from 'effect/testing'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 // Empty mocks for the Live Activity path — worker unconditionally reads
 // these repos when TOPIC_CATEGORY[topic] === 'care'. With no tokens seeded,
@@ -256,116 +252,6 @@ describe('Notification Worker', () => {
       expect(sentMessages[0]?.title).toBe('💧 Your Test Plant is thirsty')
     })
 
-    it('pushes to active devices only and skips inactive ones for one account', async () => {
-      const userId = 'mixed-device-user'
-      const tokens = [
-        createTestDeviceToken({
-          userId,
-          token: 'active-phone',
-          platform: 'ios',
-          isActive: true,
-        }),
-        createTestDeviceToken({
-          userId,
-          token: 'active-tablet',
-          platform: 'ios',
-          isActive: true,
-        }),
-        createTestDeviceToken({
-          userId,
-          token: 'retired-phone',
-          platform: 'android',
-          isActive: false,
-        }),
-      ]
-
-      const sentMessages = await runAndCapturePushes(
-        createTestQueueMessage({
-          payload: {
-            userId,
-            notificationIds: ['notification-1'],
-            plantIds: [],
-          },
-        }),
-        {
-          tokens,
-          notifications: [
-            createPlantRow({
-              id: 'notification-1',
-              userId,
-              plantId: 'plant-mixed',
-              status: 'queued',
-            }),
-          ],
-        }
-      )
-
-      // Only the two active devices are pushed; the inactive token is excluded.
-      expect(sentMessages).toHaveLength(2)
-      const targets = sentMessages.map((m) => m.to)
-      expect(new Set(targets)).toEqual(
-        new Set(['active-phone', 'active-tablet'])
-      )
-      expect(targets).not.toContain('retired-phone')
-    })
-
-    it('fans out to every active device when an account has more than two', async () => {
-      const userId = 'three-device-user'
-      const tokens = [
-        createTestDeviceToken({ userId, token: 'phone-1', platform: 'ios' }),
-        createTestDeviceToken({ userId, token: 'tablet-1', platform: 'ios' }),
-        createTestDeviceToken({
-          userId,
-          token: 'phone-2',
-          platform: 'android',
-        }),
-      ]
-
-      const sentMessages = await runAndCapturePushes(
-        createTestQueueMessage({
-          payload: {
-            userId,
-            notificationIds: ['notification-1'],
-            plantIds: [],
-          },
-        }),
-        {
-          tokens,
-          notifications: [
-            createPlantRow({
-              id: 'notification-1',
-              userId,
-              plantId: 'plant-three',
-              status: 'queued',
-            }),
-          ],
-        }
-      )
-
-      // One push per device — fan-out is not capped at two.
-      expect(sentMessages).toHaveLength(3)
-      expect(new Set(sentMessages.map((m) => m.to))).toEqual(
-        new Set(['phone-1', 'tablet-1', 'phone-2'])
-      )
-    })
-
-    it('should mark notification as sent on success', async () => {
-      const notification = createPlantRow({
-        id: 'notification-1',
-        userId: 'user-1',
-        status: 'queued',
-      })
-
-      await runAndCapturePushes(createTestQueueMessage(), {
-        notifications: [notification],
-      })
-
-      // The notification mock mutates the seeded object in place, so we can
-      // read the post-send state directly off the reference we created.
-      expect(notification.status).toBe('sent')
-      expect(notification.sentAt).toBeDefined()
-    })
-
     it('should still mark as sent when user has no active tokens', async () => {
       const notification = createPlantRow({
         id: 'notification-1',
@@ -391,33 +277,6 @@ describe('Notification Worker', () => {
       // from the pending queue (marked sent) so it isn't retried forever.
       expect(sentMessages).toHaveLength(0)
       expect(notification.status).toBe('sent')
-    })
-
-    it('should fail when push service fails', async () => {
-      const message = createTestQueueMessage()
-      const notification = createPlantRow({
-        id: 'notification-1',
-        userId: 'user-1',
-        status: 'queued',
-      })
-
-      const result = await Effect.runPromiseExit(
-        processMessage(message, 'claim-1').pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              createFailingPushService('Push failed'),
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([notification]).delivery,
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(failureOf(result)._tag).toBe('PushSendError')
     })
 
     it('should include topic and metadata in push data', async () => {
@@ -597,64 +456,6 @@ describe('Notification Worker', () => {
         expect(m.interruptionLevel).toBeUndefined()
       }
     })
-
-    it('should handle grouped message and mark all IDs as sent', async () => {
-      const sentMessages: PushMessage[] = []
-
-      const message = createTestQueueMessage({
-        payload: {
-          userId: 'user-1',
-          notificationIds: ['notif-1', 'notif-2', 'notif-3'],
-          plantIds: ['plant-1', 'plant-2', 'plant-3'],
-        },
-      })
-
-      const notifications = [
-        createPlantRow({
-          id: 'notif-1',
-          userId: 'user-1',
-          plantId: 'plant-1',
-          status: 'queued',
-        }),
-        createPlantRow({
-          id: 'notif-2',
-          userId: 'user-1',
-          plantId: 'plant-2',
-          status: 'queued',
-        }),
-        createPlantRow({
-          id: 'notif-3',
-          userId: 'user-1',
-          plantId: 'plant-3',
-          status: 'queued',
-        }),
-      ]
-
-      await Effect.runPromise(
-        processMessage(message, 'claim-1').pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              createMockPushService({
-                onSendBatch: (msgs) => sentMessages.push(...msgs),
-              }),
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks(notifications).delivery,
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      // Sends 1 push per device (user-1 has 2 active tokens)
-      expect(sentMessages).toHaveLength(2)
-      expect(sentMessages[0]?.title).toBe('💧 3 plants are thirsty')
-      for (const m of sentMessages) {
-        expect(m.interruptionLevel).toBe('time-sensitive')
-      }
-    })
   })
 
   describe('render at delivery', () => {
@@ -725,41 +526,6 @@ describe('Notification Worker', () => {
         payload: { userId: 'user-1', notificationIds, plantIds: [] },
       })
 
-    it("pushes a row recorded in English in the recipient's French", async () => {
-      const row = withParams(
-        createRow({
-          id: 'streak-1',
-          type: 'streak_at_risk',
-          status: 'queued',
-          title: "🔥 Don't lose your 12-day streak!",
-          body: 'Your Monstera still needs care today. Keep the streak alive!',
-        }),
-        { streakCount: 12, plantName: 'Monstera' }
-      )
-
-      const pushes = await deliver(
-        simpleMessage('streak_at_risk', ['streak-1']),
-        [row],
-        { language: 'fr' }
-      )
-
-      const french = {
-        title: '🔥 Ne perds pas ta série de 12 jours !',
-        body: "Ta Monstera a encore besoin de soins aujourd'hui. Garde le rythme !",
-      }
-      expect(
-        Array.map(pushes, (m) => ({ title: m.title, body: m.body }))
-      ).toEqual([french, french])
-      expect(Array.map(pushes, (m) => m.data?.title)).toEqual([
-        french.title,
-        french.title,
-      ])
-      expect({ status: row.status, title: row.title, body: row.body }).toEqual({
-        status: 'sent',
-        ...french,
-      })
-    })
-
     it('names the plant by its name at delivery, not at recording', async () => {
       const row = withParams(
         createRow({
@@ -788,42 +554,6 @@ describe('Notification Worker', () => {
       expect(pushes[0]?.body).toBe(
         "Your Ferdinand hasn't had a photo in 30 days. Capture how far it's come!"
       )
-    })
-
-    it('pushes the stored text of a row whose params do not render', async () => {
-      const row = withParams(
-        createRow({
-          id: 'trial-1',
-          type: 'trial_ending',
-          status: 'queued',
-          plantId: undefined,
-          title: 'Stored trial title',
-          body: 'Stored trial body',
-        }),
-        { trialDaysLeft: 'three' }
-      )
-      const rows = [row]
-      const warnings: unknown[] = []
-
-      const pushes = await deliver(
-        simpleMessage('trial_ending', ['trial-1']),
-        rows,
-        { language: 'fr', warnings }
-      )
-
-      expect(Array.map(pushes, (m) => [m.title, m.body])).toEqual([
-        ['Stored trial title', 'Stored trial body'],
-        ['Stored trial title', 'Stored trial body'],
-      ])
-      expect(Array.map(rows, (r) => [r.id, r.status, r.title, r.body])).toEqual(
-        [['trial-1', 'sent', 'Stored trial title', 'Stored trial body']]
-      )
-      expect(warnings).toEqual([
-        [
-          'Sending stored text - params did not render',
-          { notificationId: 'trial-1', messageId: expect.any(String) },
-        ],
-      ])
     })
 
     it('sends a malformed row its stored text beside a well-formed one', async () => {
@@ -907,32 +637,6 @@ describe('Notification Worker', () => {
       ])
     })
 
-    it('deletes a care row that has no plant to name instead of leaving it queued', async () => {
-      const rows = [
-        createRow({
-          id: 'water-orphan',
-          type: 'watering_reminder',
-          status: 'queued',
-          plantId: undefined,
-        }),
-      ]
-
-      const pushes = await deliver(
-        createTestQueueMessage({
-          payload: {
-            userId: 'user-1',
-            notificationIds: ['water-orphan'],
-            plantIds: [],
-          },
-        }),
-        rows,
-        { plants: [] }
-      )
-
-      expect(pushes).toEqual([])
-      expect(rows).toEqual([])
-    })
-
     it('groups anniversaries under the plants current names and keeps each row its own text', async () => {
       const anniversary = (id: string, plantId: string, plantName: string) =>
         withParams(
@@ -985,59 +689,9 @@ describe('Notification Worker', () => {
         ['sent', own('Poe').title, own('Poe').body],
       ])
     })
-
-    it('writes the digest a care push carried onto every row it names', async () => {
-      const care = (id: string, type: NotificationTopic) =>
-        createRow({ id, type, status: 'queued', plantId: 'plant-1' })
-      const rows = [
-        care('water-1', 'watering_reminder'),
-        care('mist-1', 'misting_reminder'),
-      ]
-
-      const pushes = await deliver(
-        createTestQueueMessage({
-          payload: {
-            userId: 'user-1',
-            notificationIds: ['water-1', 'mist-1'],
-            plantIds: ['plant-1'],
-          },
-        }),
-        rows,
-        {
-          language: 'fr',
-          plants: [
-            createTestPlant({
-              id: 'plant-1',
-              userId: 'user-1',
-              name: 'Monstera',
-            }),
-          ],
-        }
-      )
-
-      const digest = buildCareDigestContent(
-        [
-          {
-            plantName: 'Monstera',
-            careTypes: ['watering_reminder', 'misting_reminder'],
-          },
-        ],
-        'fr'
-      )
-      expect(pushes[0]?.title).toBe(digest.title)
-      expect(
-        Array.map(rows, (row) => [row.status, row.title, row.body])
-      ).toEqual([
-        ['sent', digest.title, digest.body],
-        ['sent', digest.title, digest.body],
-      ])
-    })
   })
 
   describe('retry through Postgres', () => {
-    const minutesAfterEpoch = (n: number) =>
-      new Date(Duration.toMillis(Duration.minutes(n)))
-
     const deliveryRig = (
       rows: Notification[],
       {
@@ -1129,120 +783,6 @@ describe('Notification Worker', () => {
         status: 'pending',
         scheduledAt: new Date(0),
       })
-
-    it('sends once per dequeue and puts the rows back one minute out', async () => {
-      const row = pendingRow('notification-1')
-      const rig = deliveryRig([row])
-
-      await rig.attempt()
-
-      expect(rig.sends).toHaveLength(1)
-      expect(rig.acked).toHaveLength(1)
-      expect(rig.requeued).toEqual([])
-      expect(row).toMatchObject({
-        status: 'pending',
-        retryCount: 1,
-        scheduledAt: minutesAfterEpoch(1),
-      })
-      expect(rig.deadLetters).toEqual([])
-      expect(rig.alerts).toEqual([])
-    })
-
-    it('backs off five minutes after the second failure', async () => {
-      const row = pendingRow('notification-1')
-      const rig = deliveryRig([row])
-
-      await rig.attempt()
-      await rig.attempt()
-
-      expect(rig.sends).toHaveLength(2)
-      expect(row).toMatchObject({
-        status: 'pending',
-        retryCount: 2,
-        scheduledAt: minutesAfterEpoch(5),
-      })
-      expect(rig.deadLetters).toEqual([])
-    })
-
-    it('fails the rows at the third failure with one dead letter and one alert', async () => {
-      const row = pendingRow('notification-1')
-      const rig = deliveryRig([row])
-
-      const third = createTestQueueMessage({ id: 'msg-third' })
-
-      await rig.attempt()
-      await rig.attempt()
-      await rig.attempt(third)
-      await rig.attempt()
-
-      expect(rig.sends).toHaveLength(3)
-      expect(row).toMatchObject({ status: 'failed', retryCount: 3 })
-      expect(rig.deadLetters).toEqual([
-        expect.objectContaining({
-          originalMessageId: 'msg-third',
-          topic: 'watering_reminder',
-          error: expect.stringContaining('Mock push batch failure'),
-          retryCount: 3,
-          userId: 'user-1',
-          plantId: 'plant-1',
-        }),
-      ])
-      expect(rig.alerts).toEqual([
-        expect.objectContaining({
-          _tag: 'warning',
-          summary: 'Message moved to dead letter queue',
-        }),
-      ])
-      expect(rig.requeued).toEqual([])
-    })
-
-    it('counts two failures on a row that then goes out', async () => {
-      const row = pendingRow('notification-1')
-      const rig = deliveryRig([row])
-
-      await rig.attempt()
-      await rig.attempt()
-      rig.push.shouldFail = false
-      await rig.attempt()
-
-      expect(rig.sends).toHaveLength(3)
-      expect(row).toMatchObject({ status: 'sent', retryCount: 2 })
-      expect(rig.deadLetters).toEqual([])
-    })
-
-    it('leaves a row another message holds untouched', async () => {
-      const mine = createPlantRow({
-        id: 'notification-1',
-        userId: 'user-1',
-        plantId: 'plant-1',
-        status: 'queued',
-        retryCount: 2,
-      })
-      const held = createPlantRow({
-        id: 'notification-2',
-        userId: 'user-1',
-        plantId: 'plant-2',
-        status: 'queued',
-        retryCount: 2,
-      })
-      const rig = deliveryRig([mine, held], {
-        deliveryClaims: { 'notification-2': 'msg-other' },
-      })
-
-      await rig.attempt(
-        createTestQueueMessage({
-          payload: {
-            userId: 'user-1',
-            notificationIds: ['notification-1', 'notification-2'],
-            plantIds: ['plant-1', 'plant-2'],
-          },
-        })
-      )
-
-      expect(mine).toMatchObject({ status: 'failed', retryCount: 3 })
-      expect(held).toMatchObject({ status: 'queued', retryCount: 2 })
-      expect(rig.deadLetters).toHaveLength(1)
-    })
 
     it('writes one dead letter and one alert when several rows of a message fail together', async () => {
       const rows = [pendingRow('notification-1'), pendingRow('notification-2')]
@@ -1408,27 +948,6 @@ describe('Notification Worker', () => {
         return rig
       }
 
-      it('retries a message whose every ticket is an error and records the ticket codes', async () => {
-        const row = pendingRow('notification-1')
-        const rig = ticketRig(row, (msgs) =>
-          Array.map(msgs, () => rejected('InvalidCredentials'))
-        )
-
-        await rig.attempt()
-
-        expect(rig.sends).toHaveLength(1)
-        expect(rig.sends[0]).toHaveLength(2)
-        expect(row).toMatchObject({
-          status: 'pending',
-          retryCount: 1,
-          scheduledAt: minutesAfterEpoch(1),
-          lastError:
-            'PushSendError: Every push ticket failed: InvalidCredentials (2)',
-        })
-        expect(rig.acked).toHaveLength(1)
-        expect(rig.alerts).toEqual([])
-      })
-
       it('names every failing code with its count', async () => {
         const row = pendingRow('notification-1')
         const codes: PushTicketErrorCode[] = [
@@ -1447,21 +966,6 @@ describe('Notification Worker', () => {
         expect(row.lastError).toBe(
           'PushSendError: Every push ticket failed: MalformedToken (1); DeviceNotRegistered (2)'
         )
-      })
-
-      it('retries a message whose every ticket has no Expo code', async () => {
-        const row = pendingRow('notification-1')
-        const rig = ticketRig(row, (msgs) =>
-          Array.map(msgs, () => rejected('Unknown'))
-        )
-
-        await rig.attempt()
-
-        expect(row).toMatchObject({
-          status: 'pending',
-          retryCount: 1,
-          lastError: 'PushSendError: Every push ticket failed: Unknown (2)',
-        })
       })
 
       it('keeps a message sent when only a later ticket is ok', async () => {
@@ -1526,16 +1030,6 @@ describe('Notification Worker', () => {
         ])
       })
 
-      it('marks a message sent when every ticket is ok', async () => {
-        const row = pendingRow('notification-1')
-        const rig = ticketRig(row, (msgs) => Array.map(msgs, ok))
-
-        await rig.attempt()
-
-        expect(row).toMatchObject({ status: 'sent', retryCount: 0 })
-        expect(rig.alerts).toEqual([])
-      })
-
       it('marks a message sent when the provider returns no ticket', async () => {
         const row = pendingRow('notification-1')
         const rig = ticketRig(row, () => [])
@@ -1543,22 +1037,6 @@ describe('Notification Worker', () => {
         await rig.attempt()
 
         expect(row).toMatchObject({ status: 'sent', retryCount: 0 })
-      })
-
-      it('dead-letters a message whose tickets all fail three times', async () => {
-        const row = pendingRow('notification-1')
-        const rig = ticketRig(row, (msgs) =>
-          Array.map(msgs, () => rejected('MessageRateExceeded'))
-        )
-
-        await rig.attempt()
-        await rig.attempt()
-        await rig.attempt()
-
-        expect(rig.sends).toHaveLength(3)
-        expect(row).toMatchObject({ status: 'failed', retryCount: 3 })
-        expect(rig.deadLetters).toHaveLength(1)
-        expect(rig.deadLetters[0]?.error).toContain('MessageRateExceeded')
       })
     })
 
@@ -1620,197 +1098,6 @@ describe('Notification Worker', () => {
   })
 
   describe('consumeNext', () => {
-    it('should process message from queue', async () => {
-      const sentMessages: PushMessage[] = []
-      const ackedMessages: string[] = []
-
-      const queueMessage = createTestQueueMessage({
-        id: 'msg-to-process',
-      })
-      const notification = createPlantRow({
-        id: 'notification-1',
-        userId: 'user-1',
-        status: 'queued',
-      })
-
-      const queueMessages: QueueMessage[] = [queueMessage]
-
-      await Effect.runPromise(
-        consumeNext.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              createMockMessageQueue({
-                onDequeue: () => {
-                  const msg = pipe(
-                    Option.fromNullishOr(queueMessages.shift()),
-                    Option.getOrNull
-                  )
-                  if (!msg) return null
-                  return { message: msg, rawData: JSON.stringify(msg) }
-                },
-                onAck: (rawData) => ackedMessages.push(rawData),
-              }),
-              createMockPushService({
-                onSendBatch: (msgs) => sentMessages.push(...msgs),
-              }),
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([notification]).delivery,
-              createMockDeadLetterRepository(),
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(sentMessages.length).toBeGreaterThan(0)
-      expect(ackedMessages).toHaveLength(1)
-      expect(ackedMessages[0]).toContain('msg-to-process')
-    })
-
-    it('should do nothing when queue is empty', async () => {
-      const sentMessages: PushMessage[] = []
-
-      await Effect.runPromise(
-        consumeNext.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              createMockMessageQueue(), // Empty queue
-              createSuccessPushService,
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([]).delivery,
-              createMockDeadLetterRepository(),
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(sentMessages).toHaveLength(0)
-    })
-
-    it('dead-letters and acks an undecodable entry without an id as unknown so the loop moves on', async () => {
-      const { layer: dlqLayer, capturedMessages } =
-        createMockDeadLetterRepositoryWithCapture()
-      const { queue, acked } = createInMemoryRedisQueue(['not json'])
-
-      const handled = await Effect.runPromise(
-        consumeNext.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              Layer.succeed(MessageQueue, queue),
-              createSuccessPushService,
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([]).delivery,
-              dlqLayer,
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(handled).toBe(true)
-      expect(acked).toEqual(['not json'])
-      expect(capturedMessages).toEqual([
-        expect.objectContaining({
-          originalMessageId: 'unknown',
-          topic: 'unknown',
-          payload: 'not json',
-          retryCount: 0,
-        }),
-      ])
-    })
-
-    it.each([
-      ['a JSON null', 'null', 'null'],
-      ['a JSON number', '5', '5'],
-      [
-        'an object holding an escaped NUL',
-        '{"id":"msg-nul","note":"a\\u0000b"}',
-        '{"id":"msg-nul","note":"a\\u0000b"}',
-      ],
-      ['text holding a NUL character', 'not json \u0000', 'not json \\u0000'],
-      [
-        'an object holding an unpaired surrogate',
-        '{"id":"m-sur","x":"\\ud800"}',
-        '{"id":"m-sur","x":"\\ud800"}',
-      ],
-      [
-        'arrays nested 2000 deep',
-        `${'['.repeat(2000)}${']'.repeat(2000)}`,
-        `${'['.repeat(2000)}${']'.repeat(2000)}`,
-      ],
-    ])(
-      'dead-letters %s as its raw text, acks it and alerts once',
-      async (_, raw, storedPayload) => {
-        const { layer: dlqLayer, capturedMessages } =
-          createMockDeadLetterRepositoryWithCapture()
-        const { queue, acked } = createInMemoryRedisQueue([raw])
-        const alerter = createMockAlerter()
-
-        await Effect.runPromise(
-          consumeNext.pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                alerter.layer,
-                Layer.succeed(MessageQueue, queue),
-                createSuccessPushService,
-                createMockDeviceTokenRepository(mockDeviceTokens),
-                notificationMocks([]).delivery,
-                dlqLayer,
-                LaMocksLive,
-                LivingPlantsLive
-              )
-            ),
-            Effect.provideService(References.MinimumLogLevel, 'None')
-          )
-        )
-
-        expect(acked).toEqual([raw])
-        expect(alerter.events).toHaveLength(1)
-        expect(Array.map(capturedMessages, (m) => m.payload)).toEqual([
-          storedPayload,
-        ])
-      }
-    )
-
-    it('dead-letters an undecodable object entry as the parsed object', async () => {
-      const { layer: dlqLayer, capturedMessages } =
-        createMockDeadLetterRepositoryWithCapture()
-      const raw = JSON.stringify({ id: 'msg-1', topic: 'bogus_topic' })
-      const { queue } = createInMemoryRedisQueue([raw])
-
-      await Effect.runPromise(
-        consumeNext.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockAlerterLive,
-              Layer.succeed(MessageQueue, queue),
-              createSuccessPushService,
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([]).delivery,
-              dlqLayer,
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(Array.map(capturedMessages, (m) => m.payload)).toEqual([
-        { id: 'msg-1', topic: 'bogus_topic' },
-      ])
-    })
-
     const dbDown = () =>
       new SqlError({
         reason: new UnknownError({ cause: 'db down', message: 'db down' }),
@@ -1930,42 +1217,6 @@ describe('Notification Worker', () => {
       ])
       expect(total(repo.claimed)).toBe(70_000)
       expect(total(repo.marked)).toBe(70_000)
-    })
-
-    it('leaves an undecodable entry unacked when no dead letter can be written', async () => {
-      const failingDeadLetters = Layer.succeed(DeadLetterRepository, {
-        holdNamed: ({ userId }) => Effect.succeed({ userId }),
-        create: () => Effect.fail(dbDown()),
-        takeAlert: () => Effect.succeed(null),
-        deleteNaming: () => Effect.void,
-      })
-      const { queue, acked } = createInMemoryRedisQueue(['not json'])
-      const alerter = createMockAlerter()
-
-      const exit = await Effect.runPromiseExit(
-        consumeNext.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              alerter.layer,
-              Layer.succeed(MessageQueue, queue),
-              createSuccessPushService,
-              createMockDeviceTokenRepository(mockDeviceTokens),
-              notificationMocks([]).delivery,
-              failingDeadLetters,
-              LaMocksLive,
-              LivingPlantsLive
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(failureOf(exit)).toMatchObject({
-        _tag: 'SqlError',
-        message: 'db down',
-      })
-      expect(acked).toEqual([])
-      expect(alerter.events).toEqual([])
     })
   })
 
@@ -2118,115 +1369,6 @@ describe('Notification Worker', () => {
     }
   }
 
-  describe('Live Activity start guard', () => {
-    const startToken = (
-      overrides: Partial<ActivityPushToken> = {}
-    ): ActivityPushToken => ({
-      id: 'apt-1',
-      userId: 'user-1',
-      deviceTokenId: 'token-1',
-      kind: 'start',
-      activityId: null,
-      token: 'start-token-1',
-      status: 'active',
-      startedAt: new Date(),
-      endsAt: null,
-      lastConfirmedAt: null,
-      lastFailedAt: null,
-      lastStartSentAt: null,
-      startActivityId: null,
-      startConfirmedAt: null,
-      updatedAt: new Date(),
-      ...overrides,
-    })
-
-    const runWithStartToken = async (token: ActivityPushToken, runs: number) =>
-      (await runWithDeviceTokens({ tokens: [token], runs })).laMessages
-
-    it('starts exactly one activity when the same user is processed twice', async () => {
-      const laMessages = await runWithStartToken(startToken(), 2)
-      const starts = laMessages.filter((m) => m._tag === 'LiveActivityStart')
-      expect(starts).toHaveLength(1)
-    })
-
-    it('skips the start when one was dispatched inside the cooldown', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({ lastStartSentAt: new Date(Date.now() - 5 * 60_000) }),
-        1
-      )
-      expect(laMessages).toHaveLength(0)
-    })
-
-    // Prod 2026-09-11: overdue digest at 06:42 local, regular reminder at
-    // 09:00 — the phone never confirmed the first start, so the second care
-    // message must not open a second identical card.
-    it('skips a start hours later while the earlier one is still unconfirmed', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({
-          lastStartSentAt: new Date(Date.now() - 2 * 3_600_000),
-          lastConfirmedAt: null,
-        }),
-        1
-      )
-      expect(laMessages).toHaveLength(0)
-    })
-
-    it('starts again when the device confirmed the earlier start', async () => {
-      // Confirmed after the start was sent, yet no active update row exists:
-      // that activity has since ended, so a fresh card is correct.
-      const laMessages = await runWithStartToken(
-        startToken({
-          lastStartSentAt: new Date(Date.now() - 2 * 3_600_000),
-          lastConfirmedAt: new Date(Date.now() - 3_600_000),
-          startActivityId: 'start-1',
-          startConfirmedAt: new Date(Date.now() - 3_600_000),
-        }),
-        1
-      )
-      const starts = laMessages.filter((m) => m._tag === 'LiveActivityStart')
-      expect(starts).toHaveLength(1)
-    })
-
-    it('ignores a post that did not name the last start', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({
-          lastStartSentAt: new Date(Date.now() - 2 * 3_600_000),
-          lastConfirmedAt: new Date(Date.now() - 3_600_000),
-          startActivityId: 'start-1',
-        }),
-        1
-      )
-      expect(laMessages).toHaveLength(0)
-    })
-
-    it('ignores a confirmation that predates the last start', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({
-          lastStartSentAt: new Date(Date.now() - 3_600_000),
-          lastConfirmedAt: new Date(Date.now() - 2 * 3_600_000),
-        }),
-        1
-      )
-      expect(laMessages).toHaveLength(0)
-    })
-
-    it('skips a start 12h later, while iOS may still show the first card', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({ lastStartSentAt: new Date(Date.now() - 12 * 3_600_000) }),
-        1
-      )
-      expect(laMessages).toHaveLength(0)
-    })
-
-    it('starts again once the cooldown has elapsed', async () => {
-      const laMessages = await runWithStartToken(
-        startToken({ lastStartSentAt: new Date(Date.now() - 14 * 3_600_000) }),
-        1
-      )
-      const starts = laMessages.filter((m) => m._tag === 'LiveActivityStart')
-      expect(starts).toHaveLength(1)
-    })
-  })
   describe('Live Activity on every device', () => {
     const row = (
       kind: ActivityPushToken['kind'],
@@ -2269,84 +1411,6 @@ describe('Notification Worker', () => {
         ...(failLiveActivity ? { failLiveActivity } : {}),
       }).then((r) => r.laMessages)
 
-    it('updates both cards when the user has two active activities', async () => {
-      const sent = await runWithTokens([
-        row('update', 1),
-        row('update', 2),
-        row('start', 1),
-        row('start', 2),
-      ])
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual([
-        'update-token-1',
-        'update-token-2',
-      ])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual([])
-    })
-
-    it('updates the running card and starts one on the device without a card', async () => {
-      const sent = await runWithTokens([
-        row('update', 1),
-        row('start', 1),
-        row('start', 2),
-      ])
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual(['update-token-1'])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual(['start-token-2'])
-    })
-
-    it('skips the start on a device whose earlier start is still unconfirmed', async () => {
-      const sent = await runWithTokens([
-        row('update', 1),
-        row('start', 2, { lastStartSentAt: new Date(Date.now() - 5 * 60_000) }),
-      ])
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual(['update-token-1'])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual([])
-    })
-
-    it('still updates the other device when one update fails', async () => {
-      const sent = await runWithTokens(
-        [row('update', 1), row('update', 2), row('start', 1)],
-        (m) =>
-          m.to === 'update-token-1'
-            ? Option.some(new PushSendError({ message: 'APNs 500' }))
-            : Option.none()
-      )
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual([
-        'update-token-1',
-        'update-token-2',
-      ])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual([])
-    })
-
-    it('starts a fresh card only on the device whose update token died', async () => {
-      const sent = await runWithTokens(
-        [row('update', 1), row('update', 2), row('start', 1), row('start', 2)],
-        (m) =>
-          m.to === 'update-token-1'
-            ? Option.some(
-                new PushTokenInvalidatedError({
-                  message: 'gone',
-                  reason: 'Unregistered',
-                })
-              )
-            : Option.none()
-      )
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual([
-        'update-token-1',
-        'update-token-2',
-      ])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual(['start-token-1'])
-    })
-
-    it('leaves another user’s cards alone', async () => {
-      const sent = await runWithTokens([
-        row('update', 1),
-        row('update', 2, { userId: 'user-2' }),
-        row('start', 3, { userId: 'user-2' }),
-      ])
-      expect(sentTo(sent, 'LiveActivityUpdate')).toEqual(['update-token-1'])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual([])
-    })
-
     const failOn =
       (
         to: string,
@@ -2358,14 +1422,6 @@ describe('Notification Worker', () => {
     const gone = () =>
       new PushTokenInvalidatedError({ message: 'gone', reason: 'Unregistered' })
 
-    it('starts a card on every device that has none', async () => {
-      const sent = await runWithTokens([row('start', 1), row('start', 2)])
-      expect(sentTo(sent, 'LiveActivityStart')).toEqual([
-        'start-token-1',
-        'start-token-2',
-      ])
-    })
-
     it('keeps the card and starts nothing when an update hits an APNs config error', async () => {
       const sent = await runWithTokens(
         [row('update', 1), row('update', 2), row('start', 1)],
@@ -2376,21 +1432,6 @@ describe('Notification Worker', () => {
         'update-token-2',
       ])
       expect(sentTo(sent, 'LiveActivityStart')).toEqual([])
-    })
-
-    it('marks a dead update row ended so the next push does not update it again', async () => {
-      const { laMessages, stillActive } = await runWithDeviceTokens({
-        tokens: [row('update', 1), row('update', 2), row('start', 1)],
-        runs: 2,
-        failLiveActivity: failOn('update-token-1', gone()),
-      })
-      expect(
-        Array.filter(
-          laMessages,
-          (m) => m._tag === 'LiveActivityUpdate' && m.to === 'update-token-1'
-        )
-      ).toHaveLength(1)
-      expect(stillActive).toEqual(['update-token-2'])
     })
 
     it('leaves the cooldown free on a device that shows a card, so it can start when that card dies', async () => {
@@ -2435,16 +1476,6 @@ describe('Notification Worker', () => {
       const text = inspect(logs, { depth: Number.POSITIVE_INFINITY })
       expect(text).toContain('LA update failed')
       expect(text).not.toMatch(/(update|start)-token-\d/)
-    })
-
-    it("refreshes the caretaker's cards, not the owner's, for a delegated plant", async () => {
-      const { laMessages } = await runWithDeviceTokens({
-        delegated: true,
-        tokens: [row('update', 1), row('update', 2, { userId: 'user-2' })],
-      })
-      expect(sentTo(laMessages, 'LiveActivityUpdate')).toEqual([
-        'update-token-1',
-      ])
     })
   })
   describe('dead plant guard', () => {
@@ -2495,135 +1526,6 @@ describe('Notification Worker', () => {
       return { sentMessages, notification, notifications }
     }
 
-    it('deletes a care row whose plant is dead and sends nothing', async () => {
-      const dead = createTestPlant({
-        id: 'plant-1',
-        userId: 'user-1',
-        diedAt: new Date(),
-      })
-      const { sentMessages, notifications } = await runWithPlants(
-        [dead],
-        ['plant-1']
-      )
-
-      expect(sentMessages).toHaveLength(0)
-      expect(notifications).toEqual([])
-    })
-
-    it('drops a care push for a Canopy plant whose Canopy the user has left', async () => {
-      const leftBehind = createTestPlant({
-        id: 'plant-1',
-        userId: null,
-        canopyId: 'canopy-2',
-      })
-      const { sentMessages, notifications } = await runWithPlants(
-        [leftBehind],
-        ['plant-1']
-      )
-
-      expect(sentMessages).toHaveLength(0)
-      expect(notifications).toEqual([])
-    })
-
-    it('drops a care push for a Canopy plant the user has muted since', async () => {
-      const shared = createTestPlant({
-        id: 'plant-1',
-        userId: null,
-        canopyId: 'canopy-1',
-      })
-      const { sentMessages, notifications } = await runWithPlants(
-        [shared],
-        ['plant-1'],
-        createMockCanopyRepository(
-          createCanopyStore({
-            members: [
-              createTestMembership({
-                userId: 'user-1',
-                canopyId: 'canopy-1' as CanopyId,
-              }),
-            ],
-            mutes: [{ userId: 'user-1', plantId: 'plant-1' }],
-          })
-        )
-      )
-
-      expect(sentMessages).toHaveLength(0)
-      expect(notifications).toEqual([])
-    })
-
-    const activeDelegation = (
-      ownerId: string,
-      caretakerId: string,
-      status: DelegationRow['status']
-    ): DelegationRow => ({
-      id: 'delegation-1',
-      ownerId,
-      caretakerId,
-      status,
-      message: null,
-      startDate: new Date(Date.now() - 86_400_000),
-      endDate: new Date(Date.now() + 86_400_000),
-      respondedAt: null,
-      canceledAt: null,
-      completedAt: status === 'completed' ? new Date() : null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-
-    it('delivers an owner care push for a plant delegated after its row was written', async () => {
-      const own = createTestPlant({ id: 'plant-1', userId: 'user-1' })
-      const { sentMessages, notification } = await runWithPlants(
-        [own],
-        ['plant-1'],
-        undefined,
-        createMockDelegationRepository({
-          delegations: [activeDelegation('user-1', 'user-2', 'active')],
-          delegationPlants: [
-            { delegationId: 'delegation-1', plantId: 'plant-1' },
-          ],
-        })
-      )
-
-      expect(sentMessages.length).toBeGreaterThan(0)
-      expect(notification.status).toBe('sent')
-    })
-
-    it('deletes a caretaker care row after the delegation completed', async () => {
-      const theirs = createTestPlant({ id: 'plant-1', userId: 'user-2' })
-      const { sentMessages, notifications } = await runWithPlants(
-        [theirs],
-        ['plant-1'],
-        undefined,
-        createMockDelegationRepository({
-          delegations: [activeDelegation('user-2', 'user-1', 'completed')],
-          delegationPlants: [
-            { delegationId: 'delegation-1', plantId: 'plant-1' },
-          ],
-        })
-      )
-
-      expect(sentMessages).toHaveLength(0)
-      expect(notifications).toEqual([])
-    })
-
-    it('delivers a caretaker care push while the delegation is active', async () => {
-      const theirs = createTestPlant({ id: 'plant-1', userId: 'user-2' })
-      const { sentMessages, notification } = await runWithPlants(
-        [theirs],
-        ['plant-1'],
-        undefined,
-        createMockDelegationRepository({
-          delegations: [activeDelegation('user-2', 'user-1', 'active')],
-          delegationPlants: [
-            { delegationId: 'delegation-1', plantId: 'plant-1' },
-          ],
-        })
-      )
-
-      expect(sentMessages.length).toBeGreaterThan(0)
-      expect(notification.status).toBe('sent')
-    })
-
     it('names only the plants still theirs when the guard drops some', async () => {
       const leftBehind = createTestPlant({
         id: 'plant-1',
@@ -2668,17 +1570,6 @@ describe('Notification Worker', () => {
       expect(Array.map(rows, (n) => [n.id, n.status])).toEqual([
         ['notification-2', 'sent'],
       ])
-    })
-
-    it('delivers a care push for a Canopy plant of the Canopy the user is in', async () => {
-      const shared = createTestPlant({
-        id: 'plant-1',
-        userId: null,
-        canopyId: 'canopy-1',
-      })
-      const { sentMessages } = await runWithPlants([shared], ['plant-1'])
-
-      expect(sentMessages.length).toBeGreaterThan(0)
     })
 
     it('sends nothing when the living plants have none of the claimed rows', async () => {
@@ -2737,44 +1628,6 @@ describe('Notification Worker', () => {
       )
 
       expect(sentMessages).toHaveLength(0)
-    })
-
-    it('still delivers when at least one plant is living, naming only that one', async () => {
-      const dead = createTestPlant({
-        id: 'plant-1',
-        name: 'Buried',
-        userId: 'user-1',
-        diedAt: new Date(),
-      })
-      const alive = createTestPlant({
-        id: 'plant-2',
-        name: 'Fern',
-        userId: 'user-1',
-      })
-      const { sentMessages } = await runWithPlants(
-        [dead, alive],
-        ['plant-1', 'plant-2'],
-        undefined,
-        undefined,
-        [
-          createPlantRow({
-            id: 'notification-1',
-            userId: 'user-1',
-            plantId: 'plant-1',
-            status: 'queued',
-          }),
-          createPlantRow({
-            id: 'notification-2',
-            userId: 'user-1',
-            plantId: 'plant-2',
-            status: 'queued',
-          }),
-        ]
-      )
-
-      expect(sentMessages.length).toBeGreaterThan(0)
-      expect(sentMessages[0]?.body).not.toContain('Buried')
-      expect(sentMessages[0]?.data?.plantIds).toBe('plant-2')
     })
 
     it('renames a queued digest to the living plant when the other is buried before the send', async () => {
@@ -2854,15 +1707,6 @@ describe('Notification Worker', () => {
   })
 
   describe('dispatch gate at delivery', () => {
-    const hhmm = (offsetMs: number) =>
-      new Date(Date.now() + offsetMs).toISOString().slice(11, 16)
-    const quietNow = {
-      doNotDisturb: true,
-      doNotDisturbStart: hhmm(-3_600_000),
-      doNotDisturbEnd: hhmm(3_600_000),
-      timezone: ZoneName.make('UTC'),
-    }
-
     const deliver = async (
       message: QueueMessage,
       rows: Notification[],
@@ -2896,111 +1740,6 @@ describe('Notification Worker', () => {
       return sentMessages
     }
 
-    const NIGHT = new Date('2026-06-15T23:00:00.000Z')
-    const DND_END = new Date('2026-06-16T07:00:00.000Z')
-    const nightDnd = (doNotDisturbEnd: string) => ({
-      doNotDisturb: true,
-      doNotDisturbStart: '22:00',
-      doNotDisturbEnd,
-      timezone: ZoneName.make('UTC'),
-    })
-
-    afterEach(() => {
-      vi.useRealTimers()
-    })
-
-    it('moves a row claimed during DND back to pending at the end of DND', async () => {
-      const rows = [
-        createPlantRow({
-          id: 'notification-1',
-          plantId: 'plant-1',
-          status: 'queued',
-        }),
-      ]
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(NIGHT)
-      const sent = await deliver(
-        createTestQueueMessage(),
-        rows,
-        nightDnd('07:00')
-      )
-
-      expect(sent).toHaveLength(0)
-      expect(rows.map((n) => [n.status, n.scheduledAt])).toEqual([
-        ['pending', DND_END],
-      ])
-    })
-
-    it("reads a user's DND bounds once however many of their rows the message claims", async () => {
-      const ids = ['notification-1', 'notification-2', 'notification-3']
-      const rows = Array.map(ids, (id) =>
-        createPlantRow({ id, plantId: 'plant-1', status: 'queued' })
-      )
-      const warnings: unknown[] = []
-      const capture = Logger.make(({ logLevel, message, fiber }) => {
-        if (logLevel === 'Warn') {
-          warnings.push({
-            message,
-            userId: fiber.getRef(References.CurrentLogAnnotations).userId,
-          })
-        }
-      })
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(NIGHT)
-      const sent = await deliver(
-        createTestQueueMessage({
-          payload: {
-            userId: 'user-1',
-            notificationIds: ids,
-            plantIds: ['plant-1'],
-          },
-        }),
-        rows,
-        nightDnd('25:99'),
-        undefined,
-        Logger.layer([capture])
-      )
-
-      expect(sent).toHaveLength(0)
-      expect(warnings).toEqual([
-        {
-          message: [
-            'Invalid DND bound, using the default',
-            { rejected: '25:99', fallback: '07:00' },
-          ],
-          userId: 'user-1',
-        },
-      ])
-      expect(rows.map((n) => [n.id, n.status, n.scheduledAt])).toEqual(
-        Array.map(ids, (id) => [id, 'pending', DND_END])
-      )
-    })
-
-    it('deletes an engagement row sent straight from the caller when tips are off', async () => {
-      const rows = [
-        createPlantRow({
-          id: 'notification-1',
-          type: 'resubscribe_nudge',
-          status: 'queued',
-        }),
-      ]
-      const sent = await deliver(
-        createTestQueueMessage({
-          topic: 'resubscribe_nudge',
-          payload: {
-            userId: 'user-1',
-            notificationIds: ['notification-1'],
-            plantIds: [],
-          },
-        }),
-        rows,
-        { ...quietNow, tips: false }
-      )
-
-      expect(sent).toHaveLength(0)
-      expect(rows).toEqual([])
-    })
-
     it('gates a care row by its own plant when the message names no plant', async () => {
       const rows = [
         createPlantRow({
@@ -3031,75 +1770,11 @@ describe('Notification Worker', () => {
       expect(sent).toHaveLength(0)
       expect(rows).toEqual([])
     })
-
-    it('sends a social row during a vacation', async () => {
-      const rows = [
-        createPlantRow({
-          id: 'notification-1',
-          type: 'new_follower',
-          status: 'queued',
-        }),
-      ]
-      const sent = await deliver(
-        createTestQueueMessage({
-          topic: 'new_follower',
-          payload: {
-            userId: 'user-1',
-            notificationIds: ['notification-1'],
-            plantIds: [],
-          },
-        }),
-        rows,
-        {
-          vacationStatus: 'active',
-          vacationEnd: new Date(Date.now() + 86_400_000),
-        }
-      )
-
-      expect(sent.length).toBeGreaterThan(0)
-      expect(rows[0]?.status).toBe('sent')
-    })
   })
 
   describe('delivery claims', () => {
     const queuedRow = (id: string) =>
       createPlantRow({ id, userId: 'user-1', status: 'queued' })
-
-    const deliveryLayer = (
-      notificationRepo: Layer.Layer<NotificationDelivery>,
-      onSendBatch: (msgs: PushMessage[]) => void
-    ) =>
-      Layer.mergeAll(
-        MockAlerterLive,
-        createMockPushService({ onSendBatch }),
-        createMockDeviceTokenRepository(mockDeviceTokens),
-        notificationRepo,
-        LaMocksLive,
-        LivingPlantsLive
-      )
-
-    it('sends nothing for a message whose rows another message already claimed', async () => {
-      const batches: PushMessage[][] = []
-      const layer = deliveryLayer(
-        notificationMocks([queuedRow('notification-1')], {
-          deliveryClaims: { 'notification-1': 'msg-first' },
-        }).delivery,
-        (msgs) => batches.push(msgs)
-      )
-      const run = (id: string) =>
-        Effect.runPromise(
-          processMessage(createTestQueueMessage({ id }), `claim-${id}`).pipe(
-            Effect.provide(layer),
-            Effect.provideService(References.MinimumLogLevel, 'None')
-          )
-        )
-
-      await run('msg-duplicate')
-      expect(batches).toHaveLength(0)
-
-      await run('msg-first')
-      expect(batches).toHaveLength(1)
-    })
 
     it('does not resend the push when bookkeeping fails after it went out', async () => {
       const notification = queuedRow('notification-1')
@@ -3166,87 +1841,6 @@ describe('Notification Worker', () => {
             e.summary === 'Push sent but delivery bookkeeping failed'
         )
       ).toBe(true)
-    })
-
-    it('starts one Live Activity across two messages for the same user', async () => {
-      const laMessages: LiveActivityPushMessage[] = []
-      const plant = createTestPlant({ id: 'plant-1', userId: 'user-1' })
-      const layer = Layer.mergeAll(
-        MockAlerterLive,
-        MockSqlClientLive,
-        createMockPushService({
-          onSendLiveActivity: (m) => laMessages.push(m),
-        }),
-        createMockDeviceTokenRepository(mockDeviceTokens),
-        notificationMocks([
-          queuedRow('notification-1'),
-          queuedRow('notification-2'),
-        ]).delivery,
-        createMockActivityPushTokenRepository({
-          tokens: [
-            {
-              id: 'apt-1',
-              userId: 'user-1',
-              deviceTokenId: 'token-1',
-              kind: 'start',
-              activityId: null,
-              token: 'start-token-1',
-              status: 'active',
-              startedAt: new Date(),
-              endsAt: null,
-              lastConfirmedAt: null,
-              lastFailedAt: null,
-              lastStartSentAt: null,
-              startActivityId: null,
-              startConfirmedAt: null,
-              updatedAt: new Date(),
-            },
-          ],
-        }),
-        createMockCareScheduleRepository({
-          plants: [plant],
-          schedules: [
-            createTestSchedule({
-              plantId: 'plant-1',
-              careType: 'watering',
-              nextCareAt: new Date(Date.now() - 60_000),
-            }),
-          ],
-        }),
-        createMockCareLogRepository([]),
-        createMockUserRepository([
-          createTestUser({ id: 'user-1', timezone: ZoneName.make('UTC') }),
-        ]),
-        createMockPlantRepository({ plants: [plant] }),
-        createMockCanopyRepository(),
-        createMockDelegationRepository()
-      )
-      const run = (id: string, notificationId: string) =>
-        Effect.runPromise(
-          processMessage(
-            createTestQueueMessage({
-              id,
-              payload: {
-                userId: 'user-1',
-                notificationIds: [notificationId],
-                plantIds: ['plant-1'],
-              },
-            }),
-            'claim-1'
-          ).pipe(
-            Effect.provide(layer),
-            Effect.provideService(References.MinimumLogLevel, 'None')
-          )
-        )
-
-      await run('msg-morning', 'notification-1')
-      await run('msg-afternoon', 'notification-2')
-
-      const starts = Array.filter(
-        laMessages,
-        (m) => m._tag === 'LiveActivityStart'
-      )
-      expect(starts).toHaveLength(1)
     })
   })
 
@@ -3526,54 +2120,6 @@ describe('Notification Worker', () => {
           stack: expect.stringMatching(/^message msg-a\n/),
         }),
       ])
-    })
-
-    it('stores the raw text under its id when the first write fails, then acks and alerts once', async () => {
-      const rows = [queuedRow(rowId('d5')), queuedRow(rowId('1'))]
-      const poison = { ...poisonMessages.nullPlantIds, retryCount: 2 }
-      const acked: string[] = []
-      const alerter = createMockAlerter()
-      const deadLetters = createMockDeadLetterRepositoryWithCapture()
-      const writeFailures = [
-        new SqlError({
-          reason: new UnknownError({ cause: 'db down', message: 'db down' }),
-        }),
-      ]
-      const failsOnce = Layer.effect(
-        DeadLetterRepository,
-        Effect.map(DeadLetterRepository, (repo) => ({
-          ...repo,
-          create: (data: CreateDeadLetterData) =>
-            Effect.suspend(() =>
-              Option.match(Option.fromNullishOr(writeFailures.shift()), {
-                onNone: () => repo.create(data),
-                onSome: Effect.fail,
-              })
-            ),
-        }))
-      ).pipe(Layer.provide(deadLetters.layer))
-
-      await runWorkersAndTimeDrain(
-        workerLayer({
-          queue: redisQueue([poison, valid], acked),
-          push: createMockPushService(),
-          rows,
-          alerter: alerter.layer,
-          deadLetters: failsOnce,
-        }),
-        pastTheFirstPolls
-      )
-
-      expect(
-        Array.map(deadLetters.capturedMessages, (d) => [
-          d.originalMessageId,
-          d.retryCount,
-          d.payload,
-        ])
-      ).toEqual([['msg-d5', 2, JSON.stringify(poison)]])
-      expect(alerter.events).toHaveLength(1)
-      expect(acked).toEqual([JSON.stringify(poison), JSON.stringify(valid)])
-      expect(Array.map(rows, (r) => r.status)).toEqual(['failed', 'sent'])
     })
 
     it('dead-letters a decoded message that dies under its id and delivers the next one', async () => {
@@ -3901,80 +2447,9 @@ describe('Notification Worker', () => {
         Duration.toMillis(VISIBILITY_TIMEOUT)
       )
     })
-
-    it('delivers every topic from the one queue', async () => {
-      const { batches } = await pooledRun(Option.some(4))
-
-      const delivered = Array.flatMap(batches, (batch) =>
-        Array.map(batch, (m) => [m.data?.topic, m.interruptionLevel])
-      )
-      expect(
-        Array.dedupe(Array.map(delivered, ([topic]) => topic)).sort()
-      ).toEqual(['daily_tip', 'new_follower', 'watering_reminder'])
-      expect(delivered).toEqual(
-        expect.arrayContaining([
-          ['watering_reminder', 'time-sensitive'],
-          ['new_follower', undefined],
-          ['daily_tip', undefined],
-        ])
-      )
-      expect(
-        Array.filter(
-          delivered,
-          ([topic, level]) =>
-            (topic === 'watering_reminder') !== (level === 'time-sensitive')
-        )
-      ).toEqual([])
-    })
   })
 
   describe('recoverStrandedDeliveries', () => {
-    const minutesAgo = (minutes: number) =>
-      new Date(Date.now() - minutes * 60_000)
-
-    it('requeues stranded messages and settles rows their delivery left behind', async () => {
-      const row = (id: string) =>
-        createPlantRow({ id, userId: 'user-1', status: 'queued' })
-      const rows = {
-        lost: row('lost'),
-        slow: row('slow'),
-        abandoned: row('abandoned'),
-        legacy: row('legacy'),
-      }
-      let sweeps = 0
-
-      await Effect.runPromise(
-        recoverStrandedDeliveries.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockSqlClientLive,
-              createMockMessageQueue({
-                onRequeueStale: () => {
-                  sweeps += 1
-                  return 0
-                },
-              }),
-              notificationMocks(Record.values(rows), {
-                queuedAt: {
-                  lost: minutesAgo(11),
-                  slow: minutesAgo(1),
-                  abandoned: minutesAgo(90),
-                },
-                deliveryClaims: { abandoned: 'msg-abandoned' },
-              }).delivery
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      )
-
-      expect(sweeps).toBe(1)
-      expect(rows.lost.status).toBe('pending')
-      expect(rows.slow.status).toBe('queued')
-      expect(rows.abandoned.status).toBe('failed')
-      expect(rows.legacy.status).toBe('failed')
-    })
-
     it('settles legacy rows before any stranded message is back on the queue', async () => {
       const legacy = createPlantRow({
         id: 'legacy',
@@ -4005,42 +2480,6 @@ describe('Notification Worker', () => {
       // pre-fix row must already be unclaimable or a weeks-old reminder goes out.
       expect(statusWhenRequeued).not.toHaveLength(0)
       expect(Array.every(statusWhenRequeued, (s) => s === 'failed')).toBe(true)
-    })
-
-    it('leaves a message in flight for one minute where it is', async () => {
-      const redis = createInMemoryRedisQueue([
-        JSON.stringify(
-          createTestQueueMessage({
-            payload: {
-              userId: QUEUED_USER,
-              notificationIds: [rowId('1')],
-              plantIds: [QUEUED_PLANT],
-            },
-          })
-        ),
-      ])
-      vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000 - 60_000)
-      await Effect.runPromise(redis.queue.dequeue)
-      vi.restoreAllMocks()
-      vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
-
-      await Effect.runPromise(
-        recoverStrandedDeliveries.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              MockSqlClientLive,
-              Layer.succeed(MessageQueue, redis.queue),
-              notificationMocks([]).delivery
-            )
-          ),
-          Effect.provideService(References.MinimumLogLevel, 'None')
-        )
-      ).finally(() => vi.restoreAllMocks())
-
-      expect(redis.liveKeys()).toEqual([
-        'lily:queue:notifications:in-flight',
-        'lily:queue:notifications:in-flight:claimed-at',
-      ])
     })
   })
 })

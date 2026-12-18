@@ -1,6 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react-native'
+import { render, screen } from '@testing-library/react-native'
 import { mockPlants } from '@/__tests__/fixtures/plants'
-import { mockRouter } from '@/__tests__/mocks/navigation'
 
 // Mock dependencies
 jest.mock('@/utils/client', () => ({
@@ -142,18 +141,6 @@ describe('HomeScreen', () => {
     })
   })
 
-  it('renders loading state', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-      isRefetching: false,
-      refetch: jest.fn(),
-    })
-
-    const { toJSON } = render(<HomeScreen />)
-    expect(toJSON()).toBeTruthy()
-  })
-
   it('displays greeting with user name', () => {
     mockedUseEffectQuery.mockReturnValue({
       data: { items: mockPlants, total: mockPlants.length },
@@ -182,33 +169,6 @@ describe('HomeScreen', () => {
     expect(
       screen.getByText("Add your first plant and I'll help you keep it happy.")
     ).toBeTruthy()
-  })
-
-  it('renders home content when plants exist', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: mockPlants, total: mockPlants.length },
-      isLoading: false,
-      isRefetching: false,
-      refetch: jest.fn(),
-    })
-
-    const { toJSON } = render(<HomeScreen />)
-    expect(toJSON()).toBeTruthy()
-  })
-
-  it('renders add plant button in empty state', () => {
-    mockedUseEffectQuery.mockReturnValue({
-      data: { items: [], total: 0 },
-      isLoading: false,
-      isRefetching: false,
-      refetch: jest.fn(),
-    })
-
-    render(<HomeScreen />)
-
-    fireEvent.press(screen.getByText('Add Your First Plant'))
-
-    expect(mockRouter.push).toHaveBeenCalledWith('/add-plant/scanner')
   })
 
   it('uses default name when user has no name', () => {

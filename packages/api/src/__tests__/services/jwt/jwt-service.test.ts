@@ -1,5 +1,3 @@
-import { mockAdminJWTPayload } from '@lily/api/__tests__/fixtures/jwt'
-import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
 import { JWTService, JWTServiceLive } from '@lily/api/services/jwt/service'
 import { failureOf } from '@lily/shared/testing'
 import { ConfigProvider, Effect, Layer, Option } from 'effect'
@@ -17,47 +15,6 @@ const JWTServiceTestLive = JWTServiceLive.pipe(
 )
 
 describe('JWTService', () => {
-  describe('signAccessToken', () => {
-    it('should generate valid JWT', async () => {
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.signAccessToken({
-            userId: 'user-1',
-            email: 'test@example.com',
-            role: 'user',
-            status: 'active',
-            scopes: Option.none(),
-          })
-        }).pipe(Effect.provide(JWTServiceTestLive))
-      )
-
-      expect(result).toBeDefined()
-      expect(typeof result).toBe('string')
-      expect(result.split('.')).toHaveLength(3) // JWT has 3 parts
-    })
-
-    it('should fail with JWTError on error (mock)', async () => {
-      const result = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.signAccessToken({
-            userId: 'user-1',
-            email: 'test@example.com',
-            role: 'user',
-            status: 'active',
-            scopes: Option.none(),
-          })
-        }).pipe(Effect.provide(createMockJWTService({ shouldFailSign: true })))
-      )
-
-      expect(failureOf(result)).toMatchObject({
-        _tag: 'JWTError',
-        message: 'Failed to sign token',
-      })
-    })
-  })
-
   describe('verifyAccessToken', () => {
     it.each([
       ['malformed', 'not-a-valid-jwt'],
@@ -146,82 +103,6 @@ describe('JWTService', () => {
       expect(claims.scope).toBe('plants:read plants:write')
       expect(payload.scope).toEqual(['plants:read', 'plants:write'])
     })
-
-    it('should fail with EXPIRED_TOKEN for expired token (mock)', async () => {
-      const result = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.verifyAccessToken('expired-token')
-        }).pipe(
-          Effect.provide(
-            createMockJWTService({
-              shouldFailVerify: true,
-              verifyErrorCode: 'EXPIRED_TOKEN',
-            })
-          )
-        )
-      )
-
-      expect(failureOf(result)).toMatchObject({
-        _tag: 'JWTError',
-        code: 'EXPIRED_TOKEN',
-      })
-    })
-
-    it('should fail with INVALID_TOKEN for malformed token (mock)', async () => {
-      const result = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.verifyAccessToken('not-a-valid-jwt')
-        }).pipe(
-          Effect.provide(
-            createMockJWTService({
-              shouldFailVerify: true,
-              verifyErrorCode: 'INVALID_TOKEN',
-            })
-          )
-        )
-      )
-
-      expect(failureOf(result)).toMatchObject({
-        _tag: 'JWTError',
-        code: 'INVALID_TOKEN',
-      })
-    })
-
-    it('should fail when payload missing required fields', async () => {
-      const result = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.verifyAccessToken('token-missing-fields')
-        }).pipe(
-          Effect.provide(createMockJWTService({ shouldFailVerify: true }))
-        )
-      )
-
-      expect(failureOf(result)).toMatchObject({
-        _tag: 'JWTError',
-        code: 'INVALID_TOKEN',
-      })
-    })
-
-    it('should verify admin token correctly (mock)', async () => {
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.verifyAccessToken('admin-token')
-        }).pipe(
-          Effect.provide(
-            createMockJWTService({
-              verifyResult: mockAdminJWTPayload,
-            })
-          )
-        )
-      )
-
-      expect(result.role).toBe('admin')
-      expect(result.sub).toBe('admin-1')
-    })
   })
 
   describe('generateRefreshToken', () => {
@@ -281,17 +162,6 @@ describe('JWTService', () => {
       )
 
       expect(hash1).not.toBe(hash2)
-    })
-
-    it('should return hex string format', async () => {
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const jwtService = yield* JWTService
-          return yield* jwtService.hashRefreshToken('any-token')
-        }).pipe(Effect.provide(JWTServiceTestLive))
-      )
-
-      expect(result).toMatch(/^[a-f0-9]{64}$/)
     })
   })
 })

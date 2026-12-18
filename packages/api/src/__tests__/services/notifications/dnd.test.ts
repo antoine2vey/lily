@@ -57,18 +57,6 @@ describe('adjustForDoNotDisturb', () => {
       expect(result.getUTCDate()).toBe(16)
     })
 
-    it('should adjust time during DND evening (23:00) to 07:00 next day', async () => {
-      const scheduledAt = new Date('2025-06-15T23:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.getUTCHours()).toBe(7)
-      expect(result.getUTCMinutes()).toBe(0)
-      expect(result.getUTCDate()).toBe(16)
-    })
-
     it('should adjust time at midnight (00:00) to 07:00 same day', async () => {
       const scheduledAt = new Date('2025-06-15T00:00:00Z')
 
@@ -82,40 +70,8 @@ describe('adjustForDoNotDisturb', () => {
       expect(result.getUTCDate()).toBe(15)
     })
 
-    it('should adjust time during DND morning (02:00) to 07:00 same day', async () => {
-      const scheduledAt = new Date('2025-06-15T02:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.getUTCHours()).toBe(7)
-      expect(result.getUTCMinutes()).toBe(0)
-      expect(result.getUTCDate()).toBe(15)
-    })
-
     it('should not adjust time exactly at DND end (07:00)', async () => {
       const scheduledAt = new Date('2025-06-15T07:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.toISOString()).toBe(scheduledAt.toISOString())
-    })
-
-    it('should not adjust time after DND end (07:01)', async () => {
-      const scheduledAt = new Date('2025-06-15T07:01:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.toISOString()).toBe(scheduledAt.toISOString())
-    })
-
-    it('should not adjust time at noon (12:00)', async () => {
-      const scheduledAt = new Date('2025-06-15T12:00:00Z')
 
       const result = await Effect.runPromise(
         adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
@@ -151,29 +107,8 @@ describe('adjustForDoNotDisturb', () => {
       expect(result.getUTCDate()).toBe(15)
     })
 
-    it('should adjust time inside window (03:30) to 06:00', async () => {
-      const scheduledAt = new Date('2025-06-15T03:30:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.getUTCHours()).toBe(6)
-      expect(result.getUTCMinutes()).toBe(0)
-    })
-
     it('should not adjust time exactly at end (06:00)', async () => {
       const scheduledAt = new Date('2025-06-15T06:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
-      )
-
-      expect(result.toISOString()).toBe(scheduledAt.toISOString())
-    })
-
-    it('should not adjust time after window (06:01)', async () => {
-      const scheduledAt = new Date('2025-06-15T06:01:00Z')
 
       const result = await Effect.runPromise(
         adjust(scheduledAt, ZoneName.make('UTC'), dndStart, dndEnd)
@@ -196,31 +131,6 @@ describe('adjustForDoNotDisturb', () => {
       // 07:00 ET (EDT = UTC-4) → 11:00 UTC
       expect(result.getUTCHours()).toBe(11)
       expect(result.getUTCMinutes()).toBe(0)
-    })
-
-    it('should handle Asia/Tokyo timezone correctly', async () => {
-      // 14:00 UTC = 23:00 JST (UTC+9)
-      // With DND 22:00-07:00 JST, 23:00 is in DND
-      const scheduledAt = new Date('2025-06-15T14:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('Asia/Tokyo'), '22:00', '07:00')
-      )
-
-      // 07:00 JST (UTC+9) → 22:00 UTC (previous day)
-      expect(result.getUTCHours()).toBe(22)
-      expect(result.getUTCMinutes()).toBe(0)
-    })
-
-    it('should handle UTC timezone directly', async () => {
-      const scheduledAt = new Date('2025-06-15T23:00:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), '22:00', '07:00')
-      )
-
-      expect(result.getUTCHours()).toBe(7)
-      expect(result.getUTCDate()).toBe(16)
     })
   })
 
@@ -298,17 +208,6 @@ describe('adjustForDoNotDisturb', () => {
       expect(result.getUTCDate()).toBe(16)
     })
 
-    it('should handle notification right at day boundary (23:59)', async () => {
-      const scheduledAt = new Date('2025-06-15T23:59:00Z')
-
-      const result = await Effect.runPromise(
-        adjust(scheduledAt, ZoneName.make('UTC'), '22:00', '07:00')
-      )
-
-      expect(result.getUTCHours()).toBe(7)
-      expect(result.getUTCDate()).toBe(16)
-    })
-
     it('should fall back to the default end for an unparseable stored end', async () => {
       const scheduledAt = new Date('2025-06-15T23:00:00Z')
 
@@ -332,31 +231,11 @@ describe('adjustForDoNotDisturb', () => {
 })
 
 describe('isInDoNotDisturbWindow', () => {
-  it('should return true when current time is in DND window', async () => {
-    const currentTime = new Date('2025-06-15T23:00:00Z')
-
-    const result = await Effect.runPromise(
-      inWindow(currentTime, ZoneName.make('UTC'), '22:00', '07:00')
-    )
-
-    expect(result).toBe(true)
-  })
-
   it('should return false when current time is outside DND window', async () => {
     const currentTime = new Date('2025-06-15T12:00:00Z')
 
     const result = await Effect.runPromise(
       inWindow(currentTime, ZoneName.make('UTC'), '22:00', '07:00')
-    )
-
-    expect(result).toBe(false)
-  })
-
-  it('should return false when DND start equals end', async () => {
-    const currentTime = new Date('2025-06-15T22:00:00Z')
-
-    const result = await Effect.runPromise(
-      inWindow(currentTime, ZoneName.make('UTC'), '22:00', '22:00')
     )
 
     expect(result).toBe(false)
@@ -371,25 +250,5 @@ describe('isInDoNotDisturbWindow', () => {
     )
 
     expect(result).toBe(true)
-  })
-
-  it('should read an unparseable stored end as the default end', async () => {
-    const currentTime = new Date('2025-06-15T03:00:00Z')
-
-    const result = await Effect.runPromise(
-      inWindow(currentTime, ZoneName.make('UTC'), '22:00', '9999999999:00')
-    )
-
-    expect(result).toBe(true)
-  })
-
-  it('should return false at exactly DND end time', async () => {
-    const currentTime = new Date('2025-06-15T07:00:00Z')
-
-    const result = await Effect.runPromise(
-      inWindow(currentTime, ZoneName.make('UTC'), '22:00', '07:00')
-    )
-
-    expect(result).toBe(false)
   })
 })

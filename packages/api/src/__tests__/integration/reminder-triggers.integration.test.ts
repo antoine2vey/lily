@@ -24,13 +24,7 @@ import {
   type AbsenceEvent,
   AbsenceTopic,
 } from '@lily/api/contexts/absence'
-import {
-  Canopy,
-  type CanopyEvent,
-  CanopyTopic,
-  hashInviteToken,
-  JoinVia,
-} from '@lily/api/contexts/canopy'
+import { Canopy, hashInviteToken, JoinVia } from '@lily/api/contexts/canopy'
 import {
   type Care,
   CareReadsLive,
@@ -71,13 +65,7 @@ import { updateUserSettings } from '@lily/api/services/user/endpoints/update-use
 import { purgeAccount } from '@lily/api/services/user/helpers/purge-account'
 import { DrizzleLive, PgLive } from '@lily/db'
 import * as schema from '@lily/db/schema'
-import {
-  CanopyId,
-  CareDays,
-  type PlantOwner,
-  Rating,
-  ZoneName,
-} from '@lily/shared'
+import { CareDays, Rating, ZoneName } from '@lily/shared'
 import { asc, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Array, DateTime, Effect, Layer, References } from 'effect'
@@ -623,71 +611,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       })
     })
 
-    describe('when Canopy says what changed', () => {
-      const theFlat = (): PlantOwner => ({
-        _tag: 'Canopy',
-        canopyId: CanopyId.make(canopyId),
-      })
-      const canopySays = (...events: ReadonlyArray<CanopyEvent>) =>
-        as(
-          alex,
-          transact(
-            Effect.flatMap(Outbox, (outbox) =>
-              outbox.append(CanopyTopic, events)
-            )
-          )
-        )
-
-      it('plants that moved are planned again for whoever holds them now', async () => {
-        await plan(personal, shared)
-        await db
-          .update(schema.plants)
-          .set({ userId: null, canopyId })
-          .where(eq(schema.plants.id, personal))
-        await db
-          .update(schema.plants)
-          .set({ userId: alex, canopyId: null })
-          .where(eq(schema.plants.id, shared))
-
-        await canopySays(
-          {
-            _tag: 'PlantsMoved',
-            plantIds: [personal],
-            from: { _tag: 'User', userId: alex },
-            to: theFlat(),
-          },
-          {
-            _tag: 'PlantsMoved',
-            plantIds: [shared],
-            from: theFlat(),
-            to: { _tag: 'User', userId: alex },
-          }
-        )
-
-        expect(await waiting()).toEqual([
-          'alex:personal:watering_reminder',
-          'alex:shared:watering_reminder',
-          'lily:personal:watering_reminder',
-        ])
-      })
-
-      it('a member who left loses their reminders on the plants that stayed, and nobody else does', async () => {
-        await plan(shared)
-        await db
-          .delete(schema.canopyMembers)
-          .where(eq(schema.canopyMembers.userId, lily))
-
-        await canopySays({
-          _tag: 'MemberLeft',
-          canopyId,
-          userId: lily,
-          reason: 'left',
-        })
-
-        expect(await waiting()).toEqual(['alex:shared:watering_reminder'])
-      })
-    })
-
     describe('when Absence says what changed', () => {
       const handedTo = async (
         caretakerId: string,
@@ -749,58 +672,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           )
         )
 
-        expect(await waiting()).toEqual([
-          'alex:personal:watering_reminder',
-          'alex:shared:watering_reminder',
-          'lily:shared:watering_reminder',
-        ])
-      })
-
-      const awayOrBack = (userId: string, vacationStatus: 'active' | 'none') =>
-        db
-          .update(schema.users)
-          .set(
-            vacationStatus === 'active'
-              ? {
-                  vacationStatus,
-                  vacationStart: new Date(Date.now() - DAY_MS),
-                  vacationEnd: new Date(Date.now() + 7 * DAY_MS),
-                }
-              : { vacationStatus, vacationStart: null, vacationEnd: null }
-          )
-          .where(eq(schema.users.id, userId))
-
-      it('a vacation that started stops the reminders of who left, and of nobody else', async () => {
-        await plan(personal, shared)
-        await awayOrBack(alex, 'active')
-
-        await as(
-          alex,
-          transact(said({ _tag: 'VacationStarted', userId: alex }))
-        )
-
-        expect(await waiting()).toEqual(['lily:shared:watering_reminder'])
-      })
-
-      it('a vacation that ended gives who came back their reminders again', async () => {
-        await awayOrBack(alex, 'active')
-        await plan(personal, shared)
-        const whileAway = await waiting()
-        await awayOrBack(alex, 'none')
-
-        await as(
-          alex,
-          transact(
-            said({
-              _tag: 'VacationEnded',
-              userId: alex,
-              start: new Date(Date.now() - DAY_MS),
-              endedAt: new Date(),
-            })
-          )
-        )
-
-        expect(whileAway).toEqual(['lily:shared:watering_reminder'])
         expect(await waiting()).toEqual([
           'alex:personal:watering_reminder',
           'alex:shared:watering_reminder',

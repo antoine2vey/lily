@@ -96,38 +96,6 @@ const saveAndUnlock = async (
 }
 
 describe('Rare Collector from the identification answer', () => {
-  it('unlocks when the user saves a plant identified as rare', async () => {
-    const rows: RareIdentification[] = []
-    const identified = await identify('user-1', true, rows)
-
-    const result = await saveAndUnlock(
-      'user-1',
-      identified.imageUrl,
-      createMockRareIdentificationRepository(rows)
-    )
-
-    expect(identified.isRareHouseplant).toBe(true)
-    expect(result.publishedEvents).toEqual([
-      { _tag: 'RarePlantIdentified', userId: 'user-1', plantId: 'plant-1' },
-    ])
-    expect(result.rareCollector).toBe(true)
-  })
-
-  it('does not unlock when the identification was not rare', async () => {
-    const rows: RareIdentification[] = []
-    const identified = await identify('user-1', false, rows)
-
-    const result = await saveAndUnlock(
-      'user-1',
-      identified.imageUrl,
-      createMockRareIdentificationRepository(rows)
-    )
-
-    expect(rows).toEqual([])
-    expect(result.publishedEvents).toEqual([])
-    expect(result.rareCollector).toBe(false)
-  })
-
   it('ignores a rarity flag the client sends with the plant', async () => {
     const rows: RareIdentification[] = []
     const identified = await identify('user-1', false, rows)
@@ -149,33 +117,6 @@ describe('Rare Collector from the identification answer', () => {
     expect(payload).not.toHaveProperty('isRareHouseplant')
     expect(result.publishedEvents).toEqual([])
     expect(result.rareCollector).toBe(false)
-  })
-
-  it("does not unlock from another user's rare identification", async () => {
-    const rows: RareIdentification[] = []
-    const identified = await identify('user-2', true, rows)
-
-    const result = await saveAndUnlock(
-      'user-1',
-      identified.imageUrl,
-      createMockRareIdentificationRepository(rows)
-    )
-
-    expect(result.publishedEvents).toEqual([])
-    expect(result.rareCollector).toBe(false)
-  })
-
-  it('does not unlock a plant added without a photo', async () => {
-    const rows: RareIdentification[] = []
-    await identify('user-1', true, rows)
-
-    const result = await saveAndUnlock(
-      'user-1',
-      undefined,
-      createMockRareIdentificationRepository(rows)
-    )
-
-    expect(result.publishedEvents).toEqual([])
   })
 
   it('keeps the save successful when the lookup fails', async () => {

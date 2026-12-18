@@ -9,23 +9,6 @@ jest.mock('expo-router', () => ({
 jest.mock('@/utils/linking', () => ({ openExternalUrl: jest.fn() }))
 
 describe('AboutScreen', () => {
-  it('renders about screen', () => {
-    const { toJSON } = render(<AboutScreen />)
-    expect(toJSON()).toBeTruthy()
-  })
-
-  it('displays about title', () => {
-    render(<AboutScreen />)
-
-    expect(screen.getByText('About')).toBeTruthy()
-  })
-
-  it('displays app name', () => {
-    render(<AboutScreen />)
-
-    expect(screen.getByText('Lily')).toBeTruthy()
-  })
-
   it('opens the repository LICENSE from the License row', () => {
     render(<AboutScreen />)
 

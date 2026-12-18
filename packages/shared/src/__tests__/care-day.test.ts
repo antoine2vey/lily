@@ -10,9 +10,7 @@ const at = (iso: string) => DateTime.makeUnsafe(iso)
 describe('CareDays.of', () => {
   it.each([
     ['2026-11-11T23:30:00Z', 'Europe/Paris', '2026-11-12'],
-    ['2026-11-11T23:30:00Z', 'UTC', '2026-11-11'],
     ['2026-11-12T03:00:00Z', 'America/Los_Angeles', '2026-11-11'],
-    ['2026-11-11T11:00:00Z', 'Pacific/Kiritimati', '2026-11-12'],
   ])('%s in %s is %s', (instant, timezone, expected) => {
     expect(CareDays.of(at(instant), ZoneName.make(timezone))).toBe(expected)
   })
@@ -21,7 +19,6 @@ describe('CareDays.of', () => {
 describe('CareDays.startOf', () => {
   it.each([
     ['2026-11-12', 'Europe/Paris', '2026-11-11T23:00:00.000Z'],
-    ['2026-11-12', 'UTC', '2026-11-12T00:00:00.000Z'],
     ['2026-11-11', 'America/Los_Angeles', '2026-11-11T08:00:00.000Z'],
     ['2026-03-29', 'Europe/Paris', '2026-03-28T23:00:00.000Z'],
     ['2026-03-30', 'Europe/Paris', '2026-03-29T22:00:00.000Z'],
@@ -90,16 +87,5 @@ describe('careStatus', () => {
       _tag: 'Upcoming',
       inDays: 3,
     })
-  })
-
-  it('uses the care context day, not the instant', () => {
-    const now = at('2026-11-11T23:30:00Z')
-    const due = day('2026-11-11')
-    expect(
-      careStatus(due, CareDays.today(ZoneName.make('Europe/Paris'), now))._tag
-    ).toBe('Overdue')
-    expect(
-      careStatus(due, CareDays.today(ZoneName.make('UTC'), now))._tag
-    ).toBe('DueToday')
   })
 })

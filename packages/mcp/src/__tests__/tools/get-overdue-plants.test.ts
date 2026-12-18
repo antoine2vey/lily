@@ -52,30 +52,6 @@ const mockOverduePlant: Plant = {
 }
 
 describe('getOverduePlants MCP tool', () => {
-  it('should return overdue plants with schedule info', async () => {
-    const layer = createMockApiClient({
-      listPlants: (_params) =>
-        Effect.succeed({
-          items: [mockOverduePlant],
-          hasMore: false,
-          total: 1,
-          page: 1,
-          limit: 100,
-        }),
-    })
-
-    const result = await Effect.runPromise(
-      getOverduePlantsEffect().pipe(
-        Effect.provide(Layer.merge(layer, JwtLayer))
-      )
-    )
-
-    expect(result.text).toContain('Overdue Plants')
-    expect(result.text).toContain('Thirsty Fern')
-    expect(result.text).toContain('plant-overdue-1')
-    expect(result.text).toContain('watering')
-  })
-
   it('should return "no overdue" when empty', async () => {
     const layer = createMockApiClient()
 

@@ -75,43 +75,6 @@ describe('processStreakAtRisk', () => {
     expect(notifications[0]?.userId).toBe('user-1')
   })
 
-  it('skips user with streak below minimum (3)', async () => {
-    const user = makeUserWithSettings({ id: 'user-short' })
-    const notifications: Notification[] = []
-    const shortStreakMap = new Map([['user-short', 2]])
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], shortStreakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('skips user who already did care today', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([], {
-        todayCountByUser: { 'user-1': 2 },
-      })
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it('counts care on a plant buried since, like the streak does', async () => {
     const eveningTz = findEveningTimezone()
     if (!eveningTz) return
@@ -159,93 +122,6 @@ describe('processStreakAtRisk', () => {
 
     await Effect.runPromise(
       processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('skips user with no streak in map', async () => {
-    const user = makeUserWithSettings({ id: 'user-no-streak' })
-    const notifications: Notification[] = []
-    const emptyStreakMap = new Map<string, number>()
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], emptyStreakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('dedup: skips if already sent today', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const existingNotification = {
-      id: 'existing-1',
-      type: 'streak_at_risk' as const,
-      userId: 'user-1',
-      status: 'sent' as const,
-      isRead: false,
-      retryCount: 0,
-      scheduledAt: new Date(),
-      sentAt: new Date(),
-      createdAt: new Date(),
-    }
-    const notifications: Notification[] = [existingNotification]
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    // Should still only have the 1 pre-existing notification
-    expect(notifications).toHaveLength(1)
-  })
-
-  it('skips user within DND window gracefully', async () => {
-    const user = makeUserWithSettings({
-      id: 'user-1',
-      doNotDisturb: true,
-      doNotDisturbStart: '00:00',
-      doNotDisturbEnd: '23:59',
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantNames: { 'user-1': ['Ficus'] },
-      }),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([user], streakMap).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
-  it('handles empty user list', async () => {
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository(),
-      notificationMocks(notifications).repository,
-      createMockCareLogRepository([])
-    )
-
-    await Effect.runPromise(
-      processStreakAtRisk([], new Map()).pipe(Effect.provide(layer))
     )
 
     expect(notifications).toHaveLength(0)

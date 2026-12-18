@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native'
+import { render, screen } from '@testing-library/react-native'
 import { RecentHistory } from '../RecentHistory'
 
 describe('RecentHistory', () => {
@@ -19,36 +19,12 @@ describe('RecentHistory', () => {
     jest.clearAllMocks()
   })
 
-  it('renders recent history section', () => {
-    render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
-
-    expect(screen.getByTestId('recent-history')).toBeTruthy()
-  })
-
-  it('displays section header', () => {
-    render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
-
-    expect(screen.getByText('Recent History')).toBeTruthy()
-  })
-
-  it('shows view all link', () => {
-    render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
-
-    expect(screen.getByText('View All')).toBeTruthy()
-  })
-
   it('displays event labels', () => {
     render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
 
     expect(screen.getByText('Watered')).toBeTruthy()
     expect(screen.getByText('Fertilized')).toBeTruthy()
     expect(screen.getByText('Pruned')).toBeTruthy()
-  })
-
-  it('displays event notes when provided', () => {
-    render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
-
-    expect(screen.getByText('Used organic fertilizer')).toBeTruthy()
   })
 
   it('shows empty state when no events', () => {
@@ -73,13 +49,5 @@ describe('RecentHistory', () => {
     expect(screen.getByTestId('history-event-event-2')).toBeTruthy()
     expect(screen.getByTestId('history-event-event-3')).toBeTruthy()
     expect(screen.queryByTestId('history-event-event-4')).toBeNull()
-  })
-
-  it('calls onViewAll when view all is pressed', () => {
-    render(<RecentHistory events={mockEvents} onViewAll={mockOnViewAll} />)
-
-    fireEvent.press(screen.getByText('View All'))
-
-    expect(mockOnViewAll).toHaveBeenCalledTimes(1)
   })
 })

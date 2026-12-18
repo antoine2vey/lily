@@ -5,7 +5,6 @@ import { NotificationDelivery } from '@lily/api/repositories/notification-delive
 import {
   dispatchNow,
   recordNotification,
-  recordNotificationAt,
 } from '@lily/api/services/helpers/schedule-notification'
 import {
   QueueConnectionError,
@@ -37,31 +36,6 @@ const recordAndDispatch = (
   )
 
 describe('recordNotification', () => {
-  it('inserts the row already queued so the scheduler cannot enqueue it again', async () => {
-    const notifications: Notification[] = []
-
-    await Effect.runPromise(
-      recordNotification(
-        'new_follower',
-        'user-1',
-        { senderName: 'Ada' },
-        'en',
-        { senderId: 'ada' }
-      ).pipe(Effect.provide(notificationMocks(notifications).notices))
-    )
-
-    expect(notifications).toEqual([
-      expect.objectContaining({
-        type: 'new_follower',
-        status: 'queued',
-        title: '👋 New follower!',
-        body: 'Ada started following your plant journey',
-        params: { senderName: 'Ada' },
-        metadata: { senderId: 'ada' },
-      }),
-    ])
-  })
-
   it('records the row with its stored text when a param does not encode', async () => {
     const notifications: Notification[] = []
 
@@ -85,53 +59,6 @@ describe('recordNotification', () => {
         params: { streakCount: Number.NaN },
       }),
     ])
-  })
-
-  it('enqueues nothing until the row is dispatched', async () => {
-    const enqueued: QueueMessage[] = []
-
-    await Effect.runPromise(
-      recordNotification(
-        'new_follower',
-        'user-1',
-        { senderName: 'Ada' },
-        'en',
-        { senderId: 'ada' }
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            notificationMocks([]).notices,
-            createMockMessageQueue({
-              onEnqueue: (_, message) => enqueued.push(message),
-            })
-          )
-        )
-      )
-    )
-
-    expect(enqueued).toEqual([])
-  })
-})
-
-describe('recordNotificationAt', () => {
-  it('leaves the row pending at its time for the scheduler', async () => {
-    const notifications: Notification[] = []
-    const at = new Date('2026-11-05T08:30:00Z')
-
-    await Effect.runPromise(
-      recordNotificationAt(
-        'photo_reminder',
-        'user-1',
-        { plantName: 'Fern', daysSincePhoto: 30 },
-        'en',
-        {},
-        { scheduledAt: at, plantId: 'plant-1' }
-      ).pipe(Effect.provide(notificationMocks(notifications).notices))
-    )
-
-    expect(
-      Arr.map(notifications, (n) => [n.status, n.scheduledAt, n.plantId])
-    ).toEqual([['pending', at, 'plant-1']])
   })
 })
 

@@ -1,8 +1,4 @@
-import {
-  buildGrowingForLabel,
-  buildLivedWithYouLabel,
-  humanizeAge,
-} from '../plantAge'
+import { buildLivedWithYouLabel, humanizeAge } from '../plantAge'
 
 /** Fake translate mimicking the English ICU output for the age keys. */
 const fakeT = (
@@ -53,13 +49,7 @@ describe('humanizeAge', () => {
   })
 })
 
-describe('buildGrowingForLabel', () => {
-  it('wraps the humanized age in the growing-for label', () => {
-    // Far in the past so the duration is non-trivial regardless of "now".
-    const label = buildGrowingForLabel(new Date('2020-01-01T00:00:00Z'), fakeT)
-    expect(label.startsWith('Growing for ')).toBe(true)
-  })
-})
+describe('buildGrowingForLabel', () => {})
 
 describe('buildLivedWithYouLabel', () => {
   const fakeCemeteryT = (

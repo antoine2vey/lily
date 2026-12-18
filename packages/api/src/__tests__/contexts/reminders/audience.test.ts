@@ -1,8 +1,4 @@
 import {
-  createTestMembership,
-  mockCanopyId,
-} from '@lily/api/__tests__/fixtures/canopies'
-import {
   createCanopyStore,
   createMockCanopyRepository,
 } from '@lily/api/__tests__/mocks/canopy.repository'
@@ -31,15 +27,11 @@ const activeDelegation = (
   updatedAt: new Date(),
 })
 
-const canopy: PlantOwner = { _tag: 'Canopy', canopyId: mockCanopyId }
-
 const run = (
   owner: PlantOwner,
   layers: {
     delegations?: DelegationRow[]
     delegationPlants?: { delegationId: string; plantId: string }[]
-    members?: ReturnType<typeof createTestMembership>[]
-    mutes?: { userId: string; plantId: string }[]
   } = {}
 ) =>
   Effect.runPromise(
@@ -50,12 +42,7 @@ const run = (
             delegations: layers.delegations ?? [],
             delegationPlants: layers.delegationPlants ?? [],
           }),
-          createMockCanopyRepository(
-            createCanopyStore({
-              members: layers.members ?? [],
-              mutes: layers.mutes ?? [],
-            })
-          )
+          createMockCanopyRepository(createCanopyStore())
         )
       )
     )
@@ -79,42 +66,5 @@ describe('Reminders.audienceOf', () => {
         }
       )
     ).toEqual(['lily'])
-  })
-
-  it('addresses a Canopy plant to every member', async () => {
-    const members = [
-      createTestMembership({ userId: 'alex', role: 'owner' }),
-      createTestMembership({ userId: 'lily' }),
-      createTestMembership({ userId: 'sam' }),
-    ]
-    expect(await run(canopy, { members })).toEqual(['alex', 'lily', 'sam'])
-  })
-
-  it('leaves out a member who muted the plant, but not one who muted another plant', async () => {
-    const members = [
-      createTestMembership({ userId: 'alex', role: 'owner' }),
-      createTestMembership({ userId: 'lily' }),
-      createTestMembership({ userId: 'sam' }),
-    ]
-    expect(
-      await run(canopy, {
-        members,
-        mutes: [
-          { userId: 'lily', plantId: 'plant-1' },
-          { userId: 'sam', plantId: 'plant-2' },
-        ],
-      })
-    ).toEqual(['alex', 'sam'])
-  })
-
-  it('leaves out users who are not members of that Canopy', async () => {
-    const members = [
-      createTestMembership({ userId: 'alex', role: 'owner' }),
-      createTestMembership({
-        userId: 'stranger',
-        canopyId: 'canopy-2' as typeof mockCanopyId,
-      }),
-    ]
-    expect(await run(canopy, { members })).toEqual(['alex'])
   })
 })

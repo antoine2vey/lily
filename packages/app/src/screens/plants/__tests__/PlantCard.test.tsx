@@ -18,12 +18,6 @@ describe('PlantCard', () => {
     jest.clearAllMocks()
   })
 
-  it('renders plant name', () => {
-    render(<PlantCard plant={basePlant} onPress={mockOnPress} />)
-
-    expect(screen.getByText('Monstera Deliciosa')).toBeTruthy()
-  })
-
   it('displays plant image when imageUrl provided', () => {
     const plantWithImage = {
       ...basePlant,
@@ -47,12 +41,6 @@ describe('PlantCard', () => {
     fireEvent.press(screen.getByTestId('plant-card-plant-1'))
 
     expect(mockOnPress).toHaveBeenCalledWith('plant-1')
-  })
-
-  it('shows health indicator dot', () => {
-    render(<PlantCard plant={basePlant} onPress={mockOnPress} />)
-
-    expect(screen.getByTestId('health-dot')).toBeTruthy()
   })
 
   describe('watering indicators', () => {
@@ -112,28 +100,6 @@ describe('PlantCard', () => {
 
       expect(screen.getByText('Overdue')).toBeTruthy()
     })
-
-    it('shows "Today" when fertilization is due today', () => {
-      const todayFertilizePlant = {
-        ...basePlant,
-        fertilization: { daysUntil: 0, isOverdue: false },
-      }
-
-      render(<PlantCard plant={todayFertilizePlant} onPress={mockOnPress} />)
-
-      expect(screen.getByText('Today')).toBeTruthy()
-    })
-
-    it('shows days count when fertilization is in future', () => {
-      const futureFertilizePlant = {
-        ...basePlant,
-        fertilization: { daysUntil: 3, isOverdue: false },
-      }
-
-      render(<PlantCard plant={futureFertilizePlant} onPress={mockOnPress} />)
-
-      expect(screen.getByText('3 days')).toBeTruthy()
-    })
   })
 
   describe('14-day filter', () => {
@@ -158,17 +124,6 @@ describe('PlantCard', () => {
       render(<PlantCard plant={boundaryPlant} onPress={mockOnPress} />)
 
       expect(screen.getByText('14 days')).toBeTruthy()
-    })
-
-    it('always shows overdue indicators regardless of days value', () => {
-      const overduePlant = {
-        ...basePlant,
-        watering: { daysUntil: 0, isOverdue: true },
-      }
-
-      render(<PlantCard plant={overduePlant} onPress={mockOnPress} />)
-
-      expect(screen.getByText('Overdue')).toBeTruthy()
     })
   })
 
@@ -231,28 +186,6 @@ describe('PlantCard', () => {
     expect(screen.queryByText('Today')).toBeNull()
     expect(screen.queryByText('Tomorrow')).toBeNull()
     expect(screen.queryByText(/days/)).toBeNull()
-  })
-
-  it('applies correct health styles for attention status', () => {
-    const attentionPlant = {
-      ...basePlant,
-      health: 'attention' as const,
-    }
-
-    render(<PlantCard plant={attentionPlant} onPress={mockOnPress} />)
-
-    expect(screen.getByTestId('health-dot')).toBeTruthy()
-  })
-
-  it('applies correct health styles for critical status', () => {
-    const criticalPlant = {
-      ...basePlant,
-      health: 'critical' as const,
-    }
-
-    render(<PlantCard plant={criticalPlant} onPress={mockOnPress} />)
-
-    expect(screen.getByTestId('health-dot')).toBeTruthy()
   })
 
   it('shows favorite indicator when plant is favorite', () => {

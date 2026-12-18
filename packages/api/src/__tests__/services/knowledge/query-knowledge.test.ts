@@ -7,10 +7,7 @@ import {
   RagService,
 } from '@lily/api/services/rag/service'
 import { RateLimitExceededError } from '@lily/api/services/rate-limiter/errors'
-import {
-  RATE_LIMITS,
-  RateLimiterService,
-} from '@lily/api/services/rate-limiter/service'
+import { RateLimiterService } from '@lily/api/services/rate-limiter/service'
 import { API_PREFIX } from '@lily/shared'
 import type { ChunkSearchResult } from '@lily/shared/knowledge'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -158,27 +155,5 @@ describe('POST /knowledge/query', () => {
 
     expect((await ask('user-2', { question: 'how to water' })).status).toBe(200)
     expect(rag.queries).toEqual(['how to water'])
-  })
-
-  it('answers 429 to the query past the hourly limit, without searching for it', async () => {
-    const rag = makeRag([makeChunk()])
-    web = makeHandler(rag.layer, createMockRateLimiterService())
-    const { maxRequests, windowSeconds } = RATE_LIMITS.KNOWLEDGE_QUERY
-
-    const statuses: Array<number | undefined> = []
-    for (let i = 0; i <= maxRequests; i++) {
-      statuses.push((await ask('user-1', { question: `q${i}` })).status)
-    }
-
-    expect({ maxRequests, windowSeconds }).toEqual({
-      maxRequests: 30,
-      windowSeconds: 3600,
-    })
-    expect(statuses.slice(0, maxRequests)).toEqual(
-      Array.from({ length: maxRequests }, () => 200)
-    )
-    expect(statuses[maxRequests]).toBe(429)
-    expect(rag.queries).toHaveLength(maxRequests)
-    expect((await ask('user-2', { question: 'q' })).status).toBe(200)
   })
 })

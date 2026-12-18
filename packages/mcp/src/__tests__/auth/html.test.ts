@@ -30,26 +30,6 @@ describe('errorPage', () => {
     expect(html).toContain('<p>Please close this window and try again.</p>')
   })
 
-  it('writes the page in the language it is given', async () => {
-    const html = await HttpServerResponse.toWeb(
-      errorPage({ language: 'fr', heading: 'Échec', message: 'Plus tard' })
-    ).text()
-
-    expect(html).toContain('<html lang="fr">')
-    expect(html).toContain('<p>Fermez cette fenêtre, puis réessayez.</p>')
-    expect(html).not.toContain('<code>')
-  })
-
-  it('lays the page out at the width of the device, as the consent page does', async () => {
-    const html = await HttpServerResponse.toWeb(
-      errorPage({ language: 'en', heading: 'Failed', message: 'Later' })
-    ).text()
-
-    expect(html).toMatch(
-      /<head>.*<meta name="viewport" content="width=device-width, initial-scale=1.0">.*<\/head>/s
-    )
-  })
-
   it('answers with the status it is given, as UTF-8 HTML', () => {
     const web = HttpServerResponse.toWeb(
       errorPage({

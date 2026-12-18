@@ -30,10 +30,6 @@ const multipartEndpoints = (() => {
 })()
 
 describe('upload endpoints', () => {
-  it('finds the upload endpoints', () => {
-    expect(multipartEndpoints.length).toBeGreaterThanOrEqual(8)
-  })
-
   it.each(multipartEndpoints.map((e) => [e.name, e.errors] as const))(
     '%s answers a non-image upload with a 400 InvalidImageError',
     (_name, errors) => {

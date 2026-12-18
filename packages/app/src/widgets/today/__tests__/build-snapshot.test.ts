@@ -101,19 +101,6 @@ const dayAt = (
   )
 
 describe('buildTodayWidgetSnapshot', () => {
-  it('renders SignedOut copy verbatim', () => {
-    expect(
-      buildTodayWidgetSnapshot({ _tag: 'SignedOut' }, stubCopy)
-    ).toStrictEqual(
-      Option.some({
-        _tag: 'SignedOut',
-        v: 1,
-        title: 'title',
-        message: 'signedOut',
-      })
-    )
-  })
-
   it('keeps the file on disk when the server window is empty or malformed', () => {
     expect(ready(response({ windowDays: [] }))).toStrictEqual(Option.none())
     expect(

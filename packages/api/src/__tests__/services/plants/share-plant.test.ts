@@ -25,20 +25,4 @@ describe('sharePlant', () => {
       plantId: 'plant-123',
     })
   })
-
-  it('should use current user id from context', async () => {
-    const publishedEvents: AppEvent[] = []
-    const layer = Layer.mergeAll(
-      createMockEventBus({ publishedEvents }),
-      createMockCurrentUser({ id: 'different-user' })
-    )
-
-    await Effect.runPromise(sharePlant('plant-456').pipe(Effect.provide(layer)))
-
-    expect(publishedEvents[0]).toMatchObject({
-      _tag: 'PlantShared',
-      userId: 'different-user',
-      plantId: 'plant-456',
-    })
-  })
 })

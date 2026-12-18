@@ -37,13 +37,6 @@ describe('LogCareSheet', () => {
     jest.clearAllMocks()
   })
 
-  it('renders when visible', () => {
-    const { toJSON } = render(
-      <LogCareSheet visible={true} onClose={mockOnClose} />
-    )
-    expect(toJSON()).toBeTruthy()
-  })
-
   it('does not render content when not visible', () => {
     const { toJSON } = render(
       <LogCareSheet visible={false} onClose={mockOnClose} />

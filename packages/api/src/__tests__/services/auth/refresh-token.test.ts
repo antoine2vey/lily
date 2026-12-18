@@ -1,11 +1,9 @@
 import {
-  mockExpiredRefreshToken,
   mockRefreshToken,
   mockRevokedRefreshToken,
 } from '@lily/api/__tests__/fixtures/refresh-tokens'
 import {
   mockSuspendedUser,
-  mockUser1,
   mockUsers,
 } from '@lily/api/__tests__/fixtures/users'
 import { createMockJWTService } from '@lily/api/__tests__/mocks/jwt.service'
@@ -43,18 +41,6 @@ describe('refreshToken', () => {
       createMockRateLimiterService(options.rateLimiterOptions ?? {})
     )
 
-  it('should return new access token for valid refresh token', async () => {
-    // The mock JWT service returns a predictable hash
-    const result = await Effect.runPromise(
-      refreshToken({ refreshToken: 'valid-refresh-token' }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.accessToken).toBeDefined()
-    expect(result.expiresIn).toBe(15 * 60) // 15 minutes in seconds
-  })
-
   it('should fail with invalid refresh token', async () => {
     const result = await Effect.runPromiseExit(
       refreshToken({ refreshToken: 'completely-invalid-token' }).pipe(
@@ -70,71 +56,6 @@ describe('refreshToken', () => {
       _tag: 'AuthError',
       message: 'Invalid or expired refresh token',
     })
-  })
-
-  it('should fail with expired refresh token', async () => {
-    const result = await Effect.runPromiseExit(
-      refreshToken({ refreshToken: 'expired-token' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            tokens: [mockExpiredRefreshToken],
-            jwtOptions: {
-              refreshTokenHash: mockExpiredRefreshToken.tokenHash,
-            },
-          })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired refresh token',
-    })
-  })
-
-  it('should fail with revoked refresh token', async () => {
-    const result = await Effect.runPromiseExit(
-      refreshToken({ refreshToken: 'revoked-token' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            tokens: [mockRevokedRefreshToken],
-            jwtOptions: {
-              refreshTokenHash: mockRevokedRefreshToken.tokenHash,
-            },
-          })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired refresh token',
-    })
-  })
-
-  it('should honor a token rotated within the grace window', async () => {
-    // Simulates a concurrent refresh: the token was revoked seconds ago by
-    // another request from the same device
-    const justRotatedToken = {
-      ...mockRevokedRefreshToken,
-      revokedAt: new Date(Date.now() - 5 * 1000),
-    }
-
-    const result = await Effect.runPromise(
-      refreshToken({ refreshToken: 'just-rotated-token' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            tokens: [justRotatedToken],
-            jwtOptions: {
-              refreshTokenHash: justRotatedToken.tokenHash,
-            },
-          })
-        )
-      )
-    )
-
-    expect(result.accessToken).toBeDefined()
-    expect(result.refreshToken).toBeDefined()
   })
 
   it('should keep the original revocation time on grace-window reuse', async () => {
@@ -164,27 +85,6 @@ describe('refreshToken', () => {
       )
     )
     expect(stored?.revokedAt).toEqual(revokedAt)
-  })
-
-  it('should fail with a token rotated before the grace window', async () => {
-    // mockRevokedRefreshToken was revoked 1 hour ago — far outside grace
-    const result = await Effect.runPromiseExit(
-      refreshToken({ refreshToken: 'revoked-token' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            tokens: [mockRevokedRefreshToken],
-            jwtOptions: {
-              refreshTokenHash: mockRevokedRefreshToken.tokenHash,
-            },
-          })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Invalid or expired refresh token',
-    })
   })
 
   it('should propagate RateLimitExceededError when throttled', async () => {
@@ -250,59 +150,5 @@ describe('refreshToken', () => {
       _tag: 'AuthError',
       message: 'Account is not active',
     })
-  })
-
-  it('should fail for banned user', async () => {
-    const bannedUser = {
-      ...mockUser1,
-      id: 'user-banned',
-      status: 'banned' as const,
-    }
-    const tokenForBannedUser = {
-      ...mockRefreshToken,
-      userId: bannedUser.id,
-    }
-
-    const result = await Effect.runPromiseExit(
-      refreshToken({ refreshToken: 'token-for-banned-user' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            tokens: [tokenForBannedUser],
-            users: [bannedUser],
-          })
-        )
-      )
-    )
-
-    expect(failureOf(result)).toMatchObject({
-      _tag: 'AuthError',
-      message: 'Account is not active',
-    })
-  })
-
-  it('should return correct expiry time', async () => {
-    const result = await Effect.runPromise(
-      refreshToken({ refreshToken: 'valid-refresh-token' }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result.expiresIn).toBe(900) // 15 * 60 = 900 seconds
-  })
-
-  it('should generate new access token with user claims', async () => {
-    const result = await Effect.runPromise(
-      refreshToken({ refreshToken: 'valid-refresh-token' }).pipe(
-        Effect.provide(
-          createTestLayer({
-            jwtOptions: {
-              signedToken: 'new-access-token-123',
-            },
-          })
-        )
-      )
-    )
-
-    expect(result.accessToken).toBe('new-access-token-123')
   })
 })

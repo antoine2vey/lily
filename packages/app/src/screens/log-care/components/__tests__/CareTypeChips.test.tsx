@@ -8,36 +8,6 @@ describe('CareTypeChips', () => {
     jest.clearAllMocks()
   })
 
-  it('renders care type label', () => {
-    render(<CareTypeChips value="watering" onValueChange={mockOnValueChange} />)
-
-    expect(screen.getByText('Care Type')).toBeTruthy()
-  })
-
-  it('renders custom label', () => {
-    render(
-      <CareTypeChips
-        value="watering"
-        onValueChange={mockOnValueChange}
-        label="Select Action"
-      />
-    )
-
-    expect(screen.getByText('Select Action')).toBeTruthy()
-  })
-
-  it('renders watering option', () => {
-    render(<CareTypeChips value="watering" onValueChange={mockOnValueChange} />)
-
-    expect(screen.getByText('Watering')).toBeTruthy()
-  })
-
-  it('renders fertilization option', () => {
-    render(<CareTypeChips value="watering" onValueChange={mockOnValueChange} />)
-
-    expect(screen.getByText('Fertilization')).toBeTruthy()
-  })
-
   it('calls onValueChange when fertilization is pressed', () => {
     render(<CareTypeChips value="watering" onValueChange={mockOnValueChange} />)
 

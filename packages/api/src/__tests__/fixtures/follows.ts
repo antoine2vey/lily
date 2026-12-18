@@ -1,4 +1,4 @@
-export const mockFollowUser1Plants = [
+const mockFollowUser1Plants = [
   {
     id: 'plant-1',
     name: 'Monstera',

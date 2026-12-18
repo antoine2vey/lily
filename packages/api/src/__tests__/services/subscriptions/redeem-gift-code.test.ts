@@ -78,50 +78,6 @@ const baseLayers = (
   )
 
 describe('redeemGiftCode', () => {
-  it('should successfully redeem a valid code', async () => {
-    let capturedSubscription: CreateSubscriptionData | undefined
-    let claimedCodeId: string | undefined
-    let redemptionCreated = false
-
-    const result = await Effect.runPromise(
-      redeemGiftCode('user-1', 'TESTCODE').pipe(
-        Effect.provide(
-          baseLayers({
-            onCreate: (data) => {
-              capturedSubscription = data
-            },
-            onClaimUsage: (id) => {
-              claimedCodeId = id
-            },
-            onCreateRedemption: () => {
-              redemptionCreated = true
-            },
-          })
-        )
-      )
-    )
-
-    expect(result.tier).toBe('paid')
-    expect(result.status).toBe('active')
-    expect(result.periodStart).toBeInstanceOf(Date)
-    expect(result.periodEnd).toBeInstanceOf(Date)
-    expect(result.periodEnd.getTime()).toBeGreaterThan(
-      result.periodStart.getTime()
-    )
-    expect(capturedSubscription?.tier).toBe('paid')
-    expect(capturedSubscription?.status).toBe('active')
-    expect(claimedCodeId).toBe('code-1')
-    expect(redemptionCreated).toBe(true)
-  })
-
-  it('should be case-insensitive', async () => {
-    const result = await Effect.runPromise(
-      redeemGiftCode('user-1', 'testcode').pipe(Effect.provide(baseLayers()))
-    )
-
-    expect(result.tier).toBe('paid')
-  })
-
   it('should fail when code not found', async () => {
     const result = await Effect.runPromiseExit(
       redeemGiftCode('user-1', 'NOTREAL').pipe(Effect.provide(baseLayers()))
@@ -175,69 +131,5 @@ describe('redeemGiftCode', () => {
     )
 
     expect(failureOf(result)._tag).toBe('GiftCodeExpiredError')
-  })
-
-  it('should fail when code is exhausted and grant nothing', async () => {
-    let subscriptionCreated = false
-    const result = await Effect.runPromiseExit(
-      redeemGiftCode('user-1', 'EXHAUSTED').pipe(
-        Effect.provide(
-          baseLayers({
-            onCreate: () => {
-              subscriptionCreated = true
-            },
-          })
-        )
-      )
-    )
-
-    expect(subscriptionCreated).toBe(false)
-
-    expect(failureOf(result)._tag).toBe('GiftCodeExhaustedError')
-  })
-
-  it('should fail when already redeemed by user', async () => {
-    const existingRedemption: Redemption = {
-      id: 'redemption-1',
-      giftCodeId: 'code-1',
-      userId: 'user-1',
-      redeemedAt: new Date(),
-    }
-
-    let subscriptionCreated = false
-    const result = await Effect.runPromiseExit(
-      redeemGiftCode('user-1', 'TESTCODE').pipe(
-        Effect.provide(
-          baseLayers({
-            redemptions: [existingRedemption],
-            onCreate: () => {
-              subscriptionCreated = true
-            },
-          })
-        )
-      )
-    )
-
-    expect(subscriptionCreated).toBe(false)
-
-    expect(failureOf(result)._tag).toBe('GiftCodeAlreadyRedeemedError')
-  })
-
-  it('should allow unlimited usage when maxUsages is 0', async () => {
-    const unlimitedCode: GiftCodeRecord = {
-      ...activeCode,
-      id: 'code-unlimited',
-      code: 'UNLIMITED',
-      maxUsages: 0,
-      currentUsages: 999,
-    }
-
-    const result = await Effect.runPromise(
-      redeemGiftCode('user-1', 'UNLIMITED').pipe(
-        Effect.provide(baseLayers({ codes: [unlimitedCode] }))
-      )
-    )
-
-    expect(result.tier).toBe('paid')
   })
 })

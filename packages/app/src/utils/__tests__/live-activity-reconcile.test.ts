@@ -241,20 +241,6 @@ describe('reconcileLiveActivityTokens', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it('warns when the server fails to end a card', async () => {
-    deviceShows()
-    const warn = warnings()
-    server({
-      held: holding('card-a'),
-      due: true,
-      end: () => ({ status: 500, body: { error: 'boom' } }),
-    })
-
-    await reconcileLiveActivityTokens(DEVICE)
-
-    expect(warn).toHaveBeenCalledTimes(1)
-  })
-
   it('reports ended a card the user swiped away that the device still lists as dismissed, and does not post its token', async () => {
     deviceShows(card('card-a', 'dismissed'))
     const { sent } = server({

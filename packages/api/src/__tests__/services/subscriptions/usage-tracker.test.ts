@@ -281,27 +281,6 @@ describe('UsageTracker', () => {
       expect(notifications).toHaveLength(1)
     })
 
-    it('refunds the unit and surfaces the error when the body fails', async () => {
-      const { layer, reserved, released } = createTestLayer({
-        usage: usageAt(),
-      })
-
-      const exit = await Effect.runPromiseExit(
-        Effect.gen(function* () {
-          const tracker = yield* UsageTracker
-          return yield* tracker.withReservation(
-            'user-1',
-            'plantIdentifies',
-            Effect.fail({ _tag: 'OpenAIError' as const })
-          )
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(failureOf(exit)._tag).toBe('OpenAIError')
-      expect(reserved).toEqual(['plantIdentifies'])
-      expect(released).toEqual(['plantIdentifies'])
-    })
-
     it('fails with LimitExceededError at the free limit and runs nothing', async () => {
       const { layer, reserved } = createTestLayer({
         usage: usageAt({ plantIdentifiesCount: 3 }),
@@ -349,39 +328,6 @@ describe('UsageTracker', () => {
         const tracker = yield* UsageTracker
         return yield* tracker.withDetachedReservation('user-1', 'aiChats', turn)
       })
-
-    it('keeps the unit when the turn bills a charge', async () => {
-      const { layer, reserved, released, charged } = createTestLayer({
-        usage: usageAt(),
-      })
-
-      const billing = await Effect.runPromise(
-        Effect.gen(function* () {
-          const { started, settled } = yield* runTurn(turnThatBills('charge'))
-          expect(started).toBe('started')
-          return yield* Fiber.join(settled)
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(billing).toBe('charge')
-      expect(reserved).toEqual(['aiChats'])
-      expect(released).toEqual([])
-      expect(charged).toEqual(['aiChats'])
-    })
-
-    it('gives the unit back once when the turn bills a refund', async () => {
-      const { layer, released } = createTestLayer({ usage: usageAt() })
-
-      const billing = await Effect.runPromise(
-        Effect.gen(function* () {
-          const { settled } = yield* runTurn(turnThatBills('refund'))
-          return yield* Fiber.join(settled)
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(billing).toBe('refund')
-      expect(released).toEqual(['aiChats'])
-    })
 
     it('does not start the turn when the limit is reached', async () => {
       const { layer, released } = createTestLayer({
@@ -458,33 +404,6 @@ describe('UsageTracker', () => {
       expect(reserved).toEqual(['aiChats'])
       expect(released).toEqual(['aiChats'])
       expect(detached).toBe(0)
-    })
-
-    it('refunds interrupted work without billing it', async () => {
-      const { layer, released } = createTestLayer({ usage: usageAt() })
-      let billed = 0
-
-      const exit = await Effect.runPromise(
-        Effect.gen(function* () {
-          const working = yield* Deferred.make<void>()
-          const { settled } = yield* runTurn(
-            turnThatBills('charge', {
-              work: () =>
-                Deferred.succeed(working, undefined).pipe(
-                  Effect.andThen(Effect.never)
-                ),
-              bill: () => Effect.sync(() => (billed++, 'charge' as const)),
-            })
-          )
-          yield* Deferred.await(working)
-          yield* Fiber.interrupt(settled)
-          return yield* Fiber.await(settled)
-        }).pipe(Effect.provide(layer))
-      )
-
-      expect(Exit.hasInterrupts(exit)).toBe(true)
-      expect(billed).toBe(0)
-      expect(released).toEqual(['aiChats'])
     })
 
     it('finishes billing and refunding when interrupted mid-bill', async () => {

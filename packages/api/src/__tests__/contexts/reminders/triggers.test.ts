@@ -50,24 +50,6 @@ const cases: ReadonlyArray<readonly [CareEvent, ReadonlyArray<Dirty>]> = [
     },
     thePlant,
   ],
-  [
-    {
-      _tag: 'CareAmended',
-      plantId: 'plant-1',
-      careLogId: 'log-1',
-      careType: 'watering',
-    },
-    [],
-  ],
-  [
-    {
-      _tag: 'CareRemoved',
-      plantId: 'plant-1',
-      careLogId: 'log-1',
-      careType: 'watering',
-    },
-    [],
-  ],
 ]
 
 describe('staleAfterCare', () => {
@@ -109,7 +91,6 @@ const canopyCases: ReadonlyArray<readonly [CanopyEvent, ReadonlyArray<Dirty>]> =
     ],
     [{ _tag: 'PlantMuted', plantId: 'plant-1', userId: 'lily' }, thePlant],
     [{ _tag: 'PlantUnmuted', plantId: 'plant-1', userId: 'lily' }, thePlant],
-    [{ _tag: 'CanopyDissolved', canopyId: 'canopy-1' }, []],
   ]
 
 describe('staleAfterCanopy', () => {

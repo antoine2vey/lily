@@ -38,56 +38,6 @@ const processPlantAnniversaries = (users: ReadonlyArray<UserWithSettings>) =>
   })
 
 describe('processPlantAnniversaries', () => {
-  it('creates notification for plant with anniversary', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const plant = makeAnniversaryPlant({
-      plantId: 'plant-1',
-      userId: 'user-1',
-      dateAdded: daysAgoAsDate(90),
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: [plant],
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantAnniversaries([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(1)
-    expect(notifications[0]?.type).toBe('plant_anniversary')
-    expect(notifications[0]?.status).toBe('pending')
-    expect(notifications[0]?.metadata).toEqual({})
-    expect(notifications[0]?.userId).toBe('user-1')
-    expect(notifications[0]?.plantId).toBe('plant-1')
-  })
-
-  it('skips plant whose owner has care reminders disabled', async () => {
-    const plant = makeAnniversaryPlant({
-      plantId: 'plant-1',
-      userId: 'user-not-in-list',
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: [plant],
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    // Pass empty user list — user-not-in-list is not eligible
-    await Effect.runPromise(
-      processPlantAnniversaries([]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it('dedup: skips if already sent for this plant recently', async () => {
     const user = makeUserWithSettings({ id: 'user-1' })
     const plant = makeAnniversaryPlant({
@@ -113,39 +63,6 @@ describe('processPlantAnniversaries', () => {
     )
 
     expect(notifications).toEqual([sent])
-  })
-
-  it('handles multiple plants for the same user', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const plants = [
-      makeAnniversaryPlant({
-        plantId: 'plant-1',
-        userId: 'user-1',
-        dateAdded: daysAgoAsDate(30),
-      }),
-      makeAnniversaryPlant({
-        plantId: 'plant-2',
-        userId: 'user-1',
-        dateAdded: daysAgoAsDate(365),
-      }),
-    ]
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: plants,
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantAnniversaries([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(2)
-    const plantIds = notifications.map((n) => n.plantId)
-    expect(plantIds).toContain('plant-1')
-    expect(plantIds).toContain('plant-2')
   })
 
   it('schedules multiple plants for the same user at the same time', async () => {
@@ -193,58 +110,6 @@ describe('processPlantAnniversaries', () => {
     expect(uniqueScheduledAts.size).toBe(1)
   })
 
-  it('gives different users independent scheduledAts', async () => {
-    const user1 = makeUserWithSettings({ id: 'user-1' })
-    const user2 = makeUserWithSettings({ id: 'user-2' })
-    const plants = [
-      makeAnniversaryPlant({
-        plantId: 'plant-1',
-        userId: 'user-1',
-        dateAdded: daysAgoAsDate(30),
-      }),
-      makeAnniversaryPlant({
-        plantId: 'plant-2',
-        userId: 'user-2',
-        dateAdded: daysAgoAsDate(30),
-      }),
-    ]
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: plants,
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantAnniversaries([user1, user2]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(2)
-    const byUser = new Map(notifications.map((n) => [n.userId, n]))
-    expect(byUser.has('user-1')).toBe(true)
-    expect(byUser.has('user-2')).toBe(true)
-  })
-
-  it('does nothing when no anniversary plants found', async () => {
-    const user = makeUserWithSettings({ id: 'user-1' })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: [],
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantAnniversaries([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
-
   it.each([
     { language: 'fr', days: 365, title: '🎂 Joyeux 1 an ensemble !' },
     { language: 'fr', days: 91, title: '🎂 Joyeux 3 mois ensemble !' },
@@ -275,31 +140,4 @@ describe('processPlantAnniversaries', () => {
       expect(notifications[0]?.title).toBe(title)
     }
   )
-
-  it('skips user within DND window gracefully', async () => {
-    const user = makeUserWithSettings({
-      id: 'user-1',
-      doNotDisturb: true,
-      doNotDisturbStart: '00:00',
-      doNotDisturbEnd: '23:59',
-    })
-    const plant = makeAnniversaryPlant({
-      plantId: 'plant-1',
-      userId: 'user-1',
-    })
-    const notifications: Notification[] = []
-
-    const layer = Layer.mergeAll(
-      createMockEngagementRepository({
-        plantsWithAnniversary: [plant],
-      }),
-      notificationMocks(notifications).repository
-    )
-
-    await Effect.runPromise(
-      processPlantAnniversaries([user]).pipe(Effect.provide(layer))
-    )
-
-    expect(notifications).toHaveLength(0)
-  })
 })

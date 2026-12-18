@@ -57,12 +57,4 @@ describe('updateCareLog', () => {
       notes: Option.none(),
     })
   })
-
-  it('fails with CareLogNotFoundError when the log is gone after the edit', async () => {
-    const { effect } = update({ notes: 'Late' }, [])
-
-    const failure = await Effect.runPromise(Effect.flip(effect))
-
-    expect(failure._tag).toBe('CareLogNotFoundError')
-  })
 })

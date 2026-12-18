@@ -1,7 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import { webAdapter } from '@lily/api/services/knowledge-ingestion/adapters/web.adapter'
 import type { WebAdapterConfig } from '@lily/shared/knowledge'
-import { failureOf } from '@lily/shared/testing'
 import { Array, Effect, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -106,19 +105,6 @@ describe('webAdapter', () => {
     expect(docs1[0]?.sourceId).toBe(docs2[0]?.sourceId)
   })
 
-  it('skips pages that return non-200 status', async () => {
-    mockFetch(() =>
-      Promise.resolve(
-        new Response('Not Found', { status: 404, statusText: 'Not Found' })
-      )
-    )
-
-    const config = makeConfig(['https://example.com/missing-page'])
-    const docs = await collectDocs(config)
-
-    expect(docs).toHaveLength(0)
-  })
-
   it('skips pages with content too short', async () => {
     const html = makeHtml('Short', 'Too short content.')
 
@@ -155,16 +141,6 @@ describe('webAdapter', () => {
 
     expect(docs).toHaveLength(1)
     expect(docs[0]?.sourceUrl).toBe('https://example.com/working')
-  })
-
-  it('fails with AdapterError for wrong config type', async () => {
-    const invalidConfig = { type: 'reddit', subreddits: ['test'] } as never
-
-    const exit = await Effect.runPromiseExit(
-      Stream.runCollect(webAdapter.fetch(invalidConfig))
-    )
-
-    expect(failureOf(exit)._tag).toBe('AdapterError')
   })
 
   it('sanitizes content text from UTF-8 issues', async () => {

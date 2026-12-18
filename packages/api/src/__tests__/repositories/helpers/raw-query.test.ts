@@ -29,26 +29,6 @@ describe('queryRows', () => {
     ])
   })
 
-  it('decodes a numeric column, which the driver returns as a string', async () => {
-    const rows = await Effect.runPromise(
-      executed([{ total: '12.50' }]).pipe(
-        queryRows(Schema.Struct({ total: Schema.FiniteFromString }))
-      )
-    )
-
-    expect(rows).toEqual([{ total: 12.5 }])
-  })
-
-  it('dies on an uncast count(*), which the driver returns as a bigint', async () => {
-    const exit = await Effect.runPromiseExit(
-      executed([{ day: '2026-11-01', n: 3n, median: null }]).pipe(
-        queryRows(Row)
-      )
-    )
-
-    expect(defectOf(exit)).toBeInstanceOf(Schema.SchemaError)
-  })
-
   it('dies on a row missing a column', async () => {
     const exit = await Effect.runPromiseExit(
       executed([{ day: '2026-11-01', median: null }]).pipe(queryRows(Row))

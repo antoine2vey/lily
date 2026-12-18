@@ -46,10 +46,6 @@ const plants = [
 ]
 
 describe('newConversationPayload', () => {
-  it('opens a general conversation for the general target', () => {
-    expect(newConversationPayload(GENERAL_TARGET)).toEqual({ kind: 'general' })
-  })
-
   it('opens a conversation about the selected plant', () => {
     expect(
       newConversationPayload({

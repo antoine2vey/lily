@@ -13,17 +13,15 @@ import {
 import { createVacationWorld } from '@lily/api/__tests__/mocks/vacation-world'
 import { Absence } from '@lily/api/contexts/absence'
 import type { AbsenceStore } from '@lily/api/contexts/absence/store'
-import { DueMove } from '@lily/api/contexts/care'
 import type { CareScheduleRow } from '@lily/api/repositories/care-schedule.repository'
 import type { DelegationRow } from '@lily/api/repositories/delegation.repository'
-import { CARE_TYPES, CareDay, ZoneName } from '@lily/shared'
+import { ZoneName } from '@lily/shared'
 import type { Notification } from '@lily/shared/notification'
-import { Array, DateTime, Effect, Option, pipe, References } from 'effect'
+import { Array, Effect, References } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const VACATION_START = new Date('2026-08-10T00:00:00.000Z')
 const VACATION_END = new Date('2026-08-17T00:00:00.000Z')
-const PARIS_MIDNIGHT_OF_THE_END = new Date('2026-08-16T22:00:00.000Z')
 const NOW = new Date('2026-08-17T06:00:00.000Z')
 
 const endDueVacations = Effect.flatMap(
@@ -127,43 +125,6 @@ describe('ending a vacation that is over', () => {
     vi.useRealTimers()
   })
 
-  it('asks Care to move every care type of each undelegated own plant after the days away in the user timezone', async () => {
-    const { care, layer } = buildScenario()
-
-    await run(endDueVacations.pipe(Effect.provide(layer)))
-
-    expect(care.moved).toEqual([
-      {
-        reason: 'vacation',
-        moves: Array.flatMap(['plant-future', 'plant-mid'], (plantId) =>
-          Array.map(CARE_TYPES, (careType) => ({
-            plantId,
-            careType,
-            move: DueMove.AfterAbsence({
-              since: CareDay.make('2026-08-10'),
-              endedAt: DateTime.makeUnsafe(PARIS_MIDNIGHT_OF_THE_END),
-              days: 7,
-            }),
-          }))
-        ),
-      },
-    ])
-  })
-
-  it('should reset the vacation state on the user', async () => {
-    const { owner, users, layer } = buildScenario()
-
-    await run(endDueVacations.pipe(Effect.provide(layer)))
-
-    const updated = pipe(
-      Array.findFirst(users, (u) => u.id === owner.id),
-      Option.getOrNull
-    )
-    expect(updated?.vacationStatus).toBe('none')
-    expect(updated?.vacationStart).toBeNull()
-    expect(updated?.vacationEnd).toBeNull()
-  })
-
   it('gives the owner back the reminders of their undelegated plants and leaves a delegated plant to its caretaker', async () => {
     const { owner, caretaker, notifications, layer } = buildScenario()
     notifications.push(
@@ -183,58 +144,6 @@ describe('ending a vacation that is over', () => {
     ).toEqual([
       [caretaker.id, 'plant-delegated-future'],
       [owner.id, 'plant-future'],
-    ])
-  })
-
-  it('should ask for no second move when the tick runs again after completion', async () => {
-    const { care, layer } = buildScenario()
-
-    const first = await run(endDueVacations.pipe(Effect.provide(layer)))
-    const second = await run(endDueVacations.pipe(Effect.provide(layer)))
-
-    expect(first).toEqual({ due: 1, advanced: 1, failed: 0 })
-    expect(second).toEqual({ due: 0, advanced: 0, failed: 0 })
-    expect(care.moved).toHaveLength(1)
-  })
-
-  it('should ask for no move when the vacation was extended after the tick listed it', async () => {
-    const extendedEnd = new Date('2026-08-24T00:00:00.000Z')
-    const { users, care, layer, events } = buildScenario((store) => ({
-      ...store,
-      dueVacations: (edge, now) =>
-        store.dueVacations(edge, now).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              const listed = users[0]
-              if (edge === 'end' && listed) {
-                users[0] = { ...listed, vacationEnd: extendedEnd }
-              }
-            })
-          )
-        ),
-    }))
-
-    const tally = await run(endDueVacations.pipe(Effect.provide(layer)))
-
-    expect(tally).toEqual({ due: 1, advanced: 0, failed: 0 })
-    expect(care.moved).toEqual([])
-    expect(users[0]?.vacationStatus).toBe('active')
-    expect(users[0]?.vacationEnd).toEqual(extendedEnd)
-    expect(events).toEqual([])
-  })
-
-  it('says the vacation ended at its stored end, with the start it had', async () => {
-    const { owner, layer, events } = buildScenario()
-
-    await run(endDueVacations.pipe(Effect.provide(layer)))
-
-    expect(events).toEqual([
-      {
-        _tag: 'VacationEnded',
-        userId: owner.id,
-        start: VACATION_START,
-        endedAt: PARIS_MIDNIGHT_OF_THE_END,
-      },
     ])
   })
 

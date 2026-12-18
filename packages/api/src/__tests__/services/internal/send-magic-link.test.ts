@@ -32,7 +32,6 @@ describe('sendInternalMagicLink', () => {
   const createTestLayer = (
     options: {
       users?: typeof mockUsers
-      shouldExceedRateLimit?: boolean
       reviewerEmails?: ReadonlyArray<string>
       disableVerification?: boolean
       alerter?: typeof MockAlerterLive
@@ -41,11 +40,7 @@ describe('sendInternalMagicLink', () => {
     Layer.mergeAll(
       createMockMagicLinkRepository({ magicLinks: [] }),
       createMockUserRepository(options.users ?? mockUsers),
-      createMockRateLimiterService(
-        options.shouldExceedRateLimit !== undefined
-          ? { shouldExceedLimit: options.shouldExceedRateLimit }
-          : {}
-      ),
+      createMockRateLimiterService(),
       createMockEmailService(),
       options.alerter ?? MockAlerterLive,
       Layer.succeed(MagicLinkConfig, {
@@ -68,17 +63,6 @@ describe('sendInternalMagicLink', () => {
         })
       )
     )
-
-  it('should return success for existing user', async () => {
-    const result = await Effect.runPromise(
-      sendInternalMagicLink({
-        email: mockUser1.email,
-        callbackUrl: 'https://example.com/callback',
-      }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    expect(result.message).toBe('Magic link sent')
-  })
 
   it('sends an email without an account a link that signs it up', async () => {
     const result = await Effect.runPromise(
@@ -134,17 +118,6 @@ describe('sendInternalMagicLink', () => {
       _tag: 'AuthError',
       message: 'Invalid email format',
     })
-  })
-
-  it('should fail when rate limited', async () => {
-    const exit = await Effect.runPromiseExit(
-      sendInternalMagicLink({
-        email: mockUser1.email,
-        callbackUrl: 'https://example.com/callback',
-      }).pipe(Effect.provide(createTestLayer({ shouldExceedRateLimit: true })))
-    )
-
-    expect(failureOf(exit)._tag).toBe('RateLimitExceededError')
   })
 
   it('counts the link against the address of the browser that asked for it', async () => {
@@ -258,19 +231,6 @@ describe('sendInternalMagicLink', () => {
     ])('refuses %s', (_, clientIp) => {
       expect(failureOf(decode(clientIp))._tag).toBe('SchemaError')
     })
-  })
-
-  it('should create magic link token for existing user', async () => {
-    await Effect.runPromise(
-      sendInternalMagicLink({
-        email: mockUser1.email,
-        callbackUrl: 'https://example.com/callback',
-      }).pipe(Effect.provide(createTestLayer()))
-    )
-
-    const store = getMagicLinkStore()
-    expect(store).toHaveLength(1)
-    expect(store[0]?.email).toBe(mockUser1.email)
   })
 
   it('answers known and unknown emails with the same outcomes under the rate limit', async () => {

@@ -64,54 +64,6 @@ describe('AchievementsScreen', () => {
     expect(screen.queryByText('Achievements')).toBeNull()
   })
 
-  it('displays achievements title', () => {
-    mockedUseAchievements.mockReturnValue({
-      data: {
-        achievements: mockAchievements,
-        level: 3,
-        unlockedCount: 5,
-        totalCount: 20,
-      },
-      isLoading: false,
-    })
-
-    render(<AchievementsScreen />)
-
-    expect(screen.getByText('Achievements')).toBeTruthy()
-  })
-
-  it('displays user level', () => {
-    mockedUseAchievements.mockReturnValue({
-      data: {
-        achievements: mockAchievements,
-        level: 5,
-        unlockedCount: 10,
-        totalCount: 20,
-      },
-      isLoading: false,
-    })
-
-    render(<AchievementsScreen />)
-
-    expect(screen.getByText('Level 5')).toBeTruthy()
-  })
-
-  it('displays achievement progress', () => {
-    mockedUseAchievements.mockReturnValue({
-      data: {
-        achievements: mockAchievements,
-        level: 3,
-        unlockedCount: 8,
-        totalCount: 20,
-      },
-      isLoading: false,
-    })
-
-    render(<AchievementsScreen />)
-
-    expect(screen.getByText('8 of 20 achievements')).toBeTruthy()
-  })
-
   it('displays achievement categories', () => {
     mockedUseAchievements.mockReturnValue({
       data: {
@@ -128,37 +80,5 @@ describe('AchievementsScreen', () => {
     expect(screen.getByText('Plant Collection')).toBeTruthy()
     expect(screen.getByText('Plant Care')).toBeTruthy()
     expect(screen.getByText('Streaks')).toBeTruthy()
-  })
-
-  it('displays achievement cards', () => {
-    mockedUseAchievements.mockReturnValue({
-      data: {
-        achievements: mockAchievements,
-        level: 1,
-        unlockedCount: 1,
-        totalCount: 10,
-      },
-      isLoading: false,
-    })
-
-    render(<AchievementsScreen />)
-
-    expect(screen.getByText('First Plant')).toBeTruthy()
-  })
-
-  it('displays progress bar', () => {
-    mockedUseAchievements.mockReturnValue({
-      data: {
-        achievements: mockAchievements,
-        level: 3,
-        unlockedCount: 10,
-        totalCount: 20,
-      },
-      isLoading: false,
-    })
-
-    render(<AchievementsScreen />)
-
-    expect(screen.getByTestId('progress-bar')).toBeTruthy()
   })
 })

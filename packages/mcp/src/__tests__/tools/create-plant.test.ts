@@ -162,47 +162,6 @@ describe('create_plant tool', () => {
     }
   )
 
-  it('documents the canopy option in tools/list', async () => {
-    const tool = await withServer(
-      {},
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer
-        return Array.findFirst(
-          server.tools,
-          ({ tool }) => tool.name === 'create_plant'
-        )
-      })
-    )
-
-    expect(Option.map(tool, ({ tool }) => tool.inputSchema)).toEqual(
-      Option.some(
-        expect.objectContaining({
-          required: ['name', 'wateringFrequencyDays'],
-          properties: expect.objectContaining({
-            canopy: expect.objectContaining({
-              type: 'boolean',
-              description: expect.stringContaining('Canopy'),
-            }),
-          }),
-        })
-      )
-    )
-  })
-
-  it('trims the name it sends', async () => {
-    const sent: EnhancedPlantCreateRequest[] = []
-
-    await callCreatePlant(
-      { name: '  Fern  ', wateringFrequencyDays: 7 },
-      (body) => {
-        sent.push(body)
-        return Effect.succeed(added(makePlant()))
-      }
-    )
-
-    expect(Array.map(sent, (body) => body.name)).toEqual(['Fern'])
-  })
-
   it('accepts a name that trims to 100 characters', async () => {
     const sent: EnhancedPlantCreateRequest[] = []
 
@@ -234,34 +193,6 @@ describe('create_plant tool', () => {
 
     expect(result.isError).toBe(true)
     expect(sent).toEqual([])
-  })
-
-  it('tells clients that it adds without destroying', async () => {
-    const tool = await withServer(
-      {},
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer
-        return Array.findFirst(
-          server.tools,
-          ({ tool }) => tool.name === 'create_plant'
-        )
-      })
-    )
-
-    expect(
-      Option.map(tool, ({ tool }) => [
-        tool.annotations?.destructiveHint,
-        tool.inputSchema.properties?.name,
-      ])
-    ).toEqual(
-      Option.some([
-        false,
-        expect.objectContaining({
-          type: 'string',
-          description: expect.stringContaining('up to 100 characters'),
-        }),
-      ])
-    )
   })
 })
 

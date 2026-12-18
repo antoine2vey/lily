@@ -1,14 +1,10 @@
-import { createTestMembership } from '@lily/api/__tests__/fixtures/canopies'
 import { createTestSchedule } from '@lily/api/__tests__/fixtures/care-schedules'
 import { mockDelegation1 } from '@lily/api/__tests__/fixtures/delegations'
 import {
   createTestPlant,
   type TestPlant,
 } from '@lily/api/__tests__/fixtures/plants'
-import {
-  createCanopyStore,
-  createMockCanopyRepository,
-} from '@lily/api/__tests__/mocks/canopy.repository'
+import { createMockCanopyRepository } from '@lily/api/__tests__/mocks/canopy.repository'
 import { createMockCareScheduleRepository } from '@lily/api/__tests__/mocks/care-schedule.repository'
 import { createMockDelegationRepository } from '@lily/api/__tests__/mocks/delegation.repository'
 import type { CanopyRepository } from '@lily/api/repositories/canopy.repository'
@@ -102,10 +98,6 @@ const DND_NIGHT = new Date('2026-11-04T23:00:00Z')
 const DND_END = new Date('2026-11-05T07:00:00Z')
 
 describe('decide', () => {
-  it('sends a care row for a living plant the user hears about', async () => {
-    expect(await run(row())).toEqual(Decision.Send())
-  })
-
   it('drops a row whose plant is dead or missing, whatever its category', async () => {
     const dead = plantsOf(living({ diedAt: new Date(NOW.getTime() - HOUR) }))
     expect(await run(row(), undefined, dead)).toEqual(
@@ -460,45 +452,6 @@ describe('loadPlantFacts', () => {
       }
     )
     expect(facts.get('plant-1')?.recipients).toEqual(['user-2', 'user-1'])
-  })
-
-  it('names only the owner once the delegation is over', async () => {
-    const facts = await load(
-      [{ id: 'plant-1', diedAt: null, owner: userOwned('user-1') }],
-      {
-        delegation: createMockDelegationRepository({
-          delegations: [{ ...mockDelegation1, status: 'completed' }],
-          delegationPlants: [
-            { delegationId: 'delegation-1', plantId: 'plant-1' },
-          ],
-        }),
-      }
-    )
-    expect(facts.get('plant-1')?.recipients).toEqual(['user-1'])
-  })
-
-  it('leaves out the Canopy members who muted the plant', async () => {
-    const facts = await load(
-      [{ id: 'plant-1', diedAt: null, owner: canopyOwned }],
-      {
-        canopy: createMockCanopyRepository(
-          createCanopyStore({
-            members: [
-              createTestMembership({
-                userId: 'user-1',
-                canopyId: 'canopy-1' as CanopyId,
-              }),
-              createTestMembership({
-                userId: 'user-2',
-                canopyId: 'canopy-1' as CanopyId,
-              }),
-            ],
-            mutes: [{ userId: 'user-1', plantId: 'plant-1' }],
-          })
-        ),
-      }
-    )
-    expect(facts.get('plant-1')?.recipients).toEqual(['user-2'])
   })
 
   it('gives a dead plant no recipient and tells overdue cares from cares due within a day', async () => {

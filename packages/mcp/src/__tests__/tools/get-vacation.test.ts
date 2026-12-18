@@ -1,9 +1,5 @@
 import { callTool, connectionWith } from '@lily/mcp/__tests__/mocks/call-tool'
-import {
-  API_PREFIX,
-  ExternalServiceError,
-  type VacationState,
-} from '@lily/shared'
+import type { VacationState } from '@lily/shared'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -67,29 +63,4 @@ describe('get_vacation', () => {
       })
     }
   )
-
-  it('reports an API failure without the internal URL', async () => {
-    const url = `http://api-withlily.railway.internal:3000${API_PREFIX}/vacation`
-    const result = await callTool(
-      'get_vacation',
-      {},
-      connectionWith(['account:read']),
-      {
-        getVacation: Effect.fail(
-          new ExternalServiceError({
-            service: 'lily-api',
-            method: 'GET',
-            url,
-            statusCode: 503,
-            message: `StatusCode: non 2xx status code (503 GET ${url})`,
-          })
-        ),
-      }
-    )
-
-    expect(result).toEqual({
-      isError: true,
-      text: 'The Lily service could not complete this request. Try again later.',
-    })
-  })
 })

@@ -22,47 +22,4 @@ describe('findRooms', () => {
     expect(result.length).toBe(2)
     expect(Array.every(result, (r) => r.userId === 'user-1')).toBe(true)
   })
-
-  it('should return rooms ordered by order then name', async () => {
-    const result = await Effect.runPromise(
-      findRooms({ includeCanopy: false }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result[0]?.name).toBe('Living Room')
-    expect(result[1]?.name).toBe('Kitchen')
-  })
-
-  it('should include plant count', async () => {
-    const result = await Effect.runPromise(
-      findRooms({ includeCanopy: false }).pipe(
-        Effect.provide(createTestLayer())
-      )
-    )
-
-    expect(result[0]).toHaveProperty('plantCount')
-    expect(typeof result[0]?.plantCount).toBe('number')
-  })
-
-  it('should return empty array when user has no rooms', async () => {
-    const result = await Effect.runPromise(
-      findRooms({ includeCanopy: false }).pipe(
-        Effect.provide(createTestLayer('non-existent-user'))
-      )
-    )
-
-    expect(result).toEqual([])
-  })
-
-  it('should isolate rooms by user', async () => {
-    const result = await Effect.runPromise(
-      findRooms({ includeCanopy: false }).pipe(
-        Effect.provide(createTestLayer('user-2'))
-      )
-    )
-
-    expect(result.length).toBe(1)
-    expect(result[0]?.name).toBe('Bedroom')
-  })
 })

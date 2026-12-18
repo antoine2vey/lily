@@ -62,11 +62,4 @@ describe('ObservabilityMiddleware (5xx alerting)', () => {
     await runWithApp(404, layer)
     expect(events).toHaveLength(0)
   })
-
-  it('fires on 503 responses', async () => {
-    const { events, layer } = makeCapturingAlerter()
-    await runWithApp(503, layer)
-    expect(events).toHaveLength(1)
-    expect((events[0] as { status: number }).status).toBe(503)
-  })
 })

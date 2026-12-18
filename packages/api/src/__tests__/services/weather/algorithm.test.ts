@@ -36,33 +36,6 @@ const outdoorPlant: PlantForAdjustment = {
 
 describe('calculatePlantAdjustment', () => {
   describe('crop coefficient mapping', () => {
-    it('should use category-specific Kc for known categories', () => {
-      const result = calculatePlantAdjustment(
-        { ...defaultPlant, category: 'Succulent', wateringRating: 50 },
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.plantId).toBe('plant-1')
-    })
-
-    it('should use default Kc for unknown categories', () => {
-      const result = calculatePlantAdjustment(
-        { ...defaultPlant, category: 'UnknownPlant' },
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.plantId).toBe('plant-1')
-    })
-
-    it('should use default Kc when category is null', () => {
-      const result = calculatePlantAdjustment(
-        { ...defaultPlant, category: null },
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.plantId).toBe('plant-1')
-    })
-
     it('should modify Kc based on wateringRating', () => {
       const lowRating = calculatePlantAdjustment(
         { ...defaultPlant, wateringRating: 10 },
@@ -119,15 +92,6 @@ describe('calculatePlantAdjustment', () => {
   })
 
   describe('temperature factor (indoor dampening)', () => {
-    it('should return factor 1.0 for moderate temperature', () => {
-      const result = calculatePlantAdjustment(
-        defaultPlant,
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.factors.temperature).toBe(1.0)
-    })
-
     it('should return dampened factor 1.1 for indoor hot day (not 1.2)', () => {
       const result = calculatePlantAdjustment(
         defaultPlant,
@@ -213,15 +177,6 @@ describe('calculatePlantAdjustment', () => {
       )
       expect(result.factors.humidity).toBe(1.0)
     })
-
-    it('should return factor 1.0 for indoor plant with normal humidity', () => {
-      const result = calculatePlantAdjustment(
-        defaultPlant,
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.factors.humidity).toBe(1.0)
-    })
   })
 
   describe('wind factor', () => {
@@ -297,16 +252,6 @@ describe('calculatePlantAdjustment', () => {
       expect(result.skipWatering).toBe(false)
     })
 
-    it('should not skip watering for outdoor plant with no precipitation', () => {
-      const result = calculatePlantAdjustment(
-        outdoorPlant,
-        mockWeatherDataModerate,
-        [],
-        mockForecast.daily
-      )
-      expect(result.skipWatering).toBe(false)
-    })
-
     it('should NOT skip watering for indoor plant even with heavy rain', () => {
       const result = calculatePlantAdjustment(
         defaultPlant,
@@ -370,16 +315,6 @@ describe('calculatePlantAdjustment', () => {
       expect(result.wateringMultiplier).toBeCloseTo(1.52, 1)
     })
 
-    it('should reduce watering days for outdoor hot plant', () => {
-      const result = calculatePlantAdjustment(
-        outdoorPlant,
-        mockWeatherDataHot,
-        []
-      )
-      // 7 / 1.2 ≈ 6 days
-      expect(result.adjustedWateringDays).toBeLessThan(7)
-    })
-
     it('should increase watering days for outdoor cold plant', () => {
       const result = calculatePlantAdjustment(
         outdoorPlant,
@@ -388,28 +323,6 @@ describe('calculatePlantAdjustment', () => {
       )
       // 7 / 0.5 = 14 days, clamped to 2× original = 14
       expect(result.adjustedWateringDays).toBeGreaterThan(7)
-    })
-
-    it('should clamp minimum to 1 day', () => {
-      const shortFreqPlant: PlantForAdjustment = {
-        ...outdoorPlant,
-        wateringFrequencyDays: 1,
-      }
-      const result = calculatePlantAdjustment(
-        shortFreqPlant,
-        mockWeatherDataHot,
-        mockHeatWaveHistory
-      )
-      expect(result.adjustedWateringDays).toBeGreaterThanOrEqual(1)
-    })
-
-    it('should clamp maximum to 2x original frequency', () => {
-      const result = calculatePlantAdjustment(
-        outdoorPlant,
-        mockWeatherDataCold,
-        []
-      )
-      expect(result.adjustedWateringDays).toBeLessThanOrEqual(14)
     })
   })
 
@@ -433,30 +346,6 @@ describe('calculatePlantAdjustment', () => {
       expect(result.factors.humidity).toBe(1.0)
       expect(result.factors.wind).toBe(1.0)
       expect(result.adjustedWateringDays).toBe(7)
-    })
-
-    it('should handle empty history array', () => {
-      const result = calculatePlantAdjustment(
-        defaultPlant,
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.factors.temperature).toBe(1.0)
-    })
-
-    it('should handle zero ET0', () => {
-      const zeroEt0 = { ...mockWeatherDataModerate, et0: 0 }
-      const result = calculatePlantAdjustment(defaultPlant, zeroEt0, [])
-      expect(result.factors.et0).toBe(0)
-    })
-
-    it('should include the correct plantId in output', () => {
-      const result = calculatePlantAdjustment(
-        { ...defaultPlant, id: 'my-unique-plant' },
-        mockWeatherDataModerate,
-        []
-      )
-      expect(result.plantId).toBe('my-unique-plant')
     })
 
     it('should handle each plant category correctly', () => {

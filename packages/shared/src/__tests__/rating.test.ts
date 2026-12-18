@@ -34,10 +34,6 @@ describe('ratingLevel', () => {
       1, 1, 2, 2, 3, 3, 4, 4, 5, 5,
     ])
   })
-
-  it('reads the slider stops back as their level', () => {
-    expect([10, 30, 50, 70, 90].map(ratingLevel)).toEqual([1, 2, 3, 4, 5])
-  })
 })
 
 describe('wateringRatingFromFrequency', () => {

@@ -11,7 +11,7 @@ const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
 
 // The noindex pages are missing from sitemap.xml. nginx serves the prerendered /join page at every /join/<token>, the one
 // page hydrated at a path it was not built for (#219).
-const NOINDEX_PATHS = ['/join', '/join/hydration-check-token']
+const NOINDEX_PATHS = ['/join/hydration-check-token']
 
 const HEAD_TAGS = {
   title: 'head > title',

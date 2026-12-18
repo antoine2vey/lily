@@ -42,7 +42,7 @@ interface MockRoom {
   isOutdoor: boolean
 }
 
-export interface MockCaretakingPlant {
+interface MockCaretakingPlant {
   plant: PlantRecord
   ownerName: string | null
 }

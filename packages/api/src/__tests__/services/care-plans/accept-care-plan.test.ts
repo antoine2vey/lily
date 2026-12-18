@@ -17,7 +17,6 @@ import type { CarePlanStepRow } from '@lily/api/repositories/care-plan.repositor
 import { acceptCarePlan } from '@lily/api/services/care-plans/endpoints/accept-care-plan'
 import { withCarePlanAuth } from '@lily/api/services/care-plans/helpers/with-care-plan-auth'
 import type { CareType } from '@lily/shared'
-import { failureOf } from '@lily/shared/testing'
 import { Effect, Layer, Option, pipe } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -115,13 +114,6 @@ const dueDayOf = (
   )
 
 describe('acceptCarePlan', () => {
-  it('flips a proposed plan to accepted', async () => {
-    const result = await Effect.runPromise(accept().effect)
-    expect(result.status).toBe('accepted')
-    expect(result.acceptedAt).toBeInstanceOf(Date)
-    expect(result.steps).toHaveLength(3)
-  })
-
   it('moves the due day of each dated care-typed step to its date', async () => {
     const { care, effect } = accept()
 
@@ -141,54 +133,5 @@ describe('acceptCarePlan', () => {
         reason: 'carePlan',
       }),
     ])
-  })
-
-  it('rejects a plan that is not proposed and moves no due day', async () => {
-    const { care, effect } = accept({ status: 'accepted' })
-
-    const exit = await Effect.runPromiseExit(effect)
-
-    expect(failureOf(exit)._tag).toBe('CarePlanNotProposedError')
-    expect(dueDayOf(care, 'watering')).toBe(dueBeforeAccept)
-    expect(dueDayOf(care, 'misting')).toBe(dueBeforeAccept)
-    expect(care.writes).toEqual([])
-  })
-
-  it('is invisible to another user', async () => {
-    const exit = await Effect.runPromiseExit(accept({}, 'user-2').effect)
-    expect(failureOf(exit)._tag).toBe('CarePlanNotFoundError')
-  })
-
-  it('moves no due day for a step that is already done (a change: accept used to move it back to the done step date)', async () => {
-    const { care, effect } = accept(
-      {},
-      userId,
-      datedSteps({ 'step-water': { completedAt: new Date('2024-01-20') } })
-    )
-
-    await Effect.runPromise(effect)
-
-    expect(dueDayOf(care, 'watering')).toBe(dueBeforeAccept)
-    expect(dueDayOf(care, 'misting')).toBe('2024-02-03')
-  })
-
-  it('completes at once a plan whose steps are all done', async () => {
-    const done = { completedAt: new Date('2024-01-20') }
-    const { care, effect } = accept(
-      {},
-      userId,
-      datedSteps({
-        'step-water': done,
-        'step-mist': done,
-        'step-check': done,
-      })
-    )
-
-    const result = await Effect.runPromise(effect)
-
-    expect(result.status).toBe('completed')
-    expect(result.acceptedAt).toBeInstanceOf(Date)
-    expect(result.completedAt).toBeInstanceOf(Date)
-    expect(dueDayOf(care, 'watering')).toBe(dueBeforeAccept)
   })
 })

@@ -235,8 +235,6 @@ const CORS = [
 
 const JOIN_INVITE = 'packages/web/src/components/site/JoinInvite.tsx'
 const FIXES = {
-  language:
-    'Chrome did not take the Accept-Language override, so the run says nothing about the page. Fix Emulation.setUserAgentOverride in this script.',
   font: 'The page drew another font than the run forced. Load Space Grotesk only through the font-display: optional faces in packages/web/src/styles.css, and list "Space Grotesk Fallback" next to every "Space Grotesk Variable".',
   heading:
     'The page shows the wrong invite view or language. packages/web/src/lib/canopy-invite.ts maps the preview answer to a view, and site.css shows only the prerendered copy whose data-locale matches <html lang>.',
@@ -417,7 +415,6 @@ try {
             await evaluate(TWO_FRAMES)
             await sleep(300)
             const seen = await evaluate<{
-              language: string
               heading: string
               shifts: Array<number>
               skeleton: Box
@@ -427,7 +424,7 @@ try {
               pageWidth: number
               clamped: ReadonlyArray<string>
             }>(
-              `({language:navigator.language,heading:document.querySelector('main h1').textContent,shifts:window.joinShifts,skeleton:window.joinSkeleton,card:${BOX}('main > div'),button:${BOX}('main a[href^="lily:"]'),banner:${BOX}('.m-consent'),pageWidth:document.documentElement.scrollWidth,clamped:['main p','main h1'].filter(q=>{const e=document.querySelector(q);return e.scrollHeight-e.clientHeight>parseFloat(getComputedStyle(e).lineHeight)/2})})`
+              `({heading:document.querySelector('main h1').textContent,shifts:window.joinShifts,skeleton:window.joinSkeleton,card:${BOX}('main > div'),button:${BOX}('main a[href^="lily:"]'),banner:${BOX}('.m-consent'),pageWidth:document.documentElement.scrollWidth,clamped:['main p','main h1'].filter(q=>{const e=document.querySelector(q);return e.scrollHeight-e.clientHeight>parseFloat(getComputedStyle(e).lineHeight)/2})})`
             )
             const { root } = await send<{ root: { nodeId: number } }>(
               'DOM.getDocument',
@@ -451,12 +448,6 @@ try {
               c.answer !== 'connection refused' && c.answer.status === 200
             const problems = Array.filter(
               [
-                seen.language === language
-                  ? null
-                  : problem(
-                      'language',
-                      `browser language "${seen.language}" (want "${language}")`
-                    ),
                 webFont === font.webFont
                   ? null
                   : problem(

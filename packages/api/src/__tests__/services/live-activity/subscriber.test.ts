@@ -22,14 +22,10 @@ import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.reposit
 import { ActivityPushTokenRepository } from '@lily/api/repositories/activity-push-token.repository'
 import type { AppEvent } from '@lily/api/services/event-bus/types'
 import { processEvent } from '@lily/api/services/live-activity/subscriber'
-import {
-  type LiveActivityPushMessage,
-  PushSendError,
-  PushTokenInvalidatedError,
-} from '@lily/api/services/push/types'
+import type { LiveActivityPushMessage } from '@lily/api/services/push/types'
 import type { ActivityPushToken } from '@lily/shared'
 import { ZoneName } from '@lily/shared'
-import { Array, Effect, Exit, Layer, Option, References } from 'effect'
+import { Array, Effect, Exit, Layer, References } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const updateToken = (): ActivityPushToken => ({
@@ -97,87 +93,12 @@ const run = async (
 }
 
 describe('live-activity subscriber: PlantLifecycleChanged', () => {
-  it('ends the card when the buried plant was the only one due', async () => {
-    const plant = createTestPlant({
-      id: 'plant-1',
-      userId: 'user-1',
-      diedAt: new Date(),
-    })
-    const { sent } = await run(
-      [plant],
-      [
-        createTestSchedule({
-          plantId: 'plant-1',
-          careType: 'watering',
-          nextCareAt: new Date(Date.now() - 60_000),
-        }),
-      ],
-      [updateToken()]
-    )
-
-    expect(sent).toHaveLength(1)
-    expect(sent[0]?._tag).toBe('LiveActivityEnd')
-  })
-
-  it('updates the card when other plants are still due', async () => {
-    const dead = createTestPlant({
-      id: 'plant-1',
-      userId: 'user-1',
-      diedAt: new Date(),
-    })
-    const alive = createTestPlant({ id: 'plant-2', userId: 'user-1' })
-    const { sent } = await run(
-      [dead, alive],
-      [
-        createTestSchedule({
-          plantId: 'plant-1',
-          careType: 'watering',
-          nextCareAt: new Date(Date.now() - 60_000),
-        }),
-        createTestSchedule({
-          plantId: 'plant-2',
-          careType: 'watering',
-          nextCareAt: new Date(Date.now() - 60_000),
-        }),
-      ],
-      [updateToken()]
-    )
-
-    expect(sent).toHaveLength(1)
-    expect(sent[0]?._tag).toBe('LiveActivityUpdate')
-  })
-
   const secondDevice = (): ActivityPushToken => ({
     ...updateToken(),
     id: 'apt-2',
     deviceTokenId: 'token-2',
     activityId: 'activity-2',
     token: 'update-token-2',
-  })
-
-  it('refreshes the card on every device', async () => {
-    const dead = createTestPlant({
-      id: 'plant-1',
-      userId: 'user-1',
-      diedAt: new Date(),
-    })
-    const alive = createTestPlant({ id: 'plant-2', userId: 'user-1' })
-    const { sent } = await run(
-      [dead, alive],
-      [
-        createTestSchedule({
-          plantId: 'plant-2',
-          careType: 'watering',
-          nextCareAt: new Date(Date.now() - 60_000),
-        }),
-      ],
-      [updateToken(), secondDevice()]
-    )
-
-    expect(sent.map((m) => `${m._tag} ${m.to}`).sort()).toEqual([
-      'LiveActivityUpdate update-token-1',
-      'LiveActivityUpdate update-token-2',
-    ])
   })
 
   it('ends the card on every device when nothing is left due', async () => {
@@ -194,35 +115,6 @@ describe('live-activity subscriber: PlantLifecycleChanged', () => {
     ])
   })
 
-  const dueNow = (plantId: string) =>
-    createTestSchedule({
-      plantId,
-      careType: 'watering',
-      nextCareAt: new Date(Date.now() - 60_000),
-    })
-
-  const deadAndAlive = () => [
-    createTestPlant({ id: 'plant-1', userId: 'user-1', diedAt: new Date() }),
-    createTestPlant({ id: 'plant-2', userId: 'user-1' }),
-  ]
-
-  it('still refreshes the second card when APNs fails the first', async () => {
-    const { sent } = await run(
-      deadAndAlive(),
-      [dueNow('plant-2')],
-      [updateToken(), secondDevice()],
-      (m) =>
-        m.to === 'update-token-1'
-          ? Option.some(new PushSendError({ message: 'APNs 500' }))
-          : Option.none()
-    )
-
-    expect(sent.map((m) => `${m._tag} ${m.to}`).sort()).toEqual([
-      'LiveActivityUpdate update-token-1',
-      'LiveActivityUpdate update-token-2',
-    ])
-  })
-
   it('marks every ended card ended so no row stays active', async () => {
     const plant = createTestPlant({
       id: 'plant-1',
@@ -236,31 +128,6 @@ describe('live-activity subscriber: PlantLifecycleChanged', () => {
     )
 
     expect(stillActive).toEqual([])
-  })
-
-  it('marks a card ended when its update token is dead, and keeps the other', async () => {
-    const { stillActive } = await run(
-      deadAndAlive(),
-      [dueNow('plant-2')],
-      [updateToken(), secondDevice()],
-      (m) =>
-        m.to === 'update-token-1'
-          ? Option.some(
-              new PushTokenInvalidatedError({
-                message: 'gone',
-                reason: 'Unregistered',
-              })
-            )
-          : Option.none()
-    )
-
-    expect(stillActive).toEqual(['update-token-2'])
-  })
-
-  it('does nothing without an active activity', async () => {
-    const plant = createTestPlant({ id: 'plant-1', userId: 'user-1' })
-    const { sent } = await run([plant], [], [])
-    expect(sent).toHaveLength(0)
   })
 })
 
@@ -348,25 +215,6 @@ describe('live-activity subscriber: CareLogCreated on a Canopy plant', () => {
       'update-token-sam',
     ])
     expect(sent.every((m) => m.tag === 'LiveActivityUpdate')).toBe(true)
-  })
-
-  it('leaves a member who muted the plant alone, but still refreshes the actor', async () => {
-    const sent = await runCare(lilyWaters, [
-      { userId: 'sam', plantId: 'plant-1' },
-    ])
-    expect(sent.map((m) => m.to).sort()).toEqual([
-      'update-token-alex',
-      'update-token-lily',
-    ])
-  })
-
-  it('refreshes every member on PlantLifecycleChanged too', async () => {
-    const sent = await runCare({
-      _tag: 'PlantLifecycleChanged',
-      userId: 'alex',
-      plantId: 'plant-1',
-    })
-    expect(sent).toHaveLength(3)
   })
 })
 

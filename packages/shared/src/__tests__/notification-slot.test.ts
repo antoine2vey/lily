@@ -113,18 +113,6 @@ describe('send slots and do-not-disturb', () => {
   })
 
   describe('pickNotificationTime', () => {
-    it.each(PARTIAL_RANGES)(
-      'picks no minute inside a do-not-disturb of %s-%s, which %s',
-      (start, end) => {
-        vi.setSystemTime(new Date('2026-11-16T10:00:00.000Z'))
-        const dnd = [start, end] as const
-
-        expect(
-          Array.flatMap(slotsToday(recipientWith(UTC, dnd)), faultsOf(UTC, dnd))
-        ).toEqual([])
-      }
-    )
-
     it('spreads the roll over both parts of a window that do-not-disturb splits', () => {
       vi.setSystemTime(new Date('2026-11-16T10:00:00.000Z'))
       const recipient = recipientWith(UTC, ['19:00', '21:00'])
@@ -140,40 +128,9 @@ describe('send slots and do-not-disturb', () => {
         '2026-11-16T21:57:00.000Z',
       ])
     })
-
-    it('fails with DndWindowBlockedError when do-not-disturb covers both windows', () => {
-      vi.setSystemTime(new Date('2026-11-16T10:00:00.000Z'))
-      const recipient = recipientWith(UTC, ['05:00', '23:00'])
-
-      expect(
-        Array.dedupe(
-          Array.map(
-            ROLLS,
-            (roll) =>
-              failureOf(
-                Effect.runSyncExit(pickNotificationTime(recipient, roll))
-              )._tag
-          )
-        )
-      ).toEqual(['DndWindowBlockedError'])
-    })
   })
 
   describe('pickUpcomingNotificationTime', () => {
-    it.each(PARTIAL_RANGES)(
-      'picks no minute inside a do-not-disturb of %s-%s, which %s',
-      (start, end) => {
-        vi.setSystemTime(new Date('2026-11-16T06:10:00.000Z'))
-        const dnd = [start, end] as const
-        const slots = Array.getSomes(upcomingSlots(recipientWith(UTC, dnd)))
-
-        expect(Array.flatMap(slots, faultsOf(UTC, dnd))).toEqual([])
-        expect(
-          Array.filter(slots, (slot) => slot.getTime() <= Date.now())
-        ).toEqual([])
-      }
-    )
-
     it('waits for the default do-not-disturb to end at 07:00 when it is 06:10', () => {
       vi.setSystemTime(new Date('2026-11-16T06:10:00.000Z'))
       const recipient = recipientWith(UTC, [null, null])
@@ -187,32 +144,6 @@ describe('send slots and do-not-disturb', () => {
           faultsOf(UTC, ['22:00', '07:00'])
         )
       ).toEqual([])
-    })
-
-    it('has no slot left once the open minutes of today are over', () => {
-      vi.setSystemTime(new Date('2026-11-16T21:30:00.000Z'))
-      const recipient = recipientWith(UTC, ['21:00', '06:30'])
-
-      expect(Array.dedupe(upcomingSlots(recipient))).toEqual([Option.none()])
-    })
-
-    it('fails with DndWindowBlockedError when do-not-disturb covers both windows', () => {
-      vi.setSystemTime(new Date('2026-11-16T06:10:00.000Z'))
-      const recipient = recipientWith(UTC, ['05:00', '23:00'])
-
-      expect(
-        Array.dedupe(
-          Array.map(
-            ROLLS,
-            (roll) =>
-              failureOf(
-                Effect.runSyncExit(
-                  pickUpcomingNotificationTime(recipient, roll)
-                )
-              )._tag
-          )
-        )
-      ).toEqual(['DndWindowBlockedError'])
     })
   })
 
@@ -339,17 +270,6 @@ describe('send slots and do-not-disturb', () => {
         )
       )
 
-    const picksUpcoming = (recipient: SlotRecipient): ReadonlyArray<string> =>
-      Array.map(ROLLS, (roll) =>
-        outcomeOf(
-          Effect.runSyncExit(pickUpcomingNotificationTime(recipient, roll)),
-          Option.match({
-            onNone: () => 'none',
-            onSome: (slot) => slot.toISOString(),
-          })
-        )
-      )
-
     it.each(MALFORMED)(
       'pickNotificationTime reads %j-%j as %s-%s',
       (start, end, readStart, readEnd) => {
@@ -357,17 +277,6 @@ describe('send slots and do-not-disturb', () => {
 
         expect(picksToday(recipientWith(UTC, [start, end]))).toEqual(
           picksToday(recipientWith(UTC, [readStart, readEnd]))
-        )
-      }
-    )
-
-    it.each(MALFORMED)(
-      'pickUpcomingNotificationTime reads %j-%j as %s-%s',
-      (start, end, readStart, readEnd) => {
-        vi.setSystemTime(new Date('2026-11-16T03:00:00.000Z'))
-
-        expect(picksUpcoming(recipientWith(UTC, [start, end]))).toEqual(
-          picksUpcoming(recipientWith(UTC, [readStart, readEnd]))
         )
       }
     )

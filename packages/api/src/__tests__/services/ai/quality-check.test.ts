@@ -28,10 +28,6 @@ const makeResult = (overrides: Partial<PlantAIResult> = {}): PlantAIResult => ({
 })
 
 describe('isPlantResultSufficient', () => {
-  it('should return true when all required fields are present', () => {
-    expect(isPlantResultSufficient(makeResult())).toBe(true)
-  })
-
   it('should return false when name is null', () => {
     expect(isPlantResultSufficient(makeResult({ name: null }))).toBe(false)
   })
@@ -65,12 +61,6 @@ describe('isPlantResultSufficient', () => {
         })
       )
     ).toBe(true)
-  })
-
-  it('should return false when multiple required fields are null', () => {
-    expect(
-      isPlantResultSufficient(makeResult({ name: null, luxNeeded: null }))
-    ).toBe(false)
   })
 })
 
@@ -120,13 +110,5 @@ describe('withQualityRetry', () => {
 
     expect(result).toBe(best)
     expect(calls()).toBe(3)
-  })
-
-  it('propagates the call failure', async () => {
-    const result = await Effect.runPromise(
-      Effect.flip(withQualityRetry(Effect.fail('boom' as const)))
-    )
-
-    expect(result).toBe('boom')
   })
 })

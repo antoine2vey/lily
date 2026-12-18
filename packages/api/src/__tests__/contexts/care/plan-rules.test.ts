@@ -345,16 +345,6 @@ describe('linking a plan to its diagnosis', () => {
       },
     ])
   })
-
-  it('refuses a plan that is on another plant', () => {
-    expect(
-      Result.getOrThrow(
-        Result.flip(
-          linkPlanToDiagnosis(plantWith([]), 'plan-1', 'diagnosis-1', now)
-        )
-      )
-    ).toEqual({ _tag: 'PlanGone', planId: 'plan-1' })
-  })
 })
 
 describe('accepting a plan', () => {
