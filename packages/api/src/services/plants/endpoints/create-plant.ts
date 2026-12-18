@@ -56,20 +56,20 @@ export interface CreateClaim {
 
 const KEY_LIFETIME = Duration.hours(24)
 
-const visiblePlant = (plantId: string) =>
+const livingVisiblePlant = (plantId: string) =>
   Effect.gen(function* () {
     const repo = yield* PlantRepository
     const plant = yield* repo.findById(plantId)
-    if (!plant) return Option.none<Plant>()
+    if (!plant || plant.diedAt !== null) return Option.none<Plant>()
     return Option.as(yield* resolvePlantRole(plant), plant)
   })
 
 /**
  * Runs `create` once per key: a key the user sent with the same request
  * answers its plant, and one sent with another request is refused. A keyed
- * plant the caller can no longer see counts as gone, and frees the key. Runs
- * under the owner lock, so two creates with one key and one owner never
- * both reach `create`.
+ * plant that died, or that the caller can no longer see, counts as gone, and
+ * frees the key. Runs under the owner lock, so two creates with one key and
+ * one owner never both reach `create`.
  */
 const createOnce = <E, R>(
   userId: string,
@@ -89,7 +89,7 @@ const createOnce = <E, R>(
       if (prior.requestHash !== requestHash) {
         return yield* new IdempotencyKeyReusedError()
       }
-      const plant = yield* visiblePlant(prior.plantId)
+      const plant = yield* livingVisiblePlant(prior.plantId)
       if (Option.isSome(plant)) {
         return prior.settled
           ? PlantCreation.Replayed({ plant: plant.value })
