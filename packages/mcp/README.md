@@ -90,7 +90,7 @@ docker build -f Dockerfile.mcp -t lily-mcp .
 
 ```bash
 MCP_PORT=3001
-MCP_SERVER_URL=http://localhost:3001   # public URL, used in the OAuth metadata
+MCP_SERVER_URL=http://localhost:3001   # public origin, no path; used in the OAuth metadata
 MCP_ALLOWED_ORIGINS=                   # comma-separated allowlist, empty denies every origin
 API_BASE_URL=http://localhost:3000     # API origin, without /api/v1
 SERVICE_TOKEN_SECRET=                  # same value as the API's
