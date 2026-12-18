@@ -77,6 +77,7 @@ const render = async (
 const paramsFor = (redirectUri: string) => ({
   client_id: CLIENT_ID,
   redirect_uri: redirectUri,
+  response_type: 'code',
   code_challenge: 'challenge-1',
   code_challenge_method: 'S256',
   state: 'state-1',
@@ -372,7 +373,7 @@ describe('GET /consent', () => {
     const { html } = await consentPage(CHATGPT)
 
     expect(html).toContain(
-      '<form id="login-form" action="/confirm?client_id=client-1&amp;redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&amp;code_challenge=challenge-1&amp;code_challenge_method=S256&amp;state=state-1" method="POST">'
+      '<form id="login-form" action="/confirm?client_id=client-1&amp;redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&amp;response_type=code&amp;code_challenge=challenge-1&amp;code_challenge_method=S256&amp;state=state-1" method="POST">'
     )
   })
 
