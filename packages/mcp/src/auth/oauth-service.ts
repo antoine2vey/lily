@@ -386,17 +386,13 @@ export const OAuthServiceLive = Layer.effect(
           readonly refreshToken: string
           readonly clientId: string
         }) {
-          const maybeToken = yield* repo.consumeRefreshToken(
-            params.refreshToken
-          )
-          const refreshToken = yield* Effect.fromOption(
-            maybeToken,
-            () =>
-              new OAuthError({
-                error: 'invalid_grant',
-                error_description: 'Refresh token not found',
-              })
-          )
+          const notFound = () =>
+            new OAuthError({
+              error: 'invalid_grant',
+              error_description: 'Refresh token not found',
+            })
+          const maybeToken = yield* repo.getRefreshToken(params.refreshToken)
+          const refreshToken = yield* Effect.fromOption(maybeToken, notFound)
 
           const refreshNowMs = DateTime.toEpochMillis(DateTime.nowUnsafe())
           const expiresAtMs = DateTime.toEpochMillis(
@@ -431,7 +427,7 @@ export const OAuthServiceLive = Layer.effect(
             refreshToken.resource != null
               ? { resource: refreshToken.resource }
               : {}
-          yield* repo.saveIssuedTokens({
+          const rotated = yield* repo.rotateRefreshToken(params.refreshToken, {
             accessToken: {
               token: accessTokenValue,
               clientId: refreshToken.clientId,
@@ -448,8 +444,10 @@ export const OAuthServiceLive = Layer.effect(
               expiresAt: newRefreshExpiresAt,
               ...resource,
             },
-            apiSession: Option.none(),
           })
+          if (!rotated) {
+            return yield* notFound()
+          }
 
           return {
             access_token: accessTokenValue,

@@ -531,7 +531,7 @@ ${toolScopeTable}`,
           tags: ['oauth'],
           summary: 'Revoke an access token or a refresh token (RFC 7009)',
           description:
-            'Revoking the refresh token also ends the access tokens of that connection. Revoking only the access token leaves the refresh token valid.',
+            'Revoking a refresh token, even one a refresh already replaced, ends its connection: every access and refresh token of that user and client. Revoking only the access token leaves the refresh token valid.',
           requestBody: {
             required: true,
             content: form({

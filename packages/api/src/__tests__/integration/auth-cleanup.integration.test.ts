@@ -64,6 +64,14 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       return rows.map((row) => row.tokenHash.replace(`${run}-`, '')).sort()
     }
 
+    const mcpRefreshTokensLeft = async () => {
+      const rows = await db
+        .select({ token: schema.oauthRefreshTokens.token })
+        .from(schema.oauthRefreshTokens)
+        .where(eq(schema.oauthRefreshTokens.clientId, run))
+      return rows.map((row) => row.token.replace(`${run}-`, '')).sort()
+    }
+
     beforeAll(async () => {
       pool = new Pool({ connectionString: process.env.DATABASE_URL_TEST })
       db = drizzle(pool, { schema })
@@ -131,6 +139,27 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
           scopes: ['plants:read'],
         }))
       )
+      await db.insert(schema.oauthRefreshTokens).values(
+        [
+          { token: `${run}-current`, expiresAt: fromNow(DAY) },
+          { token: `${run}-current-expired`, expiresAt: fromNow(-DAY) },
+          {
+            token: `${run}-rotated`,
+            expiresAt: fromNow(DAY),
+            rotatedAt: fromNow(-HOUR),
+          },
+          {
+            token: `${run}-rotated-expired`,
+            expiresAt: fromNow(-DAY),
+            rotatedAt: fromNow(-2 * DAY),
+          },
+        ].map((token) => ({
+          ...token,
+          clientId: run,
+          userId,
+          scopes: ['plants:read'],
+        }))
+      )
     })
 
     afterAll(async () => {
@@ -157,6 +186,11 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
         'revoked-not-expired',
       ])
       expect(await oauthCodesLeft()).toEqual(['live'])
+      expect(await mcpRefreshTokensLeft()).toEqual([
+        'current',
+        'current-expired',
+        'rotated',
+      ])
     })
   }
 )

@@ -12,12 +12,15 @@ export const deleteExpiredSignInRows = Effect.gen(function* () {
   const magicLinks = yield* magicLinkRepo.deleteExpired
   const refreshTokens = yield* refreshTokenRepo.deleteExpired
   const oauthCodes = yield* oauthCodeRepo.deleteExpired
+  const mcpRotatedRefreshTokens =
+    yield* oauthCodeRepo.deleteExpiredRotatedRefreshTokens
 
-  if (magicLinks + refreshTokens + oauthCodes > 0) {
+  if (magicLinks + refreshTokens + oauthCodes + mcpRotatedRefreshTokens > 0) {
     yield* Effect.log('Deleted expired sign-in rows', {
       magicLinks,
       refreshTokens,
       oauthCodes,
+      mcpRotatedRefreshTokens,
     })
   }
 }).pipe(Effect.withSpan('auth-cleanup.deleteExpiredSignInRows'))

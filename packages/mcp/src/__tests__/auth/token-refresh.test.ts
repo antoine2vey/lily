@@ -323,6 +323,20 @@ describe('POST /oauth/revoke', () => {
     expect((await refreshed.json()).error).toBe('invalid_grant')
   })
 
+  it('ends the connection when the revoked refresh token was already rotated', async () => {
+    const phone = await signIn('mcp-refresh-phone', PHONE)
+    const rotated = await signIn(phone.refresh_token, PHONE)
+
+    const revoked = await server.revoke(phone.refresh_token, 'refresh_token')
+
+    expect(revoked.status).toBe(200)
+    expect((await server.listPlants(phone.access_token)).status).toBe(401)
+    expect((await server.listPlants(rotated.access_token)).status).toBe(401)
+    expect(
+      (await server.grantRefresh(rotated.refresh_token, PHONE.clientId)).status
+    ).toBe(400)
+  })
+
   it('keeps the access token of another client of the same user', async () => {
     const phone = await signIn('mcp-refresh-phone', PHONE)
     const laptop = await signIn('mcp-refresh-laptop', LAPTOP)
