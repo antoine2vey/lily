@@ -20,6 +20,10 @@ import { createMockRateLimiterService } from '../../mocks/rate-limiter.service'
 
 const FIRST = 'review-a@example.test'
 const SECOND = 'review-b@example.test'
+const LONG_ONE =
+  'reviewer-long-shared-prefix-for-the-alert-key-xx-one@example.test'
+const LONG_TWO =
+  'reviewer-long-shared-prefix-for-the-alert-key-xx-two@example.test'
 
 const makeHarness = ({ disableVerification = false } = {}) =>
   Effect.gen(function* () {
@@ -40,7 +44,7 @@ const makeHarness = ({ disableVerification = false } = {}) =>
       Layer.succeed(Alerter, alerter),
       Layer.succeed(MagicLinkConfig, {
         disableVerification,
-        reviewerEmails: [FIRST, SECOND],
+        reviewerEmails: [FIRST, SECOND, LONG_ONE, LONG_TWO],
       }),
       Logger.layer([
         Logger.make(({ logLevel, message }) => {
@@ -96,6 +100,30 @@ describe('the alert of a reviewer instant login', () => {
           source: 'auth',
           summary: `Reviewer instant login used (mcp): ${FIRST}`,
           context: { email: FIRST, via: 'mcp' },
+        },
+      ])
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
+
+  it('reaches the channel for each of two long addresses that share a prefix', () =>
+    Effect.gen(function* () {
+      const { sent, fromMcp } = yield* makeHarness()
+
+      yield* fromMcp(LONG_ONE)
+      yield* fromMcp(LONG_TWO)
+      yield* TestClock.adjust(Duration.millis(10))
+
+      expect(yield* Ref.get(sent)).toEqual([
+        {
+          _tag: 'OperationalWarning',
+          source: 'auth',
+          summary: `Reviewer instant login used (mcp): ${LONG_ONE}`,
+          context: { email: LONG_ONE, via: 'mcp' },
+        },
+        {
+          _tag: 'OperationalWarning',
+          source: 'auth',
+          summary: `Reviewer instant login used (mcp): ${LONG_TWO}`,
+          context: { email: LONG_TWO, via: 'mcp' },
         },
       ])
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))

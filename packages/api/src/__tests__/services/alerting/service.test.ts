@@ -128,6 +128,36 @@ describe('makeAlerter (dedup)', () => {
       ])
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
 
+  it('sends two warnings whose summaries differ only after character 80', () =>
+    Effect.gen(function* () {
+      const { alerter, calls } = yield* makeCapturingAlerter()
+      const shared = 'x'.repeat(80)
+      yield* alerter.alertWarning('auth', `${shared}-one`, {})
+      yield* alerter.alertWarning('auth', `${shared}-two`, {})
+      yield* TestClock.adjust(Duration.millis(10))
+      const snapshot = yield* Ref.get(calls)
+      expect(snapshot).toHaveLength(2)
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
+
+  it('groups two defects whose messages differ only after character 80', () =>
+    Effect.gen(function* () {
+      const { alerter, calls } = yield* makeCapturingAlerter()
+      const shared = 'x'.repeat(80)
+      yield* alerter.alert({
+        _tag: 'UnhandledDefect',
+        source: 'worker',
+        message: `${shared}-one`,
+      })
+      yield* alerter.alert({
+        _tag: 'UnhandledDefect',
+        source: 'worker',
+        message: `${shared}-two`,
+      })
+      yield* TestClock.adjust(Duration.millis(10))
+      const snapshot = yield* Ref.get(calls)
+      expect(snapshot).toHaveLength(1)
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
+
   it('dedupes by fingerprint — different URLs produce separate alerts', () =>
     Effect.gen(function* () {
       const { alerter, calls } = yield* makeCapturingAlerter()
