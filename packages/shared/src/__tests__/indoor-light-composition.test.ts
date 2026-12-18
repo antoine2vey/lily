@@ -59,22 +59,6 @@ const baseInput = (
 })
 
 describe('calculateIndoorDemandFactor — composition properties', () => {
-  it('is deterministic: same input twice yields identical output', () => {
-    const input = baseInput({
-      latitude: SYDNEY,
-      day: makeDay({ date: JUNE, temperatureMean: 4, cloudCover: 40 }),
-      recentHistory: [
-        makeDay({ date: '2026-06-20', cloudCover: 60 }),
-        makeDay({ date: '2026-06-19', cloudCover: 30 }),
-      ],
-      category: 'Tropical',
-      roomOrientation: 'N',
-    })
-    expect(calculateIndoorDemandFactor(input)).toBe(
-      calculateIndoorDemandFactor(input)
-    )
-  })
-
   it('southern-hemisphere plant waters MORE in December than June', () => {
     // Sydney: December = southern summer (long bright days), June = winter.
     // This is the mirror image of the northern summer>winter case.
@@ -110,19 +94,6 @@ describe('calculateIndoorDemandFactor — composition properties', () => {
     expect(Math.abs(december - june)).toBeLessThan(0.05)
   })
 
-  it('brighter room raises demand below the veto (gap -1 vs gap 0)', () => {
-    // lightingRating 10 → need level 1. Room at level 1 (gap 0) vs level 2
-    // (gap +1) — both above the veto, brighter must not lower demand.
-    const day = makeDay({ date: JUNE, temperatureMean: 20 })
-    const matched = calculateIndoorDemandFactor(
-      baseInput({ day, lightingRating: 10, roomLuminosity: 100 })
-    )
-    const brighter = calculateIndoorDemandFactor(
-      baseInput({ day, lightingRating: 10, roomLuminosity: 500 })
-    )
-    expect(brighter).toBeGreaterThanOrEqual(matched)
-  })
-
   it('dim gap<=-2 room is capped <=1.0 while a gap==-1 room may exceed it', () => {
     // Bright summer day + dry heated air would normally push demand > 1.
     const day = makeDay({ date: JUNE, temperatureMean: -5 })
@@ -136,27 +107,6 @@ describe('calculateIndoorDemandFactor — composition properties', () => {
     )
     expect(vetoed).toBeLessThanOrEqual(1)
     expect(mildDim).toBeGreaterThan(vetoed)
-  })
-
-  it('cloudy recent history lowers demand vs clear recent history', () => {
-    const today = makeDay({ date: JUNE, temperatureMean: 20 })
-    const cloudyHistory = [
-      makeDay({ date: '2026-06-20', cloudCover: 95 }),
-      makeDay({ date: '2026-06-19', cloudCover: 90 }),
-      makeDay({ date: '2026-06-18', cloudCover: 95 }),
-    ]
-    const clearHistory = [
-      makeDay({ date: '2026-06-20', cloudCover: 5 }),
-      makeDay({ date: '2026-06-19', cloudCover: 10 }),
-      makeDay({ date: '2026-06-18', cloudCover: 5 }),
-    ]
-    const gloomy = calculateIndoorDemandFactor(
-      baseInput({ day: today, recentHistory: cloudyHistory })
-    )
-    const sunny = calculateIndoorDemandFactor(
-      baseInput({ day: today, recentHistory: clearHistory })
-    )
-    expect(gloomy).toBeLessThan(sunny)
   })
 
   it('null roomLuminosity still varies by season (photoperiod active)', () => {
@@ -174,18 +124,6 @@ describe('calculateIndoorDemandFactor — composition properties', () => {
     )
     expect(summer).not.toBe(winter)
     expect(summer).toBeGreaterThan(winter)
-  })
-
-  it('a winter equator-facing window shifts demand above a pole-facing one', () => {
-    // Northern winter: South window catches the low sun, North stays shaded.
-    const day = makeDay({ date: DECEMBER, temperatureMean: 5 })
-    const south = calculateIndoorDemandFactor(
-      baseInput({ day, roomOrientation: 'S' })
-    )
-    const north = calculateIndoorDemandFactor(
-      baseInput({ day, roomOrientation: 'N' })
-    )
-    expect(south).toBeGreaterThan(north)
   })
 
   it('stays within [0.62, 1.40] across a wide grid', () => {

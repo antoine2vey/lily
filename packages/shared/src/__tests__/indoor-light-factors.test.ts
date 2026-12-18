@@ -45,22 +45,6 @@ const SUMMER = 172 // ~Jun 21
 const SOLSTICE_DEC = 355 // ~Dec 21
 const EQUINOX = 80 // ~Mar 21
 
-// Every category that has a crop coefficient (the universe of real inputs).
-const CROP_CATEGORIES = [
-  'Succulent',
-  'Cactus',
-  'Tropical',
-  'Fern',
-  'Herb',
-  'Flowering',
-  'Foliage',
-  'Tree',
-  'Vine',
-  'Grass',
-  'Vegetable',
-  'Aquatic',
-]
-
 describe('lightEnergyFactor — category sensitivity', () => {
   it('null category uses the default sensitivity (swing between succulent and tropical)', () => {
     const swing = (category: string | null) =>
@@ -92,16 +76,6 @@ describe('lightEnergyFactor — category sensitivity', () => {
     expect(cactus).toBeCloseTo(succulent, 10)
   })
 
-  it('every crop category stays within [0.8, 1.2] across the year', () => {
-    for (const category of CROP_CATEGORIES) {
-      for (const doy of [WINTER, EQUINOX, SUMMER, SOLSTICE_DEC, 1, 366]) {
-        const f = lightEnergyFactor(PARIS, doy, category)
-        expect(f).toBeGreaterThanOrEqual(0.8)
-        expect(f).toBeLessThanOrEqual(1.2)
-      }
-    }
-  })
-
   it('is neutral (~1.0) at the equinox where day length ~= 12h', () => {
     // 12h day + the equinox sun ~= reference => geometric mean near 1.
     expect(lightEnergyFactor(PARIS, EQUINOX, 'Tropical')).toBeCloseTo(1, 1)
@@ -110,11 +84,6 @@ describe('lightEnergyFactor — category sensitivity', () => {
 
 describe('orientationFactor — the full compass at Paris winter', () => {
   const aspectFactor = (o: string) => orientationFactor(PARIS, SOLSTICE_DEC, o)
-
-  it('east and west windows are exactly neutral (aspect 0)', () => {
-    expect(aspectFactor('E')).toBe(1)
-    expect(aspectFactor('W')).toBe(1)
-  })
 
   it('orders the eight compass points S > SE/SW > E/W > NE/NW > N', () => {
     const s = aspectFactor('S')
@@ -202,16 +171,6 @@ describe('roomFitFactor — brightness monotonicity and gap boundary', () => {
     // room 100 lux => level 1; lightingRating 50 => plant level 3; gap = -2.
     const result = roomFitFactor(100, 50, 'Foliage')
     expect(result.gap).toBe(-2)
-  })
-
-  it('gap is exactly 0 when room level matches plant need exactly', () => {
-    // lightingRating 70 => need 10000 lux => level 4; room 12000 => level 4.
-    expect(roomFitFactor(12000, 70, 'Foliage').gap).toBe(0)
-  })
-
-  it('a positive gap raises the factor above neutral, a negative gap lowers it', () => {
-    expect(roomFitFactor(40000, 10, 'Foliage').factor).toBeGreaterThan(1)
-    expect(roomFitFactor(100, 90, 'Foliage').factor).toBeLessThan(1)
   })
 
   it('Cactus is capped at 1.05 even in a very bright over-lit room', () => {

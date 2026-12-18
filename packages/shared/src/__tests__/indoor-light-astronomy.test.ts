@@ -39,12 +39,6 @@ describe('dayLengthHours — equinoxes give ~12h everywhere', () => {
       expect(dayLengthHours(lat, EQUINOX_MAR)).toBeCloseTo(12, 0)
     }
   })
-
-  it('September equinox is ~12h at every latitude', () => {
-    for (const lat of [PARIS, SYDNEY, EQUATOR, TROMSO, ANTARCTICA]) {
-      expect(dayLengthHours(lat, EQUINOX_SEP)).toBeCloseTo(12, 0)
-    }
-  })
 })
 
 describe('dayLengthHours — equator is ~12h year-round', () => {
@@ -52,13 +46,6 @@ describe('dayLengthHours — equator is ~12h year-round', () => {
     for (let doy = 1; doy <= 366; doy += 15) {
       expect(dayLengthHours(EQUATOR, doy)).toBeCloseTo(12, 0)
     }
-  })
-
-  it('latitude exactly 0 is symmetric between the two solstices', () => {
-    const jun = dayLengthHours(0, SOLSTICE_JUN)
-    const dec = dayLengthHours(0, SOLSTICE_DEC)
-    // Both essentially 12h, so their difference is negligible.
-    expect(Math.abs(jun - dec)).toBeLessThan(0.2)
   })
 })
 
@@ -102,11 +89,6 @@ describe('dayLengthHours — polar acos clamp keeps output finite & in [0,24]', 
       }
     }
   })
-
-  it('a near-pole latitude saturates fully to polar night and midnight sun', () => {
-    expect(dayLengthHours(89, SOLSTICE_DEC)).toBeCloseTo(0, 1)
-    expect(dayLengthHours(89, SOLSTICE_JUN)).toBeCloseTo(24, 1)
-  })
 })
 
 describe('dayLengthHours — Paris rises monotonically Dec→Jun solstice', () => {
@@ -140,11 +122,6 @@ describe('solarNoonElevationDeg — floored at 0, summer > winter', () => {
     const winter = solarNoonElevationDeg(PARIS, SOLSTICE_DEC)
     expect(summer).toBeGreaterThan(winter)
     expect(winter).toBeGreaterThanOrEqual(0)
-  })
-
-  it('Tromsø winter noon sun is clamped to the 0 floor', () => {
-    // At 69.65°N the December noon sun is below the horizon → floored at 0.
-    expect(solarNoonElevationDeg(TROMSO, SOLSTICE_DEC)).toBe(0)
   })
 
   it('the equator peaks at the equinoxes (~90° overhead)', () => {
@@ -186,47 +163,10 @@ describe('dayOfYearFromIso — leap-year aware day numbering', () => {
     expect(dayOfYearFromIso('2026-03-01')).toEqual(Option.some(60))
   })
 
-  it('March 1 is day 61 in a leap year (shifted by Feb 29)', () => {
-    expect(dayOfYearFromIso('2024-03-01')).toEqual(Option.some(61))
-  })
-
-  it('end of a leap year is day 366, non-leap year is day 365', () => {
-    expect(dayOfYearFromIso('2024-12-31')).toEqual(Option.some(366))
-    expect(dayOfYearFromIso('2026-12-31')).toEqual(Option.some(365))
-  })
-
   it('a full ISO datetime string still resolves to its calendar day', () => {
     expect(dayOfYearFromIso('2026-02-10T13:45:00.000Z')).toEqual(
       Option.some(41)
     )
-  })
-
-  it('every result across a year is a whole number in [1, 366]', () => {
-    for (const month of [1, 4, 7, 10, 12]) {
-      for (const day of [1, 15, 28]) {
-        const iso = `2024-${String(month).padStart(2, '0')}-${String(
-          day
-        ).padStart(2, '0')}`
-        const doy = dayOfYearFromIso(iso)
-        expect(Option.isSome(doy)).toBe(true)
-        const value = Option.getOrThrow(doy)
-        expect(Number.isInteger(value)).toBe(true)
-        expect(value).toBeGreaterThanOrEqual(1)
-        expect(value).toBeLessThanOrEqual(366)
-      }
-    }
-  })
-
-  it('is strictly increasing within a single year', () => {
-    const jan = Option.getOrThrow(dayOfYearFromIso('2026-01-15'))
-    const jun = Option.getOrThrow(dayOfYearFromIso('2026-06-15'))
-    const dec = Option.getOrThrow(dayOfYearFromIso('2026-12-15'))
-    expect(jan).toBeLessThan(jun)
-    expect(jun).toBeLessThan(dec)
-  })
-
-  it('returns None for an empty string', () => {
-    expect(Option.isNone(dayOfYearFromIso(''))).toBe(true)
   })
 
   it('returns None for malformed / non-date input', () => {

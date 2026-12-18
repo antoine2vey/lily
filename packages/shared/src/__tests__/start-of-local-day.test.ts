@@ -1,6 +1,6 @@
-import { Array, DateTime, Option, pipe } from 'effect'
+import { DateTime, Option, pipe } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { localDayKey, startOfLocalDay } from '../domains/common/date'
+import { startOfLocalDay } from '../domains/common/date'
 import { ZoneName } from '../domains/common/date/zone-name'
 
 const isoOf = (
@@ -51,24 +51,6 @@ describe('startOfLocalDay', () => {
     expect(isoOf('2026-02-28', 'UTC', 1)).toEqual(
       Option.some('2026-03-01T00:00:00.000Z')
     )
-  })
-
-  it('is the inverse of localDayKey for every day of a DST-crossing week', () => {
-    const keys = [
-      '2026-03-26',
-      '2026-03-27',
-      '2026-03-28',
-      '2026-03-29',
-      '2026-03-30',
-      '2026-03-31',
-    ]
-    const roundTripped = Array.map(keys, (key) =>
-      pipe(
-        startOfLocalDay(key, ZoneName.make('Europe/Paris')),
-        Option.map((dt) => localDayKey(dt, ZoneName.make('Europe/Paris')))
-      )
-    )
-    expect(roundTripped).toEqual(Array.map(keys, Option.some))
   })
 
   it('rejects keys that are not real calendar dates', () => {

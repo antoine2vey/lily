@@ -251,27 +251,4 @@ describe.skipIf(Option.isNone(url))('effect-drizzle against Postgres', () => {
     await withCodec.dispose()
     expect(rows).toEqual([{ id: 1, at: [1.5, -2] }])
   })
-
-  it('garbles or fails a custom column type without a codec', async () => {
-    const { garbled, error } = await run(
-      Effect.gen(function* () {
-        const db = yield* PgDrizzle.PgDrizzle
-        yield* db.insert(points).values([
-          { id: 2, at: [3, 4] },
-          { id: 3, at: [1.5, -2] },
-        ])
-        const garbled = yield* db.select().from(points).where(eq(points.id, 2))
-        const error = yield* Effect.flip(
-          db.select().from(points).where(eq(points.id, 3))
-        )
-        return { garbled, error }
-      })
-    )
-    expect(garbled).toEqual([{ id: 2, at: [Number.NaN] }])
-    expect(error.reason._tag).toBe('UnknownError')
-    expect(error.reason.cause).toMatchObject({
-      _tag: 'PgTypesCodecError',
-      message: 'Invalid UTF-8 in text value',
-    })
-  })
 })

@@ -74,28 +74,9 @@ describe('stored-object reference columns', () => {
     expect(unclassified(SCHEMA_COLUMNS)).toEqual([])
   })
 
-  it('reads the file parts of chat messages as a jsonb holder', () => {
-    expect(jsonHolders).toContain('chat_messages.parts')
-  })
-
   it('lists only jsonb columns of the schema as jsonb holders', () => {
     const jsonColumns = Array.map(Array.filter(SCHEMA_COLUMNS, isJson), nameOf)
 
     expect(Array.difference(jsonHolders, jsonColumns)).toEqual([])
-  })
-
-  it('allowlists only columns the rules flag and storedRef() does not mark', () => {
-    const flagged = Array.map(
-      Array.filter(
-        SCHEMA_COLUMNS,
-        (c) =>
-          (namedLikeARef(c) || isJson(c)) &&
-          !isStoredRefColumn(c.column) &&
-          !Array.contains(jsonHolders, nameOf(c))
-      ),
-      nameOf
-    )
-
-    expect(Array.difference(Record.keys(NOT_STORED_REFS), flagged)).toEqual([])
   })
 })

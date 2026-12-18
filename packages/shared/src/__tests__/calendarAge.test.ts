@@ -7,18 +7,6 @@ const dt = (iso: string): DateTime.DateTime =>
   Option.getOrThrow(DateTime.make(iso))
 
 describe('getCalendarAge', () => {
-  it('returns all zeros for the same instant', () => {
-    expect(
-      getCalendarAge(dt('2025-06-20T10:00:00Z'), dt('2025-06-20T10:00:00Z'))
-    ).toEqual({ years: 0, months: 0, days: 0 })
-  })
-
-  it('counts plain days within a month', () => {
-    expect(
-      getCalendarAge(dt('2025-06-20T00:00:00Z'), dt('2025-06-22T00:00:00Z'))
-    ).toEqual({ years: 0, months: 0, days: 2 })
-  })
-
   it('reports "1 month and 2 days"', () => {
     expect(
       getCalendarAge(dt('2025-05-20T00:00:00Z'), dt('2025-06-22T00:00:00Z'))

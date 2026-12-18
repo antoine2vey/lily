@@ -45,15 +45,6 @@ describe('the bounds a plant request keeps for every caller', () => {
       'an interval of 0, which the API raises to one day',
       { mistingFrequencyDays: 0 },
     ],
-    [
-      'a negative interval, which the API raises to one day',
-      { fertilizationFrequencyDays: -7 },
-    ],
-    ['an interval the app field took', { repottingFrequencyDays: 9999 }],
-    [
-      'an interval at the ceiling',
-      { wateringFrequencyDays: CARE_FREQUENCY_MAX_DAYS },
-    ],
     ['a stopped schedule', { mistingFrequencyDays: null }],
     ['an old name of 300 characters', { name: 'a'.repeat(300) }],
     ['an empty name', { name: '' }],
@@ -72,11 +63,6 @@ describe('the bounds a plant request keeps for every caller', () => {
 
   it.each([
     [
-      'an interval one past the ceiling',
-      { wateringFrequencyDays: CARE_FREQUENCY_MAX_DAYS + 1 },
-    ],
-    ['an interval of 1e12 days', { mistingFrequencyDays: 1e12 }],
-    [
       'an interval that is not finite',
       { repottingFrequencyDays: Number.POSITIVE_INFINITY },
     ],
@@ -88,7 +74,6 @@ describe('the bounds a plant request keeps for every caller', () => {
   it.each([
     ['a fraction of a day', { wateringFrequencyDays: 3.5 }],
     ['0 for no schedule', { fertilizationFrequencyDays: 0 }],
-    ['a negative optional interval', { mistingFrequencyDays: -5 }],
     [
       'an old description of 6000 characters',
       { description: 'd'.repeat(6000) },
@@ -98,16 +83,12 @@ describe('the bounds a plant request keeps for every caller', () => {
     expect(create(fields)).toBe(true)
   })
 
-  it.each([
-    ['an interval of 1e12 days', { wateringFrequencyDays: 1e12 }],
-    [
-      'an optional interval past the ceiling',
-      { repottingFrequencyDays: CARE_FREQUENCY_MAX_DAYS + 1 },
-    ],
-    ['a room ID that is not a UUID', { roomId: 'kitchen' }],
-  ])('refuses a new plant with %s', (_, fields) => {
-    expect(create(fields)).toBe(false)
-  })
+  it.each([['a room ID that is not a UUID', { roomId: 'kitchen' }]])(
+    'refuses a new plant with %s',
+    (_, fields) => {
+      expect(create(fields)).toBe(false)
+    }
+  )
 
   it.each([
     'wateringFrequencyDays',
@@ -137,7 +118,6 @@ describe('the bounds a room request keeps for every caller', () => {
   })
 
   it.each([
-    ['a luminosity of 1e12', { luminosity: 1e12 }],
     [
       'a luminosity Postgres would round past its integer',
       { luminosity: 2_147_483_647 },

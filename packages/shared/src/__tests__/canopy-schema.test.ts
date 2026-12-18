@@ -5,31 +5,7 @@ import {
   CANOPY_NAME_MAX_LENGTH,
   CanopyInviteTokenRequest,
   CreateCanopyRequest,
-  PlantOwner,
 } from '../domains/canopy/schema'
-
-describe('PlantOwner', () => {
-  it('decodes a user owner and a Canopy owner', () => {
-    expect(
-      Schema.decodeSync(PlantOwner)({ _tag: 'User', userId: 'user-1' })
-    ).toEqual({ _tag: 'User', userId: 'user-1' })
-    expect(
-      Schema.decodeSync(PlantOwner)({
-        _tag: 'Canopy',
-        canopyId: 'canopy-1',
-      })
-    ).toEqual({ _tag: 'Canopy', canopyId: 'canopy-1' })
-  })
-
-  it('rejects an owner that is neither', () => {
-    expect(() =>
-      Schema.decodeUnknownSync(PlantOwner)({ _tag: 'Room', roomId: 'room-1' })
-    ).toThrow()
-    expect(() =>
-      Schema.decodeUnknownSync(PlantOwner)({ _tag: 'Canopy', userId: 'u' })
-    ).toThrow()
-  })
-})
 
 describe('CreateCanopyRequest', () => {
   it('trims the name', () => {

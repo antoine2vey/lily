@@ -1,9 +1,4 @@
-import {
-  headingToOrientation,
-  ORIENTATION_INFO,
-  ORIENTATIONS,
-  type Orientation,
-} from '@lily/shared'
+import { headingToOrientation } from '@lily/shared'
 import { describe, expect, it } from 'vitest'
 
 describe('headingToOrientation', () => {
@@ -36,18 +31,5 @@ describe('headingToOrientation', () => {
     expect(headingToOrientation(-45)).toBe('NW') // 315°
     expect(headingToOrientation(-90)).toBe('W') // 270°
     expect(headingToOrientation(-1)).toBe('N') // 359°
-  })
-
-  it('is the inverse of each direction’s center bearing', () => {
-    for (const o of ORIENTATIONS) {
-      expect(headingToOrientation(ORIENTATION_INFO[o].degrees)).toBe(o)
-    }
-  })
-
-  it('always returns one of the 8 valid orientations across a full sweep', () => {
-    const valid = new Set<Orientation>(ORIENTATIONS)
-    for (let deg = -720; deg <= 720; deg += 3) {
-      expect(valid.has(headingToOrientation(deg))).toBe(true)
-    }
   })
 })

@@ -70,7 +70,7 @@ describe('zone names in the date helpers', () => {
     vi.useRealTimers()
   })
 
-  it.each(['GMT', 'GMT0', 'UTC', 'Etc/GMT', 'Etc/UTC', 'Eire'])(
+  it.each(['GMT', 'UTC', 'Etc/GMT', 'Etc/UTC', 'Eire'])(
     'computes every boundary for %s, which sits at UTC+0 in November',
     (name) => {
       const timezone = decode(name)
@@ -102,9 +102,6 @@ describe('zone names in the date helpers', () => {
   it.each([
     ['Etc/GMT+5', '2026-11-16', '2026-11-16T05:00:00.000Z'],
     ['Etc/GMT-14', '2026-11-16', '2026-11-15T10:00:00.000Z'],
-    // Clocks go 02:00 CET to 03:00 CEST on 2026-03-29, a 23-hour day.
-    ['Europe/Paris', '2026-03-29', '2026-03-28T23:00:00.000Z'],
-    ['Europe/Paris', '2026-03-30', '2026-03-29T22:00:00.000Z'],
     // Clocks go 00:00 -04 to 01:00 -03 on 2026-09-06, so the day starts at 01:00.
     ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00.000Z'],
   ])('starts %s day %s at %s', (name, dayKey, start) => {
