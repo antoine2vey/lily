@@ -46,7 +46,7 @@ Keep each database on one of the two migration commands. [CLAUDE.md](CLAUDE.md) 
 
 1. Start the database with `docker compose up -d knowledge-db`. It listens on port 5434.
 2. Link the root `.env` into `packages/knowledge-db`, as the [Quickstart](../../README.md#quickstart) does. `.env.example` has the local `KNOWLEDGE_DATABASE_URL`.
-3. Run `db:migrate:prod` on a fresh database. It creates the `vector` extension, which no migration creates.
+3. Run `db:migrate:prod` on a fresh database.
 
 ## Related docs
 
