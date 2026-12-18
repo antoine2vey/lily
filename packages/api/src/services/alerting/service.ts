@@ -135,10 +135,7 @@ export const fingerprintEvent = (event: AlertEvent): string =>
       'UnhandledDefect',
       (e) => `defect:${e.source}:${truncate(e.message, FP_MAX)}`
     ),
-    Match.tag(
-      'OperationalWarning',
-      (e) => `warn:${e.source}:${truncate(e.summary, FP_MAX)}`
-    ),
+    Match.tag('OperationalWarning', (e) => `warn:${e.source}:${e.summary}`),
     Match.exhaustive
   )
 
