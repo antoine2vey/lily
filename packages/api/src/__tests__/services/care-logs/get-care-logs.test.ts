@@ -33,4 +33,13 @@ describe('getCareLogs', () => {
   it('counts no history view when the app reads a later page', async () => {
     expect(await eventsAfterReading(Grant.App(), 2)).toEqual([])
   })
+
+  it('counts no history view when a connection reads the first page', async () => {
+    expect(
+      await eventsAfterReading(
+        Grant.Connection({ scopes: new Set(['plants:read']) }),
+        1
+      )
+    ).toEqual([])
+  })
 })

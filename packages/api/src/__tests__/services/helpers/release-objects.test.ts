@@ -7,14 +7,19 @@ import {
   MockTransactionConnection,
 } from '@lily/api/__tests__/mocks/sql-client'
 import { createMockStoredRefRepository } from '@lily/api/__tests__/mocks/stored-ref.repository'
+import { Outbox } from '@lily/api/kernel/outbox'
 import { transactQuietly } from '@lily/api/kernel/transact'
 import { GCSService } from '@lily/api/services/file/gcs'
 import {
   Holder,
   releaseObjects,
   releasing,
+  releasingThroughOutbox,
+  STORAGE_CONSUMER,
+  StorageTopic,
   storageConsumer,
 } from '@lily/api/services/helpers/release-objects'
+import { failureOf } from '@lily/shared/testing'
 import {
   Context,
   Effect,
@@ -132,6 +137,73 @@ describe('releasing', () => {
   })
 })
 
+describe('releasingThroughOutbox', () => {
+  it("records what to delete in the transaction, leaves an object inside a released scope to the scope's delete, and leaves storage alone", async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+    gcs.objects.plant.add(`plants/${FERN}/scan.jpg`)
+    gcs.objects.ai.add(LEAF)
+    const appended: { topic: string; events: ReadonlyArray<unknown> }[] = []
+
+    await Effect.runPromise(
+      transactQuietly(
+        releasingThroughOutbox(
+          Effect.succeed([
+            {
+              holder: Holder.Plant({ plantId: FERN }),
+              ref: mockPublicUrl(PHOTO),
+            },
+            { holder: Holder.Chat({ userId: ALEX }), ref: LEAF },
+          ]),
+          Effect.void,
+          [{ _tag: 'Plant', plantId: FERN }]
+        )
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            gcs.layer,
+            createMockSqlClient(),
+            createMockStoredRefRepository(),
+            Layer.succeed(
+              Outbox,
+              Outbox.of({
+                append: (to, events) =>
+                  Effect.sync(() => {
+                    appended.push({ topic: to.name, events })
+                  }),
+                wake: Effect.void,
+                drain: Effect.succeed(0),
+                redrive: () => Effect.succeed(0),
+              })
+            )
+          )
+        )
+      )
+    )
+
+    expect({
+      appended,
+      plant: [...gcs.objects.plant].sort(),
+      ai: [...gcs.objects.ai],
+    }).toEqual({
+      appended: [
+        {
+          topic: StorageTopic.name,
+          events: [
+            {
+              _tag: 'ObjectsReleased',
+              scopes: [{ _tag: 'Plant', plantId: FERN }],
+              objects: [{ bucket: 'ai', key: LEAF }],
+            },
+          ],
+        },
+      ],
+      plant: [PHOTO, `plants/${FERN}/scan.jpg`],
+      ai: [LEAF],
+    })
+  })
+})
+
 describe('storageConsumer', () => {
   const event = {
     _tag: 'ObjectsReleased',
@@ -143,6 +215,20 @@ describe('storageConsumer', () => {
     Effect.runPromiseExit(
       storageConsumer(Context.make(GCSService, gcs.service)).handle(event)
     )
+
+  it('fails the delivery when storage fails, so the relay tries again', async () => {
+    const gcs = createInMemoryGCS()
+    gcs.objects.plant.add(PHOTO)
+    gcs.outage.deletes = true
+
+    const exit = await deliver(gcs)
+
+    expect(failureOf(exit)).toMatchObject({
+      _tag: 'ConsumerFailed',
+      consumer: STORAGE_CONSUMER,
+    })
+    expect([...gcs.objects.plant]).toEqual([PHOTO])
+  })
 
   it('succeeds again on a second delivery of the same event', async () => {
     const gcs = createInMemoryGCS()

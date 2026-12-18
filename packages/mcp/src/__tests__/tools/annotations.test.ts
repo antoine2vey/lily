@@ -3,7 +3,8 @@ import { EVERY_FEATURE_CLIENT } from '@lily/mcp/__tests__/mocks/call-tool'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import { OAuthService } from '@lily/mcp/auth/oauth-service'
 import { ToolsLayer } from '@lily/mcp/tools/handlers'
-import { Array, Layer, Option, Record } from 'effect'
+import { TOOL_SCOPES } from '@lily/mcp/tools/scopes'
+import { Array, Layer, Option, Order, Record } from 'effect'
 import { McpProtocol, McpServer } from 'effect/ai'
 import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -137,6 +138,41 @@ describe('tools/list annotations', () => {
       identify_plant: add('Identify a plant from a photo'),
       set_plant_photo: change('Set the photo of a plant'),
     })
+  })
+
+  it('marks as destructive exactly the tools that need plants:delete', async () => {
+    const tools = await listTools()
+    const destructive = Array.filter(
+      tools,
+      (tool) => tool.annotations?.destructiveHint === true
+    )
+
+    expect(
+      Array.sort(
+        Array.map(destructive, (tool) => tool.name),
+        Order.String
+      )
+    ).toEqual(
+      Array.sort(
+        Record.keys(
+          Record.filter(TOOL_SCOPES, (scope) => scope === 'plants:delete')
+        ),
+        Order.String
+      )
+    )
+    expect(Array.length(destructive)).toBe(3)
+  })
+
+  it('tells the model to confirm delete_plant and to offer mark_plant_dead', async () => {
+    const tools = await listTools()
+    const description = Option.flatMap(
+      Array.findFirst(tools, (tool) => tool.name === 'delete_plant'),
+      (tool) => Option.fromUndefinedOr(tool.description)
+    )
+
+    expect(Option.getOrUndefined(description)).toContain(
+      'ask the user to confirm, and offer mark_plant_dead instead'
+    )
   })
 
   it('repeats the title at the top level of each tool', async () => {
