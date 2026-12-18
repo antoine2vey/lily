@@ -255,6 +255,39 @@ describe('creating a plant over HTTP with an Idempotency-Key', () => {
     }).toEqual({ status: 201, replayed: null, newPlant: true, plants: 2 })
   })
 
+  it('creates a new plant when the keyed plant died', async () => {
+    const first = await create(fern, 'key-dead')
+    const death = await web.handler(
+      new Request(
+        `http://lily.test${API_PREFIX}/plants/${first.body.id}/death`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${alex}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ cause: 'overwatering' }),
+        }
+      )
+    )
+
+    const again = await create(fern, 'key-dead')
+
+    expect({
+      death: death.status,
+      status: again.status,
+      replayed: again.replayed,
+      newPlant: again.body.id !== first.body.id,
+      plants: rows.length,
+    }).toEqual({
+      death: 200,
+      status: 201,
+      replayed: null,
+      newPlant: true,
+      plants: 2,
+    })
+  })
+
   it('finishes the photo and the award on a retry when the first create stopped after its commit', async () => {
     const withScan = { ...fern, imageUrl: scanUrl }
     storage.hangs = true
