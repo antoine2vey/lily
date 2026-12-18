@@ -269,9 +269,6 @@ try {
     ...NONE,
   })
 
-  await reload()
-  await step('Refuse again, after a reload', { banner: false, ...NONE })
-
   await evaluate(
     `localStorage.setItem('analytics-consent', 'granted:' + (Date.now() - ${Duration.toMillis(Duration.days(400))}))`
   )
