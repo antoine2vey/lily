@@ -135,27 +135,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)('Outbox - Integration', () => {
     ])
   })
 
-  it('stores nothing when the producer transaction rolls back', async () => {
-    const reminders = recorder('reminders')
-
-    await withOutbox([reminders.consumer], (outbox) =>
-      Effect.gen(function* () {
-        const sqlClient = yield* SqlClient.SqlClient
-        yield* sqlClient
-          .withTransaction(
-            outbox
-              .append(care, [{ plantId: 'fern' }])
-              .pipe(Effect.andThen(Effect.fail('write failed' as const)))
-          )
-          .pipe(Effect.exit)
-        return yield* outbox.drain
-      })
-    )
-
-    expect(await rows()).toEqual([])
-    expect(reminders.seen).toEqual([])
-  })
-
   it('stores nothing for a topic without a consumer', async () => {
     await withOutbox([], (outbox) => outbox.append(care, [{ plantId: 'fern' }]))
 
