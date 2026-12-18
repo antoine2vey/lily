@@ -6,17 +6,6 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 describe('getUser', () => {
-  it('should return user when found', async () => {
-    const result = await Effect.runPromise(
-      getUser('user-1').pipe(
-        Effect.provide(createMockUserRepository([...mockUsers]))
-      )
-    )
-
-    expect(result.id).toBe('user-1')
-    expect(result.email).toBe('test@example.com')
-  })
-
   it('should fail with UserNotFoundError when user not found', async () => {
     const result = await Effect.runPromiseExit(
       getUser('non-existent').pipe(

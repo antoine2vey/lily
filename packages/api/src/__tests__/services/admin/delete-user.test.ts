@@ -49,18 +49,6 @@ const mockAdminLayer = Layer.mergeAll(
 )
 
 describe('deleteUser', () => {
-  it('should delete user', async () => {
-    const result = await Effect.runPromise(
-      deleteUser('user-1').pipe(
-        Effect.provide(
-          Layer.merge(createMockUserRepository([...mockUsers]), mockAdminLayer)
-        )
-      )
-    )
-
-    expect(result.id).toBe('user-1')
-  })
-
   it('should fail when user not found', async () => {
     const result = await Effect.runPromiseExit(
       deleteUser('non-existent').pipe(

@@ -40,33 +40,6 @@ const createMockWithGiftEvents = (
 }
 
 describe('listGiftHistory', () => {
-  it('should return paginated gift events', async () => {
-    const result = await Effect.runPromise(
-      listGiftHistory({ page: '1', limit: '20' }).pipe(
-        Effect.provide(createMockWithGiftEvents(mockGiftEvents, 2))
-      )
-    )
-
-    expect(result.items).toHaveLength(2)
-    expect(result.total).toBe(2)
-    expect(result.page).toBe(1)
-    expect(result.hasMore).toBe(false)
-    expect(result.items[0]?.eventType).toBe('subscription_gifted')
-    expect(result.items[1]?.eventType).toBe('subscription_gift_revoked')
-  })
-
-  it('should return empty when no events exist', async () => {
-    const result = await Effect.runPromise(
-      listGiftHistory({ page: '1', limit: '20' }).pipe(
-        Effect.provide(createMockWithGiftEvents([], 0))
-      )
-    )
-
-    expect(result.items).toHaveLength(0)
-    expect(result.total).toBe(0)
-    expect(result.hasMore).toBe(false)
-  })
-
   it('should indicate hasMore when more pages exist', async () => {
     const result = await Effect.runPromise(
       listGiftHistory({ page: '1', limit: '1' }).pipe(

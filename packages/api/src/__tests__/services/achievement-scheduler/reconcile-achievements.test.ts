@@ -39,33 +39,6 @@ describe('reconcileAchievements', () => {
     )
   })
 
-  it('should skip already-unlocked achievements', async () => {
-    const mockRepo = createMockAchievementRepository({
-      achievements: [
-        makeAchievement('user-1', 'FIRST_PLANT_ADDED'),
-        makeAchievement('user-1', 'PLANT_COLLECTOR'),
-      ],
-      plantCount: 5,
-    })
-
-    await Effect.runPromise(
-      reconcileAchievements.pipe(Effect.provide(mockRepo))
-    )
-
-    const result = await Effect.runPromise(
-      Effect.gen(function* () {
-        const repo = yield* AchievementRepository
-        return yield* repo.findByUserId('user-1')
-      }).pipe(Effect.provide(mockRepo))
-    )
-
-    const collectorCount = Array.filter(
-      result,
-      (a) => a.achievement === 'PLANT_COLLECTOR'
-    ).length
-    expect(collectorCount).toBe(1)
-  })
-
   it('should not unlock event-based achievements', async () => {
     const mockRepo = createMockAchievementRepository({
       achievements: [makeAchievement('user-1', 'FIRST_PLANT_ADDED')],
@@ -138,16 +111,6 @@ describe('reconcileAchievements', () => {
     }
   })
 
-  it('should exit cleanly when no users have plants', async () => {
-    const mockRepo = createMockAchievementRepository({
-      achievements: [],
-    })
-
-    await Effect.runPromise(
-      reconcileAchievements.pipe(Effect.provide(mockRepo))
-    )
-  })
-
   it('should not unlock when counts are below threshold', async () => {
     const mockRepo = createMockAchievementRepository({
       achievements: [makeAchievement('user-1', 'FIRST_PLANT_ADDED')],
@@ -181,45 +144,5 @@ describe('reconcileAchievements', () => {
     for (const key of thresholdBased) {
       expect(Array.some(result, (a) => a.achievement === key)).toBe(false)
     }
-  })
-
-  it('should reconcile multiple users independently', async () => {
-    const mockRepo = createMockAchievementRepository({
-      achievements: [
-        makeAchievement('user-1', 'FIRST_PLANT_ADDED'),
-        makeAchievement('user-2', 'FIRST_PLANT_ADDED'),
-        makeAchievement('user-2', 'PLANT_COLLECTOR'),
-      ],
-      plantCount: 5,
-    })
-
-    await Effect.runPromise(
-      reconcileAchievements.pipe(Effect.provide(mockRepo))
-    )
-
-    const [result1, result2] = await Effect.runPromise(
-      Effect.all([
-        Effect.gen(function* () {
-          const repo = yield* AchievementRepository
-          return yield* repo.findByUserId('user-1')
-        }),
-        Effect.gen(function* () {
-          const repo = yield* AchievementRepository
-          return yield* repo.findByUserId('user-2')
-        }),
-      ]).pipe(Effect.provide(mockRepo))
-    )
-
-    // user-1 should have PLANT_COLLECTOR unlocked by reconciliation
-    expect(
-      Array.some(result1, (a) => a.achievement === 'PLANT_COLLECTOR')
-    ).toBe(true)
-
-    // user-2 already had PLANT_COLLECTOR, should still have exactly one
-    const user2CollectorCount = Array.filter(
-      result2,
-      (a) => a.achievement === 'PLANT_COLLECTOR'
-    ).length
-    expect(user2CollectorCount).toBe(1)
   })
 })

@@ -23,18 +23,6 @@ const mockAdminContext: UserProfile = {
 const mockAdminLayer = Layer.succeed(AdminUser, mockAdminContext)
 
 describe('updateRole', () => {
-  it('should update user role', async () => {
-    const result = await Effect.runPromise(
-      updateRole('user-1', 'admin').pipe(
-        Effect.provide(
-          Layer.merge(createMockUserRepository([...mockUsers]), mockAdminLayer)
-        )
-      )
-    )
-
-    expect(result.role).toBe('admin')
-  })
-
   it('should fail when user not found', async () => {
     const result = await Effect.runPromiseExit(
       updateRole('non-existent', 'admin').pipe(

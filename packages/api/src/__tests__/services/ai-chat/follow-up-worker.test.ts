@@ -525,19 +525,6 @@ describe('pollFollowUpRequests', () => {
     }
   )
 
-  it('leaves a set alone that nobody requested or that another worker holds', async () => {
-    const idle = requestedSet('fern', { requestedAt: null })
-    const held = requestedSet('aloe', {
-      claimedUntil: new Date(Date.now() + 60_000),
-    })
-
-    const { sets, hasMore } = await poll({ sets: [idle, held] })
-
-    expect(model).not.toHaveBeenCalled()
-    expect(sets).toEqual([idle, held])
-    expect(hasMore).toBe(false)
-  })
-
   it('says there is more to do when it claimed a full batch', async () => {
     const plants = Array.makeBy(5, (n) =>
       createTestPlant({

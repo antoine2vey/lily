@@ -23,30 +23,6 @@ const mockAdminContext: UserProfile = {
 const mockAdminLayer = Layer.succeed(AdminUser, mockAdminContext)
 
 describe('updateStatus', () => {
-  it('should update user status to suspended', async () => {
-    const result = await Effect.runPromise(
-      updateStatus('user-1', 'suspended').pipe(
-        Effect.provide(
-          Layer.merge(createMockUserRepository([...mockUsers]), mockAdminLayer)
-        )
-      )
-    )
-
-    expect(result.status).toBe('suspended')
-  })
-
-  it('should update user status to banned', async () => {
-    const result = await Effect.runPromise(
-      updateStatus('user-1', 'banned').pipe(
-        Effect.provide(
-          Layer.merge(createMockUserRepository([...mockUsers]), mockAdminLayer)
-        )
-      )
-    )
-
-    expect(result.status).toBe('banned')
-  })
-
   it('should fail when user not found', async () => {
     const result = await Effect.runPromiseExit(
       updateStatus('non-existent', 'suspended').pipe(

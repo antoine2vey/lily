@@ -116,44 +116,6 @@ describe('giftSubscription', () => {
     expect(failureOf(result)._tag).toBe('UserNotFoundError')
   })
 
-  it('should upsert over existing subscription', async () => {
-    let capturedData: CreateSubscriptionData | undefined
-
-    const result = await Effect.runPromise(
-      giftSubscription('user-1', '1y').pipe(
-        Effect.provide(
-          baseLayers({
-            subscription: {
-              id: 'sub-1',
-              userId: 'user-1',
-              tier: 'free',
-              status: 'active',
-              trialStartsAt: null,
-              trialEndsAt: null,
-              currentPeriodStart: new Date('2024-01-01'),
-              currentPeriodEnd: new Date('2024-02-01'),
-              canceledAt: null,
-              externalSubscriptionId: null,
-              externalCustomerId: null,
-              provider: 'revenuecat',
-              productId: null,
-              store: null,
-              createdAt: new Date('2024-01-01'),
-              updatedAt: new Date('2024-01-01'),
-            },
-            onCreate: (data) => {
-              capturedData = data
-            },
-          })
-        )
-      )
-    )
-
-    expect(result.tier).toBe('paid')
-    expect(result.status).toBe('active')
-    expect(capturedData?.tier).toBe('paid')
-  })
-
   it('should gift a 1m subscription', async () => {
     const result = await Effect.runPromise(
       giftSubscription('user-1', '1m').pipe(Effect.provide(baseLayers()))

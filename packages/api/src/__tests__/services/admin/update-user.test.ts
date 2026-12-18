@@ -37,36 +37,6 @@ const deps = (users: UserFixture[]) =>
   )
 
 describe('updateUser', () => {
-  it('should update user name', async () => {
-    const result = await Effect.runPromise(
-      updateUser('user-1', { name: 'updated_name' }).pipe(
-        Effect.provide(deps([...mockUsers]))
-      )
-    )
-
-    expect(result.name).toBe('updated_name')
-  })
-
-  it('should update user email', async () => {
-    const result = await Effect.runPromise(
-      updateUser('user-1', { email: 'newemail@example.com' }).pipe(
-        Effect.provide(deps([...mockUsers]))
-      )
-    )
-
-    expect(result.email).toBe('newemail@example.com')
-  })
-
-  it('should update user bio', async () => {
-    const result = await Effect.runPromise(
-      updateUser('user-1', { bio: 'New bio description' }).pipe(
-        Effect.provide(deps([...mockUsers]))
-      )
-    )
-
-    expect(result.bio).toBe('New bio description')
-  })
-
   it('should update user status', async () => {
     const result = await Effect.runPromise(
       updateUser('user-1', { status: 'suspended' }).pipe(

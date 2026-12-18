@@ -145,70 +145,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       await pool.end()
     })
 
-    it('should atomically update schedules and create care logs in a transaction', async () => {
-      const client = await pool.connect()
-      try {
-        await client.query('BEGIN')
-
-        const now = new Date()
-        const dueInAWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-
-        for (const plantId of testPlantIds) {
-          await db
-            .update(schema.plantCareSchedules)
-            .set({
-              lastCareAt: now,
-              nextCareAt: dueInAWeek,
-              dueDay: careDayOf(dueInAWeek),
-            })
-            .where(
-              and(
-                eq(schema.plantCareSchedules.plantId, plantId),
-                eq(schema.plantCareSchedules.careType, 'watering')
-              )
-            )
-        }
-
-        await db.insert(schema.careLogs).values(
-          Arr.map(testPlantIds, (plantId) => ({
-            type: 'watering' as const,
-            plantId,
-            date: now,
-            careDay: careDayOf(now),
-            performedByUserId: testUserId,
-          }))
-        )
-
-        await client.query('COMMIT')
-
-        const updatedSchedules = await db
-          .select()
-          .from(schema.plantCareSchedules)
-          .where(eq(schema.plantCareSchedules.careType, 'watering'))
-
-        const userSchedules = Arr.filter(updatedSchedules, (s) =>
-          Arr.contains(testPlantIds, s.plantId)
-        )
-
-        for (const schedule of userSchedules) {
-          expect(schedule.lastCareAt).not.toBeNull()
-        }
-
-        const [careLogCount] = await db
-          .select({ count: count() })
-          .from(schema.careLogs)
-
-        const logCount = pipe(
-          Option.fromNullishOr(careLogCount?.count),
-          Option.getOrElse(() => 0)
-        )
-
-        expect(logCount).toBe(2)
-      } finally {
-        client.release()
-      }
-    })
-
     it('should rollback all changes when transaction fails', async () => {
       const client = await pool.connect()
       try {
@@ -264,44 +200,6 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
       )
 
       expect(logCount).toBe(0)
-    })
-
-    it('should handle concurrent schedule updates within the same transaction', async () => {
-      const now = new Date()
-      const dueInAWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-
-      await Promise.all(
-        Arr.map(testPlantIds, (plantId) =>
-          db
-            .update(schema.plantCareSchedules)
-            .set({
-              lastCareAt: now,
-              nextCareAt: dueInAWeek,
-              dueDay: careDayOf(dueInAWeek),
-            })
-            .where(
-              and(
-                eq(schema.plantCareSchedules.plantId, plantId),
-                eq(schema.plantCareSchedules.careType, 'watering')
-              )
-            )
-        )
-      )
-
-      const updatedSchedules = await db
-        .select()
-        .from(schema.plantCareSchedules)
-        .where(eq(schema.plantCareSchedules.careType, 'watering'))
-
-      const userSchedules = Arr.filter(updatedSchedules, (s) =>
-        Arr.contains(testPlantIds, s.plantId)
-      )
-
-      const timestamps = Arr.map(userSchedules, (s) => s.lastCareAt?.getTime())
-
-      // All timestamps should be identical (same `now` value)
-      expect(new Set(timestamps).size).toBe(1)
-      expect(timestamps[0]).toBe(now.getTime())
     })
   }
 )

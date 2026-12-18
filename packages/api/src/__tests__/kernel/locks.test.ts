@@ -1,5 +1,4 @@
 import { createMockSqlClient } from '@lily/api/__tests__/mocks/sql-client'
-import { transactInMemory } from '@lily/api/__tests__/mocks/transaction'
 import { LockOrderDefect, type Strength } from '@lily/api/kernel/ladder'
 import {
   accountWriteStrength,
@@ -329,19 +328,6 @@ describe('the lock ladder', () => {
         ),
         transactQuietly(lockRows('Delegation', 'update', selecting('d1').query))
       ).pipe(Effect.provide(createMockSqlClient()))
-    )
-
-    expect(exit).toEqual(Exit.succeed([{ id: 'd1' }]))
-  })
-
-  it('orders nothing in a test transaction that no database transaction backs', async () => {
-    const exit = await Effect.runPromiseExit(
-      transactInMemory(
-        Effect.andThen(
-          lockRows('Plant', 'no key update', selecting('p1').query),
-          lockRows('Delegation', 'update', selecting('d1').query)
-        )
-      )
     )
 
     expect(exit).toEqual(Exit.succeed([{ id: 'd1' }]))

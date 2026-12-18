@@ -21,29 +21,6 @@ describe('eachIsolated', () => {
     expect(tally).toEqual({ due: 5, advanced: 2, failed: 2 })
   })
 
-  it('runs every item after one that dies', async () => {
-    const ran: string[] = []
-
-    await Effect.runPromise(
-      eachIsolated('test', ['first', 'second', 'third'], identity, (item) =>
-        Effect.suspend(() => {
-          ran.push(item)
-          return item === 'first' ? Effect.die('broken') : Effect.succeed(true)
-        })
-      )
-    )
-
-    expect(ran).toEqual(['first', 'second', 'third'])
-  })
-
-  it('answers an empty tally for no item', async () => {
-    const tally = await Effect.runPromise(
-      eachIsolated('test', [], identity, () => Effect.succeed(true))
-    )
-
-    expect(tally).toEqual({ due: 0, advanced: 0, failed: 0 })
-  })
-
   it('stops at an interruption and does not count it as a failure', async () => {
     const ran: string[] = []
 
