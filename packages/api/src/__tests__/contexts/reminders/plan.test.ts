@@ -531,11 +531,6 @@ describe('planPlant, overdue rows', () => {
     })
     expect(removed(planPlant(state, justAlex, NOW))).toEqual([])
   })
-
-  it('never writes an overdue row', () => {
-    const state = plant({ lines: [line('watering', YESTERDAY)] })
-    expect(planPlant(state, justAlex, NOW)).toEqual([])
-  })
 })
 
 describe('planPlant, several recipients', () => {

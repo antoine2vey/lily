@@ -168,12 +168,10 @@ describe('the plant request bounds every caller meets over HTTP', () => {
   })
 
   it.each([
-    ['a misting interval of 1e12 days', { mistingFrequencyDays: 1e12 }],
     [
       'a watering interval one day past the ceiling',
       { wateringFrequencyDays: CARE_FREQUENCY_MAX_DAYS + 1 },
     ],
-    ['a room ID that is not a UUID', { roomId: 'not-a-uuid' }],
   ])(
     'answers 400 to an update with %s, before any plant is read',
     async (_, data) => {

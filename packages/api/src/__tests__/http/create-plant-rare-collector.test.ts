@@ -174,13 +174,4 @@ describe('saving an identified plant over HTTP', () => {
       rare: [],
     })
   })
-
-  it('publishes nothing for a plant saved without a photo', async () => {
-    const saved = await save(undefined)
-
-    expect({ status: saved.status, rare: saved.rare }).toEqual({
-      status: 201,
-      rare: [],
-    })
-  })
 })

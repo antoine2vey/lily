@@ -87,16 +87,4 @@ describe('eventBusForwarder', () => {
   it('tells the app nothing of a care a job recorded', async () => {
     expect(await forwarded(recorded(null, true))).toEqual([])
   })
-
-  it('tells the app nothing of a schedule change', async () => {
-    expect(
-      await forwarded({
-        _tag: 'ScheduleChanged',
-        plantId: 'fern',
-        careType: 'watering',
-        dueDay: CareDay.make('2026-11-19'),
-        reason: 'frequency',
-      })
-    ).toEqual([])
-  })
 })

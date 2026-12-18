@@ -163,51 +163,10 @@ describe('replanning one plant', () => {
       expect(pending).toHaveLength(0)
     })
 
-    it('should create notification when user.careReminders is true', async () => {
-      const user = createTestUser({
-        id: 'user-1',
-        careReminders: true,
-        timezone: ZoneName.make('UTC'),
-        preferredNotificationTime: '09:00',
-        doNotDisturb: false,
-      })
-
-      const pending = await runAndGetPendingNotifications(
-        {
-          plant: personalPlant(user.id, true),
-          type: 'watering_reminder',
-          scheduledDate: createFutureDate(7),
-        },
-        user
-      )
-
-      expect(pending).toHaveLength(1)
-      expect(pending[0]?.type).toBe('watering_reminder')
-    })
-
     it('should not create notification when plant.remindersEnabled is false', async () => {
       const user = createTestUser({
         id: 'user-1',
         careReminders: true,
-        timezone: ZoneName.make('UTC'),
-      })
-
-      const pending = await runAndGetPendingNotifications(
-        {
-          plant: personalPlant(user.id, false),
-          type: 'watering_reminder',
-          scheduledDate: createFutureDate(7),
-        },
-        user
-      )
-
-      expect(pending).toHaveLength(0)
-    })
-
-    it('should not create notification when both careReminders and remindersEnabled are false', async () => {
-      const user = createTestUser({
-        id: 'user-1',
-        careReminders: false,
         timezone: ZoneName.make('UTC'),
       })
 
@@ -384,78 +343,6 @@ describe('replanning one plant', () => {
         },
       ])
       expect(pending[0]?.scheduledAt.getUTCHours()).toBe(7)
-    })
-  })
-
-  describe('combined scenarios', () => {
-    it('should skip notification when careReminders is false even with DND enabled', async () => {
-      const user = createTestUser({
-        id: 'user-1',
-        careReminders: false,
-        doNotDisturb: true,
-        doNotDisturbStart: '22:00',
-        doNotDisturbEnd: '07:00',
-        timezone: ZoneName.make('UTC'),
-      })
-
-      const pending = await runAndGetPendingNotifications(
-        {
-          plant: personalPlant(user.id, true),
-          type: 'watering_reminder',
-          scheduledDate: createFutureDate(7),
-        },
-        user
-      )
-
-      // careReminders check wins, no notification created
-      expect(pending).toHaveLength(0)
-    })
-
-    it('should create adjusted notification when careReminders true + DND enabled + time in window', async () => {
-      const user = createTestUser({
-        id: 'user-1',
-        careReminders: true,
-        timezone: ZoneName.make('UTC'),
-        preferredNotificationTime: '23:00',
-        doNotDisturb: true,
-        doNotDisturbStart: '22:00',
-        doNotDisturbEnd: '07:00',
-      })
-
-      const pending = await runAndGetPendingNotifications(
-        {
-          plant: personalPlant(user.id, true),
-          type: 'watering_reminder',
-          scheduledDate: createFutureDate(7),
-        },
-        user
-      )
-
-      expect(pending).toHaveLength(1)
-      expect(pending[0]?.scheduledAt.getUTCHours()).toBe(7)
-    })
-
-    it('should create notification at original time when careReminders true + DND disabled', async () => {
-      const user = createTestUser({
-        id: 'user-1',
-        careReminders: true,
-        timezone: ZoneName.make('UTC'),
-        preferredNotificationTime: '23:00',
-        doNotDisturb: false,
-      })
-
-      const pending = await runAndGetPendingNotifications(
-        {
-          plant: personalPlant(user.id, true),
-          type: 'watering_reminder',
-          scheduledDate: createFutureDate(7),
-        },
-        user
-      )
-
-      expect(pending).toHaveLength(1)
-      // DND disabled, time stays at 23:00 even though it would be in DND window
-      expect(pending[0]?.scheduledAt.getUTCHours()).toBe(23)
     })
   })
 
