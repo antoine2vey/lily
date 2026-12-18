@@ -460,6 +460,7 @@ ${toolScopeTable}`,
               'invalid_request',
               'invalid_client',
               'invalid_scope',
+              'invalid_target',
             ]),
             '429': {
               ...oauthError(
