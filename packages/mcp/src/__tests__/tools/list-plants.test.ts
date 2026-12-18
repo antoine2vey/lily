@@ -75,7 +75,9 @@ describe('listPlants MCP tool', () => {
     expect(result.text).toContain(
       '- **Shared Fern** [Healthy] | Canopy: Maple House (ID: plant-canopy)'
     )
-    expect(result.text).toContain('| Caretaking for Alex (ID: plant-delegated)')
+    expect(result.text).toContain(
+      '| Caretaking for `Alex` (ID: plant-delegated)'
+    )
     expect(result.text).toContain('- **Monstera** [Healthy] (ID: plant-1)')
     expect(
       result.plants.map((plant) => [plant.ownership, plant.ownershipLabel])
@@ -83,6 +85,29 @@ describe('listPlants MCP tool', () => {
       ['owned', null],
       ['canopy', 'Canopy: Maple House'],
       ['caretaking', 'Caretaking for Alex'],
+    ])
+  })
+  it('quotes the owner username in the text and keeps it plain in the structured data', async () => {
+    const layer = createMockApiClient({
+      listPlants: () =>
+        Effect.succeed({
+          items: [{ ...delegatedPlant, ownerName: 'fern_lover' }],
+          hasMore: false,
+          total: 1,
+          page: 1,
+          limit: 100,
+        }),
+    })
+
+    const result = await Effect.runPromise(
+      listPlantsEffect({}).pipe(Effect.provide(Layer.merge(layer, JwtLayer)))
+    )
+
+    expect(result.text).toContain(
+      '| Caretaking for `fern_lover` (ID: plant-delegated)'
+    )
+    expect(result.plants.map((plant) => plant.ownershipLabel)).toEqual([
+      'Caretaking for fern_lover',
     ])
   })
 })

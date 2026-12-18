@@ -148,6 +148,34 @@ describe('get_care_history for one plant', () => {
     )
   })
 
+  it.each([
+    ['an empty', ''],
+    ['a blank', '  '],
+  ])('names no one when whoever cared has %s username', async (_, name) => {
+    const { result } = await history(
+      { plantId: PLANT_ID },
+      page([log('2026-12-04', { performedBy: { id: 'user-2', name } })], 1)
+    )
+
+    expect(result.text).toBe(
+      '## Care History (1 of 1)\n\n- 2026-12-04: watering (log ID: log-2026-12-04)'
+    )
+  })
+
+  it('quotes a username that reads "not set"', async () => {
+    const { result } = await history(
+      { plantId: PLANT_ID },
+      page(
+        [log('2026-12-04', { performedBy: { id: 'user-2', name: 'not set' } })],
+        1
+      )
+    )
+
+    expect(result.text).toContain(
+      '- 2026-12-04: watering by `not set` (log ID: log-2026-12-04)'
+    )
+  })
+
   it('prints the care day, not the UTC day of the instant', async () => {
     const { result } = await history(
       { plantId: PLANT_ID },
