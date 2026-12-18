@@ -5,6 +5,7 @@ import {
   OAuthService,
   TOO_MANY_DOCUMENT_FETCHES,
 } from '@lily/mcp/auth/oauth-service'
+import { resourceOf } from '@lily/mcp/auth/resource'
 import { McpServerUrl } from '@lily/mcp/config'
 import {
   databaseRateLimitOutcome,
@@ -35,7 +36,7 @@ const errorResponse = (error: string, description: string, status = 400) =>
   HttpServerResponse.json({ error, error_description: description }, { status })
 
 export const protectedResourceMetadata = (serverUrl: string) => ({
-  resource: `${serverUrl}/mcp`,
+  resource: resourceOf(serverUrl),
   authorization_servers: [serverUrl],
   scopes_supported: SCOPES_SUPPORTED,
   bearer_methods_supported: ['header'],

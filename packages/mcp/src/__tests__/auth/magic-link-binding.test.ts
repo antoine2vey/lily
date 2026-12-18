@@ -421,6 +421,38 @@ describe('magic link binding', () => {
       })
     })
 
+    it('stores the MCP endpoint as the resource of a code asked for with a trailing slash', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      await harness.confirm(
+        { ...authorizationParams, resource: `${SERVER_URL}/mcp/` },
+        REVIEWER
+      )
+
+      expect(harness.authCodes).toHaveLength(1)
+      expect(harness.authCodes[0]?.resource).toBe(`${SERVER_URL}/mcp`)
+    })
+
+    it('refuses a resource that is not this server and logs only its host', async () => {
+      const harness = makeHarness({ reviewers: [REVIEWER] })
+
+      const response = await harness.confirm(
+        {
+          ...authorizationParams,
+          resource: 'https://evil.example/private-path?tenant=acme',
+        },
+        REVIEWER
+      )
+
+      expect(response.status).toBe(400)
+      expect(harness.magicLinks).toEqual([])
+      expect(harness.authCodes).toEqual([])
+      const log = harness.logs.join('\n')
+      expect(log).toContain('evil.example')
+      expect(log).not.toContain('private-path')
+      expect(log).not.toContain('tenant')
+    })
+
     it('spends the code on the server, so the browser never receives it', async () => {
       const harness = makeHarness({ reviewers: [REVIEWER] })
 

@@ -13,6 +13,7 @@ import {
   ConfigProvider,
   Effect,
   Layer,
+  Option,
   Record,
   String as Str,
 } from 'effect'
@@ -21,13 +22,24 @@ import { HttpRouter } from 'effect/http'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const SERVER_URL = 'https://mcp.example.test'
+const CLIENT = {
+  client_id: 'web',
+  redirect_uris: ['https://client.example/callback'],
+}
 
 const { handler, dispose } = HttpRouter.toWebHandler(
   Layer.mergeAll(OAuthRoutes, OpenApiRoute).pipe(
     Layer.provideMerge(
       OAuthServiceLive.pipe(
         Layer.provide(Layer.mock(ClientMetadata)({})),
-        Layer.provideMerge(Layer.mock(OAuthRepository)({}))
+        Layer.provideMerge(
+          Layer.mock(OAuthRepository)({
+            getClient: (id) =>
+              Effect.succeed(
+                id === CLIENT.client_id ? Option.some(CLIENT) : Option.none()
+              ),
+          })
+        )
       )
     ),
     Layer.provideMerge(createMockApiClient()),
@@ -239,6 +251,30 @@ describe('the response schemas of /openapi.json', () => {
         expect.arrayContaining(['RateLimit', 'RateLimit-Policy', 'Retry-After'])
       )
     }
+  })
+
+  it('describe the refusal of a resource that is not this server', async () => {
+    const { paths, components } = await getJson('/openapi.json')
+    const params = new URLSearchParams({
+      client_id: CLIENT.client_id,
+      redirect_uri: 'https://client.example/callback',
+      code_challenge: 'challenge-1',
+      resource: 'https://evil.example/mcp',
+    })
+    const response = await handler(
+      new Request(`${SERVER_URL}/oauth/authorize?${params}`)
+    )
+    const body = await response.json()
+    const { schema } =
+      paths['/oauth/authorize'].get.responses['400'].content['application/json']
+    const check = new Ajv2020({ strict: false }).compile({
+      ...schema,
+      components,
+    })
+
+    expect(response.status).toBe(400)
+    expect(body.error).toBe('invalid_target')
+    expect(check(body)).toBe(true)
   })
 
   it('match each example', async () => {

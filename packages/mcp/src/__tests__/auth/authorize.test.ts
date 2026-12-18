@@ -105,6 +105,39 @@ describe('GET /oauth/authorize', () => {
     expect(Object.fromEntries(location.searchParams)).toEqual(validParams)
   })
 
+  it('refuses a resource that is not this server', async () => {
+    const response = await authorize({
+      ...validParams,
+      resource: 'https://evil.example/mcp',
+    })
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.json()).toEqual({
+      error: 'invalid_target',
+      error_description: 'The resource is not this server',
+    })
+  })
+
+  it.each([
+    ['no resource', {}],
+    ['the MCP endpoint', { resource: `${SERVER_URL}/mcp` }],
+    [
+      'the MCP endpoint with a trailing slash',
+      { resource: `${SERVER_URL}/mcp/` },
+    ],
+    ['the bare origin', { resource: SERVER_URL }],
+    ['the bare origin with a trailing slash', { resource: `${SERVER_URL}/` }],
+  ])('sends a request naming %s to the consent page', async (_, resource) => {
+    const response = await authorize({ ...validParams, ...resource })
+
+    expect(response.status).toBe(302)
+    const location = new URL(response.headers.get('location') ?? '')
+    expect(`${location.origin}${location.pathname}`).toBe(
+      `${SERVER_URL}/consent`
+    )
+  })
+
   it('refuses an unknown client', async () => {
     const response = await authorize({ ...validParams, client_id: 'missing' })
 
