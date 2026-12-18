@@ -158,7 +158,8 @@ https://mcp.withlily.app/oauth/authorize?response_type=code
 - `response_type` is required and must be `code`. Any other value answers 400 `unsupported_response_type`.
 - `scope` is a space-separated subset of `scopes_supported`. Leave it out to request all seven. An unknown scope fails the whole request.
 - `code_challenge_method` defaults to `S256`. Any other value is refused.
-- `resource` is optional. Send the MCP endpoint, `https://mcp.withlily.app/mcp`. Lily also accepts it with a trailing slash and the bare `https://mcp.withlily.app`, and stores the MCP endpoint for all three. Any other value answers 400 `invalid_target`.
+- `resource` is optional. Send the MCP endpoint, `https://mcp.withlily.app/mcp`. Lily also accepts it with a trailing slash and the bare `https://mcp.withlily.app`, and stores the MCP endpoint for all three. Any other value answers 400 `invalid_target`, also when it is the second `resource` of the request.
+- Send every other parameter once. A parameter sent twice answers 400 `invalid_request`.
 
 The server checks the request, then redirects to its consent page. The page shows the user where the authorization will go (the host of your redirect URI), lists each scope the authorization grants with what it allows, and asks for the user's email. It does not show your `client_name`. Tell the user what the page will ask for. The page and its error pages are in English, or in French when the browser's highest-weighted `Accept-Language` preference is French (primary subtag `fr`).
 
@@ -289,16 +290,16 @@ A JSON-RPC error from `/mcp` keeps the JSON-RPC shape.
 | `invalid_request` (400) | `/oauth/register` | The body is not JSON, or not valid. Send `Content-Type: application/json` and an object whose `redirect_uris` is a nonempty array of absolute, non-script URIs. |
 | `invalid_request` (429) | `/oauth/register` | Too many registrations from your IP address. Wait for `Retry-After` seconds and reuse a `client_id` you already have. |
 | `too_many_requests` (429) | discovery routes | Too many requests from your IP address. Wait for `Retry-After` seconds. See [Rate limits](#rate-limits). |
-| `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri`, `response_type` or `code_challenge` is missing, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
+| `invalid_request` | `/oauth/authorize` | `client_id`, `redirect_uri`, `response_type` or `code_challenge` is missing, a parameter other than `resource` is sent twice, the redirect URI is not registered, or the method is not `S256`. Fix the URL. |
 | `invalid_client` | `/oauth/authorize` | The `client_id` is unknown, or Lily refused its client metadata document. `error_description` says why: the URL is not a valid document URL, the document could not be fetched, is larger than 64 KB, is not valid client metadata, or names another `client_id`. "Could not be fetched" covers a host that resolves to a non-public address, a failed connection, an answer other than 200 and a timeout. Fix the document, or register (Step 3). |
 | `temporarily_unavailable` (429) | `/oauth/authorize`, `/consent`, `/confirm` | Your address started too many client metadata document fetches this hour. `/consent` answers with an error page and `/confirm` with a JSON `error` for the user, not this code. Wait for `Retry-After` seconds. |
 | `invalid_scope` | `/oauth/authorize` | A requested scope is not in `scopes_supported`. |
 | `invalid_target` | `/oauth/authorize` | `resource` names another server. Send `https://mcp.withlily.app/mcp`, or leave `resource` out. |
 | `unsupported_response_type` | `/oauth/authorize` | `response_type` is not `code`. Lily issues authorization codes only. |
-| `invalid_request` | `/oauth/token` | A required form field is missing, or the server could not read the body. |
+| `invalid_request` | `/oauth/token` | A required form field is missing or sent twice, or the server could not read the body. |
 | `invalid_grant` | `/oauth/token` | The code or refresh token is unknown, used, expired, or issued to another `client_id`, or PKCE failed. Start again at Step 4. |
 | `unsupported_grant_type` | `/oauth/token` | Use `authorization_code` or `refresh_token`. |
-| `invalid_request` | `/oauth/revoke` | The `token` field is missing, or the server could not read the body. |
+| `invalid_request` | `/oauth/revoke` | The `token` field is missing or sent twice, or the server could not read the body. |
 | `server_error` (500) | any | Retry later with backoff. |
 | `unauthorized` (401) | `/mcp` | No bearer token. Do Steps 3 to 5. |
 | `invalid_token` (401) | `/mcp` | The access token is unknown, expired or revoked, or the user's Lily session ended. `error_description` in `WWW-Authenticate` names the cause. Refresh once. If the next call still answers 401, start again at Step 4. |

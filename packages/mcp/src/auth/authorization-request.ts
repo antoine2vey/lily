@@ -36,6 +36,22 @@ const acceptedResource = (serverUrl: string, sent: string) =>
       ),
   })
 
+/** RFC 6749 §3.1: a request parameter MUST NOT be sent more than once. */
+export const refuseRepeated = (
+  params: URLSearchParams,
+  names: ReadonlyArray<string>
+) =>
+  Option.match(
+    Array.findFirst(names, (name) => params.getAll(name).length > 1),
+    {
+      onNone: () => Effect.void,
+      onSome: (name) =>
+        Effect.fail(
+          reject('invalid_request', `${name} was sent more than once`)
+        ),
+    }
+  )
+
 /**
  * Validates the OAuth authorization parameters a client sent, before any
  * side effect (consent page, email, magic link, authorization code) depends
@@ -45,6 +61,16 @@ export const parseAuthorizationRequest = (params: URLSearchParams) =>
   Effect.gen(function* () {
     const oauthService = yield* OAuthService
     const requester = yield* HttpServerRequest.HttpServerRequest
+
+    yield* refuseRepeated(params, [
+      'client_id',
+      'redirect_uri',
+      'response_type',
+      'code_challenge',
+      'code_challenge_method',
+      'scope',
+      'state',
+    ])
 
     const clientId = params.get('client_id')
     if (!clientId) {
@@ -104,11 +130,10 @@ export const parseAuthorizationRequest = (params: URLSearchParams) =>
     )
 
     const state = params.get('state')
-    const sentResource = params.get('resource')
-    const resource =
-      sentResource != null
-        ? yield* acceptedResource(yield* McpServerUrl, sentResource)
-        : null
+    const serverUrl = yield* McpServerUrl
+    const resources = yield* Effect.forEach(params.getAll('resource'), (sent) =>
+      acceptedResource(serverUrl, sent)
+    )
 
     const request: AuthorizationRequest = {
       clientId,
@@ -116,7 +141,10 @@ export const parseAuthorizationRequest = (params: URLSearchParams) =>
       codeChallenge,
       scopes,
       ...(state != null ? { state } : {}),
-      ...(resource != null ? { resource } : {}),
+      ...Option.match(Array.head(resources), {
+        onNone: () => ({}),
+        onSome: (resource) => ({ resource }),
+      }),
     }
     return request
   })

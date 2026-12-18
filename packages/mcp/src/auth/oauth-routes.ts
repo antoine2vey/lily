@@ -1,4 +1,7 @@
-import { parseAuthorizationRequest } from '@lily/mcp/auth/authorization-request'
+import {
+  parseAuthorizationRequest,
+  refuseRepeated,
+} from '@lily/mcp/auth/authorization-request'
 import { OAuthRepository } from '@lily/mcp/auth/oauth-repository'
 import {
   OAuthService,
@@ -223,6 +226,14 @@ export const OAuthRoutes = Layer.mergeAll(
       const form = yield* parseFormBody(request)
       const oauthService = yield* OAuthService
 
+      yield* refuseRepeated(form, [
+        'grant_type',
+        'code',
+        'code_verifier',
+        'client_id',
+        'refresh_token',
+      ])
+
       const grantType = form.get('grant_type')
 
       if (grantType === 'authorization_code') {
@@ -291,6 +302,8 @@ export const OAuthRoutes = Layer.mergeAll(
       const form = yield* parseFormBody(request)
       const oauthService = yield* OAuthService
 
+      yield* refuseRepeated(form, ['token'])
+
       const tokenValue = form.get('token')
       if (!tokenValue) {
         return yield* errorResponse('invalid_request', 'Missing token')
@@ -305,9 +318,11 @@ export const OAuthRoutes = Layer.mergeAll(
         'RequestParseError',
         unreadableBody
       ),
-      Effect.catchTag('SqlError', () =>
-        errorResponse('server_error', 'An internal error occurred', 500)
-      )
+      Effect.catchTags({
+        OAuthError: (err) => errorResponse(err.error, err.error_description),
+        SqlError: () =>
+          errorResponse('server_error', 'An internal error occurred', 500),
+      })
     )
   )
 )
