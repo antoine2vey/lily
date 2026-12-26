@@ -242,14 +242,17 @@ jobs:
         run: bash scripts/test-lint-rules.sh
 
   integration:
-    name: Integration tests (${{ matrix.shard }}/5)
+    name: Integration tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: (needs.changes.outputs.api_db == 'true' || needs.changes.outputs.mcp_db == 'true') && needs.changes.outputs.pr_run == ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        # The name of the job and `--shard` read the count from this list.
+        # Only the first shard runs the MCP suite, so a change to the MCP alone
+        # starts one runner.
+        shard: ${{ fromJSON(needs.changes.outputs.api_db == 'true' && '[1, 2, 3, 4, 5, 6, 7, 8]' || '[1]') }}
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/lily_test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/lily_test
@@ -304,7 +307,7 @@ jobs:
         run: bun run --filter=@lily/db db:check-time-zones
       - name: Run integration tests
         if: needs.changes.outputs.api_db == 'true'
-        run: bun run test:integration --shard=${{ matrix.shard }}/5
+        run: bun run test:integration --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # One file, a few seconds: the MCP's OAuth store on Postgres.
       - name: Run MCP integration tests
         if: matrix.shard == 1 && needs.changes.outputs.mcp_db == 'true'
