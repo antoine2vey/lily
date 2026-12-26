@@ -33,10 +33,20 @@ jest.mock('@/hooks/useCarePlans', () => ({
   useCarePlans: jest.fn().mockReturnValue({ data: undefined }),
 }))
 
-// The plans section owns its own queries and mutations; it is covered by
-// CarePlanChecklistCard tests and stubbed here to keep this screen isolated.
+// The plans section and its step countdowns are covered by
+// CareScreen.plans.test.tsx and CarePlanChecklistCard tests, and stubbed here
+// to keep this screen isolated.
 jest.mock('@/screens/care/components/CarePlansSection', () => ({
   CarePlansSection: () => null,
+}))
+
+jest.mock('@/hooks/useCarePlanStepActions', () => ({
+  useCarePlanStepActions: () => ({
+    pendingStepIds: new Set<string>(),
+    pendingStartedAt: new Map<string, number>(),
+    toggleStep: jest.fn(),
+    undoStep: jest.fn(),
+  }),
 }))
 
 jest.mock('@/hooks/useSkipWaitingPreference', () => ({
@@ -211,6 +221,30 @@ describe('CareScreen', () => {
     expect(screen.getByText('Monstera')).toBeTruthy()
     expect(screen.getByText('Fern')).toBeTruthy()
     expect(screen.getByText('Cactus')).toBeTruthy()
+  })
+
+  it('mounts only the first cards of a long list', () => {
+    const overdue = Array.from({ length: 500 }, (_, i) => ({
+      id: `task-${i}`,
+      plantId: `plant-${i}`,
+      plantName: `Plant ${i}`,
+      plantImageUrl: null,
+      type: 'watering',
+      completed: false,
+      dueDate: mockFixedDate(2024, 1, 1),
+      dueDayOffset: -3,
+    }))
+    mockedUseCareTasks.mockReturnValue({
+      data: { overdue, today: [], upcoming: [] },
+      isLoading: false,
+    })
+
+    render(<CareScreen />)
+
+    expect(screen.getByText('500')).toBeTruthy()
+    expect(screen.getByText('Plant 0')).toBeTruthy()
+    expect(screen.queryByText('Plant 499')).toBeNull()
+    expect(screen.queryAllByText(/^Plant \d+$/).length).toBeLessThan(50)
   })
 
   it('completes a task immediately when skip waiting is enabled', () => {

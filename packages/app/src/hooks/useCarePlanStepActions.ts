@@ -1,6 +1,6 @@
 import { CARE_TASK_UNDO_TIMEOUT_MS } from '@lily/shared'
 import type { CarePlan, CarePlanStep } from '@lily/shared/care-plan'
-import { Option } from 'effect'
+import { DateTime, Option } from 'effect'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner-native'
@@ -14,6 +14,9 @@ import { useSkipWaitingPreference } from '@/hooks/useSkipWaitingPreference'
  * Step toggling shared by the Care tab and plant detail. Care-typed steps get
  * the same undo countdown as regular tasks (they write a care log); free-text
  * steps flip immediately, and completed steps toggle back to open.
+ *
+ * Unmounting clears the countdowns, so call it in a component that stays
+ * mounted while they run: the screen, not a row of a virtualized list.
  */
 export function useCarePlanStepActions() {
   const { t } = useTranslation('care')
@@ -25,6 +28,8 @@ export function useCarePlanStepActions() {
   const pendingTimeouts = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   )
+  /** When each pending step's countdown began, so an undo ring that mounts late resumes it. */
+  const pendingStartedAt = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     const timeouts = pendingTimeouts.current
@@ -36,6 +41,7 @@ export function useCarePlanStepActions() {
 
   const clearPending = useCallback((stepId: string) => {
     pendingTimeouts.current.delete(stepId)
+    pendingStartedAt.current.delete(stepId)
     setPendingStepIds((prev) => {
       const next = new Set(prev)
       next.delete(stepId)
@@ -69,6 +75,10 @@ export function useCarePlanStepActions() {
         return
       }
 
+      pendingStartedAt.current.set(
+        step.id,
+        DateTime.toEpochMillis(DateTime.nowUnsafe())
+      )
       setPendingStepIds((prev) => new Set(prev).add(step.id))
       const timeoutId = setTimeout(() => {
         fireComplete(plan.id, step.id)
@@ -88,5 +98,12 @@ export function useCarePlanStepActions() {
     [clearPending]
   )
 
-  return { pendingStepIds, toggleStep, undoStep }
+  return {
+    pendingStepIds,
+    pendingStartedAt: pendingStartedAt.current,
+    toggleStep,
+    undoStep,
+  }
 }
+
+export type CarePlanStepActions = ReturnType<typeof useCarePlanStepActions>

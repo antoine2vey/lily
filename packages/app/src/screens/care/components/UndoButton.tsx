@@ -1,4 +1,5 @@
 import { CARE_TASK_UNDO_TIMEOUT_MS } from '@lily/shared'
+import { DateTime, Option, pipe } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Animated, Pressable, Text, View } from 'react-native'
@@ -12,9 +13,15 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect)
 
 interface UndoButtonProps {
   onUndo: () => void
+  /**
+   * When the countdown began, in epoch milliseconds. A button that mounts
+   * mid-countdown, such as a card scrolled back into view, starts its ring
+   * from the time left instead of from full.
+   */
+  startedAt?: number | undefined
 }
 
-export function UndoButton({ onUndo }: UndoButtonProps) {
+export function UndoButton({ onUndo, startedAt }: UndoButtonProps) {
   const { t } = useTranslation('care')
   const progress = useRef(new Animated.Value(1)).current
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 })
@@ -30,9 +37,22 @@ export function UndoButton({ onUndo }: UndoButtonProps) {
 
   useEffect(() => {
     if (perimeter > 0) {
+      const elapsed = pipe(
+        Option.fromNullishOr(startedAt),
+        Option.map((at) =>
+          Math.min(
+            Math.max(DateTime.toEpochMillis(DateTime.nowUnsafe()) - at, 0),
+            CARE_TASK_UNDO_TIMEOUT_MS
+          )
+        ),
+        Option.getOrElse(() => 0)
+      )
+      progress.setValue(
+        Math.max(1, (perimeter * elapsed) / CARE_TASK_UNDO_TIMEOUT_MS)
+      )
       Animated.timing(progress, {
         toValue: perimeter,
-        duration: CARE_TASK_UNDO_TIMEOUT_MS,
+        duration: CARE_TASK_UNDO_TIMEOUT_MS - elapsed,
         useNativeDriver: false,
       }).start()
     }
@@ -40,7 +60,7 @@ export function UndoButton({ onUndo }: UndoButtonProps) {
     return () => {
       progress.stopAnimation()
     }
-  }, [progress, perimeter])
+  }, [progress, perimeter, startedAt])
 
   return (
     <Pressable
