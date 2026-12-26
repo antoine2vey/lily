@@ -9,9 +9,12 @@ import { launchChrome } from './chrome'
 // Drives headless Chrome over CDP against the prerendered build (`preview`), in English and in French. It fails
 // when the invite view that replaces the skeleton shifts the layout, moves the top edge of the card or widens the
 // page, when the skeleton is not about as tall as the plain invite preview, and when the consent banner covers the
-// open button. It answers the invite preview call itself, so no run reaches the API.
+// open button. It answers the invite preview call itself, so no run reaches the API. It also serves the page once
+// in pieces, and fails when the page paints before all of them are there and shifts as the rest arrives.
 
 const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const CANOPY = 'Probe canopy'
 const LONG_CANOPY =
@@ -110,13 +113,15 @@ const SWEEP: ReadonlyArray<Case> = [
   ),
 ]
 
+const PLAIN: Case = {
+  name: 'invite preview',
+  answer: { status: 200, body: { canopyName: CANOPY, inviterName: 'Sam' } },
+  heading: () => CANOPY,
+  skeletonTwin: true,
+}
+
 const CASES: ReadonlyArray<Case> = [
-  {
-    name: 'invite preview',
-    answer: { status: 200, body: { canopyName: CANOPY, inviterName: 'Sam' } },
-    heading: () => CANOPY,
-    skeletonTwin: true,
-  },
+  PLAIN,
   {
     name: 'invite preview, two-line canopy name',
     answer: {
@@ -233,6 +238,60 @@ const CORS = [
   { name: 'content-type', value: 'application/json' },
 ]
 
+// Over a network the page arrives in pieces, and a browser paints what it has parsed. A banner that hangs from the
+// bottom of the viewport then grows upward, and centred copy moves as its line fills (#628). The preview's answer
+// crosses Docker's 1500-byte bridge in several packets, and whether Chrome paints between two of them is left to
+// chance. So this server sends the page in pieces of PIECE_BYTES, which cut the banner, the copy and the store
+// buttons, and leaves a few frames between two pieces. It passes every other request on to the preview.
+const PIECE_BYTES = 256
+const PIECE_PAUSE_MS = 40
+const IN_PIECES = '/join/in-pieces'
+const page = new Uint8Array(
+  await (await fetch(`${base}/join/abc`)).arrayBuffer()
+)
+const CONTENT_TYPE = 'content-type'
+const piecewise = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
+  fetch: async (request) => {
+    const { pathname, search } = new URL(request.url)
+    if (pathname !== IN_PIECES) {
+      const passed = await fetch(`${base}${pathname}${search}`)
+      return new Response(passed.body, {
+        status: passed.status,
+        headers: {
+          [CONTENT_TYPE]: Option.getOrElse(
+            Option.fromNullishOr(passed.headers.get(CONTENT_TYPE)),
+            () => 'application/octet-stream'
+          ),
+        },
+      })
+    }
+    return new Response(
+      new ReadableStream({
+        start: async (controller) => {
+          for (const at of Array.range(
+            0,
+            Math.ceil(page.length / PIECE_BYTES) - 1
+          )) {
+            controller.enqueue(
+              page.slice(at * PIECE_BYTES, (at + 1) * PIECE_BYTES)
+            )
+            await sleep(PIECE_PAUSE_MS)
+          }
+          controller.close()
+        },
+      }),
+      {
+        headers: {
+          [CONTENT_TYPE]: 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      }
+    )
+  },
+})
+
 const JOIN_INVITE = 'packages/web/src/components/site/JoinInvite.tsx'
 const FIXES = {
   font: 'The page drew another font than the run forced. Load Space Grotesk only through the font-display: optional faces in packages/web/src/styles.css, and list "Space Grotesk Fallback" next to every "Space Grotesk Variable".',
@@ -245,12 +304,12 @@ const FIXES = {
   button:
     'Render the open link to lily://join/<token> (appLink in packages/web/src/lib/canopy-invite.ts) in every invite preview.',
   desktopClamp: `Clamp the inviter line and the canopy name below sm only (sm:line-clamp-none in ${JOIN_INVITE}).`,
+  pieces:
+    'The page painted before all of it had arrived. Keep the rel="expect" link in the head of packages/web/src/routes/__root.tsx, and its marker after everything the join page shows.',
   banner: `Bring the open button back above the consent banner. In ${JOIN_INVITE} the button follows the canopy name, each line above it is clamped below sm and the card offset is smaller below sm. packages/web/src/components/site/site.css tightens the banner up to 480px wide. Restore whichever of these the change undid, and add no unclamped line above the button (#284, #321).`,
 } as const
 type Problem = keyof typeof FIXES
 const problem = (kind: Problem, detail: string) => ({ kind, detail })
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // Records every layout shift, and the box of the card in the first frame after the HTML has been parsed, while it
 // still holds the skeleton. Frames count from that one: a page that loads slowly draws frames with no card, or
@@ -384,6 +443,19 @@ const measure = async (
       userAgent,
       acceptLanguage: language,
     })
+    const settled = async () => {
+      await until(
+        'the invite view',
+        `document.querySelector('main h1') !== null`
+      )
+      // The consent banner and its settings link mount after hydration, and a shift is reported with the next frame.
+      await until(
+        'hydration',
+        `document.querySelector('.m-consent-settings') !== null`
+      )
+      await evaluate(TWO_FRAMES)
+      await sleep(300)
+    }
     // How many lines each sweep text takes unclamped on this phone, and the counts a run has measured.
     const wraps = new Map<string, string>()
     const measured = new Set<string>()
@@ -407,17 +479,7 @@ const measure = async (
         )
         await send('Page.navigate', { url: `${base}/join/abc` })
         try {
-          await until(
-            'the invite view',
-            `document.querySelector('main h1') !== null`
-          )
-          // The consent banner and its settings link mount after hydration, and a shift is reported with the next frame.
-          await until(
-            'hydration',
-            `document.querySelector('.m-consent-settings') !== null`
-          )
-          await evaluate(TWO_FRAMES)
-          await sleep(300)
+          await settled()
           const seen = await evaluate<{
             heading: string
             shifts: Array<number>
@@ -539,6 +601,30 @@ const measure = async (
       report.push(
         `     skipped ${skipped} sweep texts that wrap like one measured above (${language}, ${viewport.name}, ${font.name})`
       )
+    // The server is another origin, which has no stored choice, so the banner shows.
+    const name = `${language}, page sent in pieces, ${viewport.name}, no stored choice, ${font.name}`
+    answer = PLAIN.answer
+    await send('Page.navigate', { url: `${piecewise.url.origin}${IN_PIECES}` })
+    try {
+      await settled()
+      const cls = Array.reduce(
+        await evaluate<ReadonlyArray<number>>('window.joinShifts'),
+        0,
+        (sum, v) => sum + v
+      )
+      if (cls !== 0) {
+        failed = true
+        found.add('pieces')
+      }
+      report.push(
+        `${cls === 0 ? 'ok  ' : 'FAIL'} ${name}${cls === 0 ? '' : `\n     layout shift ${cls.toFixed(4)} (want 0)`}`
+      )
+    } catch (error) {
+      failed = true
+      report.push(
+        `FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
   } catch (error) {
     failed = true
     report.push(
