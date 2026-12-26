@@ -86,7 +86,14 @@ export const consumer = <E>(
 })
 
 export interface RelayConfig {
-  readonly pollEvery: Duration.Duration
+  /**
+   * The longest the relay sleeps between passes. It sleeps until the next row
+   * is due, so this only bounds the wait for a row appended without a wake,
+   * such as one appended by another process.
+   */
+  readonly maxIdle: Duration.Duration
+  /** The shortest sleep, so rows another relay holds are not polled in a loop. */
+  readonly minIdle: Duration.Duration
   /** How long a claimed row is hidden from other relays. */
   readonly lease: Duration.Duration
   readonly batch: number
@@ -95,7 +102,8 @@ export interface RelayConfig {
 }
 
 export const defaultRelayConfig: RelayConfig = {
-  pollEvery: Duration.seconds(5),
+  maxIdle: Duration.minutes(5),
+  minIdle: Duration.seconds(1),
   lease: Duration.seconds(30),
   batch: 50,
   maxAttempts: 8,
@@ -177,6 +185,38 @@ export const makeOutbox = (
         .where(inArray(outbox.id, ready))
         .returning()
     })
+
+    /**
+     * How long until the next claim can find a row: the earliest row not yet
+     * processed is due at its `available_at`, or at the end of its lease
+     * while a relay holds it (`greatest` skips a null `claimed_until`).
+     */
+    const untilNextDue = Effect.gen(function* () {
+      const now = yield* DateTime.now
+      const rows = yield* db
+        .select({
+          at: sql<Date | null>`min(greatest(${outbox.availableAt}, ${outbox.claimedUntil}))`.mapWith(
+            outbox.availableAt
+          ),
+        })
+        .from(outbox)
+        .where(isNull(outbox.processedAt))
+      return pipe(
+        Array.head(rows),
+        Option.flatMap((row) => Option.fromNullishOr(row.at)),
+        Option.match({
+          onNone: () => config.maxIdle,
+          onSome: (at) =>
+            Duration.clamp(
+              DateTime.distance(now, DateTime.fromDateUnsafe(at)),
+              {
+                minimum: config.minIdle,
+                maximum: config.maxIdle,
+              }
+            ),
+        })
+      )
+    }).pipe(Effect.withSpan('Outbox.untilNextDue'))
 
     const deliver = (row: OutboxRow, name: string) =>
       pipe(
@@ -320,14 +360,19 @@ export const makeOutbox = (
         return Array.length(revived)
       }),
     })
-    return { service, wakes, config }
+    return { service, wakes, config, untilNextDue }
   })
+
+/** The sleep after a failed `untilNextDue`, the interval the relay used to poll at. */
+const AFTER_FAILED_LOOKUP = Duration.seconds(5)
 
 /**
  * The outbox and its relay: one fiber per process that delivers on `wake` and
- * otherwise every `pollEvery`. A crash between a producer's commit and the
- * delivery loses nothing; the row is picked up by the next pass of any relay
- * once its lease has run out.
+ * otherwise when the next row is due, at most `maxIdle` apart. Every append
+ * through `transact` wakes the relay, so an idle relay costs one claim and one
+ * lookup per `maxIdle`. A crash between a producer's commit and the delivery
+ * loses nothing; the row is picked up by the next pass of any relay once its
+ * lease has run out.
  */
 export const OutboxLive = (
   consumers: ReadonlyArray<Consumer>,
@@ -336,7 +381,10 @@ export const OutboxLive = (
   Layer.effect(
     Outbox,
     Effect.gen(function* () {
-      const { service, wakes, config } = yield* makeOutbox(consumers, overrides)
+      const { service, wakes, config, untilNextDue } = yield* makeOutbox(
+        consumers,
+        overrides
+      )
       const pass = service.drain.pipe(
         Effect.repeat({ while: (claimed) => claimed >= config.batch }),
         Effect.catchCause((cause) =>
@@ -349,7 +397,16 @@ export const OutboxLive = (
         Effect.forever(
           pass.pipe(
             Effect.andThen(
-              Effect.race(Queue.take(wakes), Effect.sleep(config.pollEvery))
+              untilNextDue.pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logError('[outbox] Next due lookup failed', {
+                    cause: Cause.pretty(cause),
+                  }).pipe(Effect.as(AFTER_FAILED_LOOKUP))
+                )
+              )
+            ),
+            Effect.flatMap((idle) =>
+              Effect.race(Queue.take(wakes), Effect.sleep(idle))
             )
           )
         )
