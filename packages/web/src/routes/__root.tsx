@@ -50,6 +50,15 @@ export const Route = createRootRoute({
   component: RootDocument,
 })
 
+// A document that arrives in pieces is painted half-parsed. The consent banner hangs from the bottom of the viewport,
+// so it grew upward as its text and its buttons arrived, and centred copy moved as its line filled (#628). The head
+// link holds the first paint until the parser has inserted the marker. It follows the banner, which is the first
+// thing in the body. A page that is one file for every language is centred copy throughout and a few kilobytes, so
+// there the marker comes last. A browser without rel=expect paints as before.
+const PAINT_FROM = 'paint-from'
+
+const PaintFrom = () => <span id={PAINT_FROM} hidden />
+
 const useAnalytics = () =>
   useEffect(
     () =>
@@ -86,8 +95,10 @@ function RootDocument() {
   return (
     <Html page={page}>
       <ConsentBanner page={page} />
+      {page._tag !== 'Prerendered' && <PaintFrom />}
       <Outlet />
       {page._tag !== 'Locale' && <ConsentSettings />}
+      {page._tag === 'Prerendered' && <PaintFrom />}
     </Html>
   )
 }
@@ -96,6 +107,7 @@ function Html({ page, children }: { page: PageLanguage; children: ReactNode }) {
   return (
     <html lang={usePageLocale(page)} suppressHydrationWarning>
       <head>
+        <link rel="expect" href={`#${PAINT_FROM}`} blocking="render" />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static theme script, runs before paint to avoid a flash */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static consent script, runs before paint so a stored choice hides the prerendered banner */}

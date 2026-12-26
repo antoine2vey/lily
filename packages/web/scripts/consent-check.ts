@@ -5,7 +5,8 @@ import { launchChrome, pageClock } from './chrome'
 
 // usage: bun scripts/consent-check.ts [base=http://127.0.0.1:8088]
 // Drives headless Chrome over CDP against the prerendered build (`preview`) and fails when the site contacts Google
-// or holds a Google Analytics cookie without consent. It needs network access to Google for the Accept steps.
+// or holds a Google Analytics cookie without consent. It needs network access to Google for the Accept steps. It
+// answers the invite preview call of the join page itself, so no run reaches the API.
 
 const [base = 'http://127.0.0.1:8088'] = process.argv.slice(2)
 // The tag loads from an idle callback with a 5 s timeout, so a quiet page has settled once its clock has run this far.
@@ -16,6 +17,14 @@ const SETTLE_MS = 6500
 const LOADED_MS = 2 * SETTLE_MS
 // Every page bundle is held until the prerendered page has painted this many frames, so no load hydrates before the paint probe has seen it.
 const PRERENDERED_FRAMES = 10
+const PREVIEW = 'canopy-invites/preview'
+// The join page steps only read the banner, so the invite is one the API does not know.
+const CORS = [
+  { name: 'access-control-allow-origin', value: '*' },
+  { name: 'access-control-allow-headers', value: 'content-type' },
+  { name: 'access-control-allow-methods', value: 'POST' },
+  { name: 'content-type', value: 'application/json' },
+]
 const GOOGLE =
   /(^|\.)(googletagmanager\.com|google-analytics\.com|analytics\.google\.com|doubleclick\.net)$/
 
@@ -23,7 +32,7 @@ const ANALYTICS = 'packages/web/src/lib/analytics.ts'
 const FIXES = {
   html: `Keep every Google Analytics host out of the prerendered HTML. ${ANALYTICS} is the only path that loads it, after the visitor accepts.`,
   leak: `Nothing may contact Google or keep a _ga cookie before Accept or after Refuse. Load Google only through setAnalytics in ${ANALYTICS}, and add no preconnect, tag or cookie for it elsewhere.`,
-  missing: `Accept must load Google Analytics from the idle callback after load in ${ANALYTICS}. If the code is unchanged, this machine cannot reach Google.`,
+  missing: `Accept must load Google Analytics from the idle callback after load in ${ANALYTICS}. If the code is unchanged, this machine did not reach Google: a download that failed is listed under its step with the network error. net::ERR_NETWORK_CHANGED means an interface changed address meanwhile, as one does for 2 s after a container starts on Linux. packages/web/scripts/serve-dist.sh waits that out, so start no other container during the check.`,
   banner:
     'The prerendered banner shows only under <html data-consent="ask">, which CONSENT_SCRIPT in packages/web/src/lib/consent.ts writes before the first paint and a rule in packages/web/src/components/site/site.css reads. A hydrated banner carries data-live and always shows. Fix the link of that chain the failing step names.',
   painted:
@@ -52,6 +61,9 @@ await new Promise((resolve) => socket.addEventListener('open', resolve))
 let nextId = 0
 const pending = new Map<number, (result: unknown) => void>()
 let requests: Array<string> = []
+// The network error of each Google request that failed on its own, by request id. A hit this check drops is not one.
+const sent = new Map<string, string>()
+const lost = new Map<string, string>()
 let bundles: 'held' | 'blocked' = 'held'
 const send = <T>(method: string, params: object = {}): Promise<T> =>
   new Promise((resolve) => {
@@ -65,19 +77,49 @@ socket.addEventListener('message', (event) => {
     id?: number
     result?: unknown
     method?: string
-    params?: { requestId?: string; request?: { url: string } }
+    params?: {
+      requestId?: string
+      request?: { url: string; method?: string }
+      errorText?: string
+      blockedReason?: string
+    }
   }
   if (message.id !== undefined) pending.get(message.id)?.(message.result)
   clock.onMessage(message.method)
-  if (message.method === 'Network.requestWillBeSent' && message.params?.request)
+  if (
+    message.method === 'Network.requestWillBeSent' &&
+    message.params?.request &&
+    message.params.requestId
+  ) {
     requests.push(message.params.request.url)
-  if (message.method === 'Fetch.requestPaused' && message.params?.requestId)
-    void (message.params.request?.url.includes('/g/collect')
-      ? send('Fetch.failRequest', {
-          requestId: message.params.requestId,
-          errorReason: 'BlockedByClient',
-        })
-      : onBundle(message.params.requestId))
+    sent.set(message.params.requestId, message.params.request.url)
+  }
+  if (
+    message.method === 'Network.loadingFailed' &&
+    message.params?.requestId &&
+    message.params.blockedReason !== 'inspector'
+  )
+    Option.map(
+      Option.fromNullishOr(sent.get(message.params.requestId)),
+      (url) => lost.set(url, message.params?.errorText ?? 'failed')
+    )
+  if (message.method === 'Fetch.requestPaused' && message.params?.requestId) {
+    const { requestId, request } = message.params
+    if (request?.url.includes(PREVIEW)) {
+      const preflight = request.method === 'OPTIONS'
+      void send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: preflight ? 204 : 404,
+        responseHeaders: CORS,
+        body: preflight ? '' : btoa('{}'),
+      })
+    } else if (request?.url.includes('/g/collect'))
+      void send('Fetch.failRequest', {
+        requestId,
+        errorReason: 'BlockedByClient',
+      })
+    else void onBundle(requestId)
+  }
 })
 
 const evaluate = async <T>(expression: string): Promise<T> =>
@@ -177,10 +219,19 @@ const step = async (
   console.log(
     `${ok ? 'ok  ' : 'FAIL'} ${name}\n     banner=${seen.banner} (want ${expected.banner})  google requests=${seen.google.length} (want ${expected.google ? 'some' : 'none'})  _ga cookies=[${seen.cookies.join(', ')}] (want ${expected.cookies ? 'some' : 'none'})`
   )
-  for (const url of Array.dedupe(
-    Array.map(seen.google, (u) => u.split('?')[0])
+  for (const url of Array.dedupeWith(
+    seen.google,
+    (a, b) => a.split('?')[0] === b.split('?')[0]
   ))
-    console.log(`     -> ${url}`)
+    console.log(
+      `     -> ${url.split('?')[0]}${Option.match(
+        Option.fromNullishOr(lost.get(url)),
+        {
+          onNone: () => '',
+          onSome: (error) => `  the download failed: ${error}`,
+        }
+      )}`
+    )
 }
 
 const neverPainted = async (name: string) => {
@@ -201,7 +252,11 @@ try {
   await send('Network.setCacheDisabled', { cacheDisabled: true })
   // A hit is still seen on the Network domain, then dropped before it reaches the production property.
   await send('Fetch.enable', {
-    patterns: [{ urlPattern: '*/assets/*.js' }, { urlPattern: '*/g/collect*' }],
+    patterns: [
+      { urlPattern: '*/assets/*.js' },
+      { urlPattern: '*/g/collect*' },
+      { urlPattern: `*${PREVIEW}*` },
+    ],
   })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PAINT_PROBE })
 
