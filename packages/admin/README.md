@@ -24,7 +24,7 @@ Run these from the repository root.
 bun run --filter=@lily/admin dev       # http://localhost:5173
 bun run --filter=@lily/admin build     # tsc, then vite build into dist
 bun run --filter=@lily/admin preview   # serve the production build
-bun run --filter=@lily/admin tsc
+bunx turbo run tsc --filter=@lily/admin
 bun run --filter=@lily/admin lint      # lint:fix to apply fixes
 ```
 

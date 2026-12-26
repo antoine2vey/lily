@@ -133,3 +133,4 @@ gcs-google-credentials.json
 private-docs/
 # Local audit trails and agent run artifacts
 .audit/
+.agent-evals/

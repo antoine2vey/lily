@@ -27,7 +27,7 @@ Set up the local stack with the Quickstart in the [root README](../../README.md#
 | --- | --- |
 | `bun run --filter=@lily/api dev` | Starts the server on port 3000 and restarts it on every change |
 | `bun run --filter=@lily/api start` | Starts the server once |
-| `bun run --filter=@lily/api tsc` | Typecheck |
+| `bunx turbo run tsc --filter=@lily/api` | Typecheck |
 | `bun run --filter=@lily/api test` | Unit tests with Vitest |
 | `bun run test:integration` | Integration tests against the test database |
 | `bun run --filter=@lily/api lint` | Biome check |

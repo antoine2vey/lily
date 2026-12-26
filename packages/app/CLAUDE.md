@@ -11,7 +11,7 @@ Run every command from the monorepo root.
 | `bun run --filter=@lily/app start` | Starts Metro for an installed dev client |
 | `bun run --filter=@lily/app ios` | Builds the native iOS project, installs the dev client on a simulator and starts Metro |
 | `bun run --filter=@lily/app android` | The same for Android |
-| `bun run --filter=@lily/app tsc` | Typecheck |
+| `bunx turbo run tsc --filter=@lily/app` | Typecheck |
 | `bun run --filter=@lily/app test` | Jest with `jest.config.js`. Plain `bun test` runs Bun's own runner, which skips that config and its mocks |
 | `bun run --filter=@lily/app lint` | Biome. `lint:fix` writes the fixes |
 | `bun run --filter=@lily/app screenshots` | Captures and composes the store screenshots. See `scripts/screenshots/README.md` |

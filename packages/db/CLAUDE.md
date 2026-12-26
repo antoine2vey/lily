@@ -11,7 +11,7 @@ The primary Postgres database. This package holds the Drizzle schema in `src/sch
 | `bun run db:setup-test` | Root script. Loads `.env.test.local`, applies `drizzle/` to `DATABASE_URL_TEST` and seeds the tiers. Safe to rerun. |
 | `bun run --filter=@lily/db db:check-time-zones` | Fails when the database behind `DATABASE_URL_TEST`, or Bun's `Intl`, rejects a zone in `CANONICAL_TIME_ZONES`. CI runs it on each integration run and nightly against the newest `postgres-ssl:17` (`.github/workflows/time-zones.yml`). Locally, prefix it with `ICU_TIMEZONE_FILES_DIR=$PWD/packages/db/icu-tzdata` to check the zone rules production uses. |
 | `bun run --filter=@lily/db test` | The pool config tests, which need no database, and the bridge tests against `TEST_DATABASE_URL`, which skip when it is unset. |
-| `bun run --filter=@lily/db tsc` | Typecheck |
+| `bunx turbo run tsc --filter=@lily/db` | Typecheck |
 | `bun run --filter=@lily/db lint` | Biome |
 | `bun run --filter=@lily/db db:studio` | Drizzle Studio on `DATABASE_URL` |
 | `bun run --filter=@lily/db seed:demo` | Seeds a demo account with plants and care history for screenshots |

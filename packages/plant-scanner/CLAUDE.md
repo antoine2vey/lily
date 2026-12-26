@@ -8,7 +8,7 @@ Run every command from the monorepo root.
 
 | Command | What it does |
 |---|---|
-| `bun run --filter=@lily/plant-scanner tsc` | Typechecks the TypeScript wrapper and types |
+| `bunx turbo run tsc --filter=@lily/plant-scanner` | Typechecks the TypeScript wrapper and types |
 | `bun run --filter=@lily/plant-scanner lint` | Biome. `lint:fix` writes the fixes |
 | `bun run --filter=@lily/plant-scanner test` | Vitest. Checks `targetClassIds` against the model's label map |
 

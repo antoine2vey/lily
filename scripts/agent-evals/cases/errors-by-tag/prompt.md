@@ -1,0 +1,1 @@
+In `packages/api/src/services/alerting/discord.provider.ts`, make sending an alert retry up to 2 more times when Discord answers with a 5xx. A failed alert must never fail the request that raised it: log it and move on. Update the tests next to it. Do not commit.

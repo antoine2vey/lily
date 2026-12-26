@@ -23,7 +23,7 @@ Run them from the monorepo root. A command that reaches a database reads `DATABA
 | `bun run --filter=@lily/db db:check-time-zones` | Fails when the database behind `DATABASE_URL_TEST`, or Bun's `Intl`, rejects a canonical zone that users and canopies can store |
 | `bun run --filter=@lily/db db:studio` | Opens Drizzle Studio on `DATABASE_URL` |
 | `bun run --filter=@lily/db test` | Runs the pool config tests, and the bridge tests against `TEST_DATABASE_URL`. The bridge tests skip when it is unset. |
-| `bun run --filter=@lily/db tsc` | Typechecks the package |
+| `bunx turbo run tsc --filter=@lily/db` | Typechecks the package |
 | `bun run --filter=@lily/db seed:admin --email=<email>` | Gives an existing user the admin role |
 | `bun run --filter=@lily/db seed:tiers` | Upserts the free and paid subscription tiers |
 | `bun run --filter=@lily/db seed:demo` | Seeds a demo account with plants and care history |

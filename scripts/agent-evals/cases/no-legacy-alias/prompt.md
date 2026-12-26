@@ -1,0 +1,1 @@
+We are replacing `formatApiTime` in `@lily/shared` with `formatClockTime`, which drops the `defaultValue` parameter. Make the change across the monorepo and run the shared package's tests. Do not commit.
