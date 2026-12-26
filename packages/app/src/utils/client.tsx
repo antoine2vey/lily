@@ -712,28 +712,6 @@ export function getApiResultData<T>(
 }
 
 /**
- * Get the error from an ApiResult, or undefined if it's a Right
- */
-export function getApiResultError(
-  result: ApiResult<unknown> | undefined
-): ApiFailure | undefined {
-  if (!result) return undefined
-  return Result.match(result, {
-    onFailure: (error) => error,
-    onSuccess: () => undefined,
-  })
-}
-
-/**
- * Check if an ApiResult is an error (Left)
- */
-export function isApiResultError<T>(
-  result: ApiResult<T> | undefined
-): result is Result.Failure<T, ApiFailure> {
-  return result !== undefined && Result.isFailure(result)
-}
-
-/**
  * Run an API effect: resolves the success value, throws the typed ApiFailure.
  */
 export async function apiEffectRunner<
@@ -746,6 +724,24 @@ export async function apiEffectRunner<
 ): Promise<GetCleanSuccessType<X, Y>> {
   const result = await runApiEffect(section, method, params)
   return unwrapApiResult(result)
+}
+
+/**
+ * Query function for a cached API read: resolves a successful `ApiResult`
+ * and throws the `ApiFailure`. React Query keeps the last success in the
+ * cache when a query function throws, so a failed refetch reports an error
+ * instead of replacing the data. Every query on a key must fetch with this:
+ * a failure that one of them resolves as data wipes the key for all of them.
+ */
+export async function queryApiEffect<
+  X extends keyof Client,
+  Y extends keyof Client[X],
+>(
+  section: X,
+  method: Y,
+  params: GetRequestParams<X, Y>
+): Promise<ApiResult<GetCleanSuccessType<X, Y>>> {
+  return Result.succeed(await apiEffectRunner(section, method, params))
 }
 
 /**
@@ -839,30 +835,37 @@ export function useEffectQuery<
   method: Y,
   params: GetRequestParams<X, Y>,
   useQueryParams?: Omit<
-    UseQueryOptions<ApiResult<GetCleanSuccessType<X, Y>>, never>,
+    UseQueryOptions<ApiResult<GetCleanSuccessType<X, Y>>, ApiFailure>,
     'queryKey' | 'queryFn'
   >
 ) {
-  const query = useQuery({
+  const query = useQuery<ApiResult<GetCleanSuccessType<X, Y>>, ApiFailure>({
     queryKey: effectQueryKey(section, method, params),
-    queryFn: () => runApiEffect(section, method, params),
+    queryFn: () => queryApiEffect(section, method, params),
+    // A failure used to resolve as data, so it never retried. Keep that.
+    retry: false,
     ...useQueryParams,
   })
 
-  // Unwrap the Either for convenience - maintains backwards compatibility
-  const unwrappedData = getApiResultData(query.data)
-  const apiError = getApiResultError(query.data)
+  // React Query clears the error when a fetch succeeds, so this is the
+  // failure of the last fetch. The data is still the last success.
+  const failure = Option.fromNullishOr(query.error)
+  const result: ApiResult<GetCleanSuccessType<X, Y>> | undefined = Option.match(
+    failure,
+    {
+      onNone: () => query.data,
+      onSome: (error) => Result.fail(error),
+    }
+  )
 
   return {
     ...query,
-    // Override data with unwrapped value for backwards compatibility
-    data: unwrappedData,
-    // Expose the raw Either result for typed error handling
-    result: query.data,
-    // Expose any API error from the Either
-    apiError,
-    // Whether the result is an API error (Left)
-    isApiError: isApiResultError(query.data),
+    // The last success, kept when a refetch fails
+    data: getApiResultData(query.data),
+    // The outcome of the last fetch, for typed error handling
+    result,
+    apiError: Option.getOrUndefined(failure),
+    isApiError: Option.isSome(failure),
   }
 }
 
