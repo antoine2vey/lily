@@ -42,7 +42,7 @@ Run them from the monorepo root.
 
 | Command | What it does |
 | --- | --- |
-| `bun run --filter=@lily/plant-scanner tsc` | Typecheck |
+| `bunx turbo run tsc --filter=@lily/plant-scanner` | Typecheck |
 | `bun run --filter=@lily/plant-scanner lint` | Biome. `lint:fix` applies the fixes |
 | `bun run --filter=@lily/plant-scanner test` | Vitest |
 

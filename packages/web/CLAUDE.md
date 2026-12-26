@@ -13,7 +13,7 @@ Run every command from the monorepo root.
 | `bun packages/web/scripts/blog-check.ts --strict --verbose` | The blog gate on its own |
 | `bun run --filter=@lily/web preview` | Serves `dist/client` with the production nginx config in Docker on port 8088 |
 | `bun run --filter=@lily/web test` | Runs `scripts/markdown.test.ts`, which checks the HTML to markdown conversion, and `vite.config.test.ts`, which starts the Vite preview server the way the prerender does and fails when the URL the prerender fetches names another host than the address the server listens on |
-| `bun run --filter=@lily/web tsc` | Typecheck, which also checks that `fr.ts` matches `en.ts` |
+| `bunx turbo run tsc --filter=@lily/web` | Typecheck, which also checks that `fr.ts` matches `en.ts` |
 | `bun run --filter=@lily/web lint` | Biome |
 | `bun packages/web/scripts/seo-check.ts packages/web/dist/client --baseline <old dist>` | Diffs URLs, canonical, hreflang, og, robots and JSON-LD types against an earlier build |
 | `bun packages/web/scripts/page-bytes.ts` | Checks the gzipped JS and CSS that each page in its `PAGES` sample loads up front, and the number of scripts, against the budgets at the top of the script. Other pages are not measured. Run it after `build`. CI runs it from `scripts/check-bundle-sizes.sh` |

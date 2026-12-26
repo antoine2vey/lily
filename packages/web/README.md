@@ -32,7 +32,7 @@ Run these from the repository root.
 bun run --filter=@lily/web dev        # http://localhost:3001
 bun run --filter=@lily/web build      # prerender to dist/client, then SEO lint and blog gate
 bun run --filter=@lily/web preview    # serve dist/client with the production nginx config on :8088
-bun run --filter=@lily/web tsc
+bunx turbo run tsc --filter=@lily/web
 bun run --filter=@lily/web lint
 ```
 

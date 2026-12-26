@@ -80,7 +80,7 @@ Run these from the repository root.
 bun run --filter=@lily/mcp dev      # watch mode on port 3001
 bun run --filter=@lily/mcp start    # the same server without watch mode
 bun run --filter=@lily/mcp test     # vitest
-bun run --filter=@lily/mcp tsc
+bunx turbo run tsc --filter=@lily/mcp
 bun run --filter=@lily/mcp lint     # lint:fix to apply fixes
 
 docker build -f Dockerfile.mcp -t lily-mcp .

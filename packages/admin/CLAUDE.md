@@ -10,7 +10,7 @@ Run every command from the monorepo root.
 |---|---|
 | `bun run --filter=@lily/admin dev` | Vite dev server on port 5173 |
 | `bun run --filter=@lily/admin build` | Typecheck, then a production build into `dist` |
-| `bun run --filter=@lily/admin tsc` | Typecheck |
+| `bunx turbo run tsc --filter=@lily/admin` | Typecheck |
 | `bun run --filter=@lily/admin lint` | Biome |
 
 ## Layout

@@ -38,7 +38,7 @@ Run them from the monorepo root. A command that reaches the database reads `KNOW
 | `bun run --filter=@lily/knowledge-db db:migrate` | Applies `drizzle/` with drizzle-kit |
 | `bun run --filter=@lily/knowledge-db db:studio` | Opens Drizzle Studio |
 | `bun run --filter=@lily/knowledge-db test` | Runs the migration journal test, and the `halfvec` round trip when `TEST_DATABASE_URL` is set |
-| `bun run --filter=@lily/knowledge-db tsc` | Typechecks the package |
+| `bunx turbo run tsc --filter=@lily/knowledge-db` | Typechecks the package |
 
 Keep each database on one of the two migration commands. [CLAUDE.md](CLAUDE.md) explains why, and why `db:push` and `db:generate` stay unused.
 
