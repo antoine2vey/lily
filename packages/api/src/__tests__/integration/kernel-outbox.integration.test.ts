@@ -516,6 +516,75 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)('Outbox - Integration', () => {
     ])
   })
 
+  describe('untilNextDue', () => {
+    /** The sleep the relay would take now, in seconds. */
+    const idleSeconds = (consumers: ReadonlyArray<Consumer>) =>
+      Effect.runPromise(
+        makeOutbox(consumers).pipe(
+          Effect.flatMap(({ untilNextDue }) => untilNextDue),
+          Effect.map(Duration.toSeconds),
+          Effect.provide(DbLive)
+        )
+      )
+
+    it('sleeps the longest idle when every row is processed', async () => {
+      const reminders = recorder('reminders')
+      await withOutbox([reminders.consumer], (outbox) =>
+        outbox
+          .append(care, [{ plantId: 'fern' }])
+          .pipe(Effect.andThen(outbox.drain))
+      )
+
+      expect(await idleSeconds([reminders.consumer])).toBe(5 * 60)
+    })
+
+    it('wakes when the backoff of a failed delivery ends', async () => {
+      const reminders = recorder('reminders')
+      reminders.state.failing = true
+      await withOutbox([reminders.consumer], (outbox) =>
+        outbox
+          .append(care, [{ plantId: 'fern' }])
+          .pipe(Effect.andThen(outbox.drain))
+      )
+
+      expect(await idleSeconds([reminders.consumer])).toBe(2)
+    })
+
+    it('wakes when the lease of a held row runs out', async () => {
+      const reminders = recorder('reminders')
+      await withOutbox([reminders.consumer], (outbox) =>
+        outbox.append(care, [{ plantId: 'fern' }])
+      )
+      // Another relay claimed the row and has not settled it.
+      await db
+        .update(schema.outbox)
+        .set({ claimedUntil: seconds(30), attempts: 1 })
+
+      expect(await idleSeconds([reminders.consumer])).toBe(30)
+    })
+
+    it('waits the shortest idle for a row that is already due', async () => {
+      const reminders = recorder('reminders')
+      await withOutbox([reminders.consumer], (outbox) =>
+        outbox.append(care, [{ plantId: 'fern' }])
+      )
+
+      expect(await idleSeconds([reminders.consumer])).toBe(1)
+    })
+
+    it('caps the sleep at the longest idle for a row due later', async () => {
+      const reminders = recorder('reminders')
+      await db.insert(schema.outbox).values({
+        topic: 'test-care',
+        event: { plantId: 'fern' },
+        pendingConsumers: ['reminders'],
+        availableAt: seconds(3600),
+      })
+
+      expect(await idleSeconds([reminders.consumer])).toBe(5 * 60)
+    })
+  })
+
   it('gives each row to one relay when two drain at the same time', async () => {
     const reminders = recorder('reminders')
     await withOutbox([reminders.consumer], (outbox) =>
