@@ -13,7 +13,17 @@ import {
   TOPIC_CATEGORY,
 } from '@lily/shared'
 import type { MetadataOf, NotificationStatus } from '@lily/shared/notification'
-import { and, eq, gte, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm'
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  sql,
+} from 'drizzle-orm'
 import { Array, Context, Effect, Layer, Option } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
 
@@ -80,6 +90,13 @@ export interface INotificationRepository {
   readonly hasNotificationIn: (
     window: NotificationWindow
   ) => Effect.Effect<boolean, SqlError>
+  /**
+   * The plants the user has a notification about in the window, in one query
+   * where `hasNotificationIn` would take one per plant.
+   */
+  readonly plantsNotifiedIn: (
+    window: Omit<NotificationWindow, 'plantId'>
+  ) => Effect.Effect<ReadonlySet<string>, SqlError>
 }
 
 export class NotificationRepository extends Context.Service<
@@ -230,6 +247,32 @@ export const NotificationRepositoryLive = Layer.effect(
             )
             .limit(1)
           return Array.isReadonlyArrayNonEmpty(rows)
+        }
+      ),
+
+      plantsNotifiedIn: Effect.fn('NotificationRepository.plantsNotifiedIn')(
+        function* (window: Omit<NotificationWindow, 'plantId'>) {
+          const { at, statuses } = COUNTING[window.counting]
+          const rows = yield* db
+            .selectDistinct({ plantId: notifications.plantId })
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.userId, window.userId),
+                window.topics === undefined
+                  ? undefined
+                  : inArray(notifications.type, [...window.topics]),
+                isNotNull(notifications.plantId),
+                inArray(notifications.status, [...statuses]),
+                gte(at, window.from),
+                window.until === undefined ? undefined : lt(at, window.until)
+              )
+            )
+          return new Set(
+            Array.getSomes(
+              Array.map(rows, (row) => Option.fromNullishOr(row.plantId))
+            )
+          )
         }
       ),
     }

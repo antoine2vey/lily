@@ -8,9 +8,29 @@ import {
 import {
   type INotificationRepository,
   NotificationRepository,
+  type NotificationWindow,
 } from '@lily/api/repositories/notification.repository'
 import { CARE_TOPICS } from '@lily/shared'
 import { Array, Effect, Layer, Option } from 'effect'
+
+const inWindow =
+  ({ userId, topics, plantId, counting, from, until }: NotificationWindow) =>
+  (n: MutableNotification) => {
+    const counted =
+      counting === 'sent'
+        ? { at: n.sentAt, statuses: ['sent'] }
+        : { at: n.createdAt, statuses: ['pending', 'queued', 'sent'] }
+    return (
+      n.userId === userId &&
+      (topics === undefined || Array.contains(topics, n.type)) &&
+      (plantId === undefined || n.plantId === plantId) &&
+      Array.contains(counted.statuses, n.status) &&
+      Option.exists(
+        Option.fromNullishOr(counted.at),
+        (at) => at >= from && (until === undefined || at < until)
+      )
+    )
+  }
 
 export const createMockNotificationRepository = (
   table: NotificationTable,
@@ -91,24 +111,20 @@ export const createMockNotificationRepository = (
         )
       }),
 
-    hasNotificationIn: ({ userId, topics, plantId, counting, from, until }) =>
-      Effect.sync(() =>
-        Array.some(notificationsState, (n) => {
-          const counted =
-            counting === 'sent'
-              ? { at: n.sentAt, statuses: ['sent'] }
-              : { at: n.createdAt, statuses: ['pending', 'queued', 'sent'] }
-          return (
-            n.userId === userId &&
-            (topics === undefined || Array.contains(topics, n.type)) &&
-            (plantId === undefined || n.plantId === plantId) &&
-            Array.contains(counted.statuses, n.status) &&
-            Option.exists(
-              Option.fromNullishOr(counted.at),
-              (at) => at >= from && (until === undefined || at < until)
+    hasNotificationIn: (window) =>
+      Effect.sync(() => Array.some(notificationsState, inWindow(window))),
+
+    plantsNotifiedIn: (window) =>
+      Effect.sync(
+        () =>
+          new Set(
+            Array.getSomes(
+              Array.map(
+                Array.filter(notificationsState, inWindow(window)),
+                (n) => Option.fromNullishOr(n.plantId)
+              )
             )
           )
-        })
       ),
   }
 

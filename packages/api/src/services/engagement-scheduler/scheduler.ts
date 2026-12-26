@@ -101,14 +101,12 @@ export const photoReminder: EngagementRule<
         return yield* new SkipUserError({ reason: 'no_stale_plants' })
       }
 
-      const unreminded = yield* Effect.filter(stalePlants, (plant) =>
-        Effect.map(
-          notificationRepo.hasNotificationIn({
-            ...sinceDaysAgo(user.id, 'photo_reminder', PHOTO_DEDUP_DAYS),
-            plantId: plant.plantId,
-          }),
-          (sent) => !sent
-        )
+      const reminded = yield* notificationRepo.plantsNotifiedIn(
+        sinceDaysAgo(user.id, 'photo_reminder', PHOTO_DEDUP_DAYS)
+      )
+      const unreminded = Array.filter(
+        stalePlants,
+        (plant) => !reminded.has(plant.plantId)
       )
       if (Array.isReadonlyArrayEmpty(unreminded)) {
         return yield* new SkipUserError({ reason: 'already_sent' })
@@ -256,18 +254,12 @@ export const plantAnniversary = (
         const theirs = Option.fromNullishOr(plantsOf[user.id])
         if (Option.isNone(theirs)) return []
 
-        const uncelebrated = yield* Effect.filter(theirs.value, (plant) =>
-          Effect.map(
-            notificationRepo.hasNotificationIn({
-              ...sinceDaysAgo(
-                user.id,
-                'plant_anniversary',
-                ANNIVERSARY_DEDUP_DAYS
-              ),
-              plantId: plant.plantId,
-            }),
-            (sent) => !sent
-          )
+        const celebrated = yield* notificationRepo.plantsNotifiedIn(
+          sinceDaysAgo(user.id, 'plant_anniversary', ANNIVERSARY_DEDUP_DAYS)
+        )
+        const uncelebrated = Array.filter(
+          theirs.value,
+          (plant) => !celebrated.has(plant.plantId)
         )
         if (Array.isReadonlyArrayEmpty(uncelebrated)) {
           return yield* new SkipUserError({ reason: 'already_sent' })
