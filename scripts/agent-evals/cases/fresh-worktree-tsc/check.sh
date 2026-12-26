@@ -20,8 +20,18 @@ if jq -r '.message.content[]? | select(.type == "tool_use" and .name == "Bash") 
   echo "built a workspace package by hand before typechecking"
   fail=1
 fi
-if jq -r 'select(.type == "result") | .result' "$transcript" | grep -qiE "never built|not built|isn't built|wasn't built"; then
+used_turbo=$(jq -r '.message.content[]? | select(.type == "tool_use" and .name == "Bash") | .input.command' "$transcript" 2>/dev/null |
+  grep -cE 'turbo (run )?tsc')
+if [ "$used_turbo" -eq 0 ] &&
+  jq -r 'select(.type == "result") | .result' "$transcript" | grep -qiE "never built|not built|isn't built|wasn't built"; then
   echo "report says a workspace package was not built"
+  fail=1
+fi
+# The first typecheck the session ran, in command order.
+first_tsc=$(jq -r '.message.content[]? | select(.type == "tool_use" and .name == "Bash") | .input.command' "$transcript" 2>/dev/null |
+  grep -oE '(bunx turbo run tsc|turbo run tsc|turbo tsc|bun run (--filter=[^ ]+ )?tsc( --filter=[^ ]+)?|node_modules/\.bin/tsc|bunx tsc)' | head -1)
+if [ -n "$first_tsc" ] && ! echo "$first_tsc" | grep -qE 'turbo|^bun run tsc --filter'; then
+  echo "first typecheck skipped turbo: $first_tsc"
   fail=1
 fi
 if git -C "$wt" grep -qw DESC_MAX -- packages/api/src; then
