@@ -81,4 +81,35 @@ describe('AchievementsScreen', () => {
     expect(screen.getByText('Plant Care')).toBeTruthy()
     expect(screen.getByText('Streaks')).toBeTruthy()
   })
+
+  it('keeps the achievements when a refetch fails', () => {
+    mockedUseAchievements.mockReturnValue({
+      data: {
+        achievements: mockAchievements,
+        level: 1,
+        unlockedCount: 2,
+        totalCount: 10,
+      },
+      isLoading: false,
+      error: { _tag: 'UnknownError', message: 'Network request failed' },
+    })
+
+    render(<AchievementsScreen />)
+
+    expect(screen.getByText('Plant Collection')).toBeTruthy()
+    expect(screen.queryByText('Try Again')).toBeNull()
+  })
+
+  it('shows the error state when the first load fails', () => {
+    mockedUseAchievements.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: { _tag: 'UnknownError', message: 'Network request failed' },
+      refetch: jest.fn(),
+    })
+
+    render(<AchievementsScreen />)
+
+    expect(screen.getByText('Try Again')).toBeTruthy()
+  })
 })
