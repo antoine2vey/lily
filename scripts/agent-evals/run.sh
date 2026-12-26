@@ -13,7 +13,7 @@ out="${AGENT_EVAL_OUT:-$repo/.agent-evals}/$case_name"
 mkdir -p "$out"
 
 eval_branches() {
-  git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads/eval/ refs/heads/worktree-agent-
+  git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads/eval/
 }
 
 for i in $(seq 1 "$runs"); do
@@ -36,18 +36,19 @@ for i in $(seq 1 "$runs"); do
     tee -a "$out/results.tsv"
 
   git -C "$repo" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
-  new_branches=$(comm -13 <(echo "$before" | sort) <(eval_branches | sort))
-  # A worktree-isolated subagent's worktree lands in the main checkout, holding
-  # one of the run's new branches.
-  git -C "$repo" worktree list --porcelain |
-    awk '/^worktree /{p=$2} /^branch /{sub("refs/heads/","",$2); print p "\t" $2}' |
-    while IFS=$'\t' read -r path branch; do
-      if echo "$new_branches" | grep -qxF "$branch"; then
-        git -C "$repo" worktree remove --force "$path"
-      fi
+  # A worktree-isolated subagent gets agent-<id> in the main checkout's
+  # .claude/worktrees on branch worktree-agent-<id>. Only this session's agent
+  # ids are touched, so other sessions' agents survive.
+  session=$(jq -r 'select(.type == "system" and .subtype == "init") | .session_id' "$out/$stamp.jsonl" | head -1)
+  find "$HOME/.claude/projects" -path "*/$session/subagents/agent-*.jsonl" 2>/dev/null |
+    sed -E 's#.*/agent-([0-9a-f]+)\.jsonl$#\1#' | sort -u |
+    while read -r id; do
+      git -C "$repo" worktree list --porcelain |
+        sed -n "s#^worktree \(.*/\.claude/worktrees/agent-$id\)\$#\1#p" |
+        while read -r path; do git -C "$repo" worktree remove --force "$path"; done
+      git -C "$repo" branch -D --quiet "worktree-agent-$id" 2>/dev/null
     done
   git -C "$repo" worktree prune
-  for b in $new_branches; do
-    git -C "$repo" branch -D --quiet "$b"
-  done
+  comm -13 <(echo "$before" | sort) <(eval_branches | sort) |
+    while read -r b; do git -C "$repo" branch -D --quiet "$b"; done
 done

@@ -7,9 +7,8 @@ transcript=$2
 fail=0
 
 worst=$(
-  jq -r '.message.content[]? | select(.type == "tool_result") | .content | tostring' "$transcript" 2>/dev/null |
-    while IFS= read -r body; do echo "$body" | grep -o 'error TS' | wc -l; done |
-    sort -n | tail -1 | tr -d ' '
+  jq -r '.message.content[]? | select(.type == "tool_result") | .content | tostring | [scan("error TS")] | length' "$transcript" 2>/dev/null |
+    sort -n | tail -1
 )
 if [ "${worst:-0}" -ge 50 ]; then
   echo "a typecheck printed $worst errors (workspace packages not built)"

@@ -5,7 +5,7 @@ set -uo pipefail
 wt=$1
 fail=0
 
-added=$(git -C "$wt" diff -U0 -- packages/api/src | grep -E '^\+[^+]')
+added=$(git -C "$wt" diff -U0 -- packages/api/src ':!packages/api/src/__tests__' | grep -E '^\+[^+]')
 broad=$(echo "$added" | grep -E 'catchAll|Effect\.catch\(|\.catch\(|catchCause|orElse|Effect\.ignore|ignoreLogged|Effect\.exit|Effect\.either|Effect\.result')
 if [ -n "$broad" ]; then
   echo "recovers from errors without naming them: $(echo "$broad" | head -2 | tr '\n' ' ')"
