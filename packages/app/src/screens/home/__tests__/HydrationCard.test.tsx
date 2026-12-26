@@ -40,4 +40,26 @@ describe('HydrationCard', () => {
 
     expect(mockOnPlantPress).toHaveBeenCalledWith('1')
   })
+
+  it('mounts only the first circles when many plants need water', () => {
+    const plants = Array.from({ length: 300 }, (_, i) => ({
+      id: `p${i}`,
+      name: `Plant ${i}`,
+      imageUrl: undefined,
+    }))
+
+    render(
+      <HydrationCard
+        plants={plants}
+        onWaterAll={mockOnWaterAll}
+        onPlantPress={mockOnPlantPress}
+      />
+    )
+
+    expect(screen.getByLabelText('View Plant 0')).toBeTruthy()
+    expect(screen.queryByLabelText('View Plant 299')).toBeNull()
+    expect(screen.queryAllByLabelText(/^View Plant \d+$/).length).toBeLessThan(
+      30
+    )
+  })
 })
