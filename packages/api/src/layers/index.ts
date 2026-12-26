@@ -58,6 +58,7 @@ import { ConsoleEmailServiceLive } from '@lily/api/services/email/console.provid
 import { ResendEmailServiceLive } from '@lily/api/services/email/resend.provider'
 import { FileService } from '@lily/api/services/file/fileservice'
 import { GCSService } from '@lily/api/services/file/gcs'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import { ServiceAuthenticationLive } from '@lily/api/services/internal/middleware.impl'
 import { JWTServiceLive } from '@lily/api/services/jwt/service'
 import {
@@ -211,6 +212,7 @@ const SelfContainedInfraLive = Layer.mergeAll(
   AchievementNotifierLive,
   AiService.layer,
   ChatTurns.layer,
+  WorkerWakeups.layer,
   GCSService.layer,
   FileService.layer,
   RevenueCatProviderLive,

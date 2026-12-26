@@ -14,7 +14,7 @@ The api fills the database with ingest jobs and searches it when the assistant n
 
 An admin queues a job from the admin dashboard, or with `POST /api/v1/knowledge/jobs`. The body names an adapter and its config. `reddit` reads posts and comments from subreddits. `web` reads a list of URLs, such as one batch from [sources/houseplants.md](sources/houseplants.md).
 
-A worker in the api polls every 30 seconds and claims pending jobs one at a time. For each document the adapter returns, it:
+A worker in the api claims pending jobs one at a time. Creating a job wakes it, and it also polls every 5 minutes to hand back abandoned claims. For each document the adapter returns, it:
 
 1. Skips the document when its source ID is already stored.
 2. Stores the document in `raw_documents`.

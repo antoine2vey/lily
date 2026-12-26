@@ -28,6 +28,7 @@ import { createMockUserRepository } from '@lily/api/__tests__/mocks/user.reposit
 import { Api } from '@lily/api/api'
 import { ChatTurns } from '@lily/api/services/ai-chat/chat-turns'
 import { AIChatApiLive } from '@lily/api/services/ai-chat/handlers'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import { API_PREFIX } from '@lily/shared'
 import type { ChatConversation, ChatMessage } from '@lily/shared/ai-chat'
 import { Array, FileSystem, Layer, Path } from 'effect'
@@ -81,7 +82,8 @@ const ServicesLive = Layer.mergeAll(
   createMockChatFollowUpRepository(),
   createMockRateLimiterService(),
   FileSystem.layerNoop({}),
-  ChatTurns.layer
+  ChatTurns.layer,
+  WorkerWakeups.layer
 )
 
 const makeHandler = () =>

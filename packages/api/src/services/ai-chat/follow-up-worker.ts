@@ -15,6 +15,7 @@ import {
   writeFollowUps,
 } from '@lily/api/services/ai-chat/follow-up-writer'
 import { createDrainableScheduler } from '@lily/api/services/helpers/create-scheduler'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import {
   allows,
   type KnowledgeView,
@@ -190,8 +191,13 @@ export const pollFollowUpRequests = Effect.gen(function* () {
   return claimed.length === CLAIM_BATCH
 })
 
+/**
+ * `requestChatFollowUps` wakes the worker, so a request is picked up at once.
+ * The interval only bounds how late it sees a set whose claim expired.
+ */
 export const startChatFollowUpWorker = createDrainableScheduler({
   name: NAME,
-  interval: '15 seconds',
+  interval: '5 minutes',
+  wakeup: Effect.map(WorkerWakeups, ({ chatFollowUps }) => chatFollowUps),
   task: pollFollowUpRequests,
 })
