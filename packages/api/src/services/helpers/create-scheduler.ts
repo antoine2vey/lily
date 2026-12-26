@@ -1,4 +1,5 @@
-import { Cause, type Duration, Effect, Fiber, type Scope } from 'effect'
+import type { Wakeup } from '@lily/api/services/helpers/worker-wakeups'
+import { Cause, type Duration, Effect, Fiber, Option, type Scope } from 'effect'
 
 /**
  * How long each shutdown phase waits for in-flight work. The HTTP server and
@@ -115,12 +116,18 @@ export const createScheduler = <E, R>(config: {
  * short cooldown (1 s) instead of the full interval — draining backlogs as
  * fast as possible while still yielding to the event loop. The first poll
  * runs as soon as the scheduler starts.
+ *
+ * With a `wakeup`, the idle wait also ends when the code that queues the
+ * work calls that wakeup's `wake` (see `src/services/helpers/worker-wakeups.ts`).
+ * The interval then only bounds how late the worker sees work queued without
+ * a wake.
  */
-export const createDrainableScheduler = <E, R>(config: {
+export const createDrainableScheduler = <E, R, RW = never>(config: {
   name: string
   interval: Duration.Input
   task: Effect.Effect<boolean, E, R>
-}): Effect.Effect<void, never, R | Scope.Scope> => {
+  wakeup?: Effect.Effect<Wakeup, never, RW>
+}): Effect.Effect<void, never, R | RW | Scope.Scope> => {
   const safeTask = config.task.pipe(
     Effect.catchCause((cause) => {
       const pretty = Cause.pretty(cause)
@@ -135,19 +142,26 @@ export const createDrainableScheduler = <E, R>(config: {
   const drainCooldown = '1 second'
   const fullInterval = config.interval
 
-  const loop = safeTask.pipe(
-    Effect.flatMap((hasMore) =>
-      Effect.sleep(hasMore ? drainCooldown : fullInterval)
-    ),
-    Effect.forever
-  )
-
   return Effect.gen(function* () {
-    yield* Effect.forkScoped(loop)
+    const wakeup = Option.fromNullishOr(config.wakeup)
+    const idle = yield* Option.match(wakeup, {
+      onNone: () => Effect.succeed(Effect.sleep),
+      onSome: Effect.map(({ sleep }) => sleep),
+    })
+
+    yield* Effect.forkScoped(
+      safeTask.pipe(
+        Effect.flatMap((hasMore) =>
+          hasMore ? Effect.sleep(drainCooldown) : idle(fullInterval)
+        ),
+        Effect.forever
+      )
+    )
 
     yield* Effect.log(`[${config.name}] Drainable scheduler started`, {
       interval: String(config.interval),
       drainCooldown,
+      wakeable: Option.isSome(wakeup),
     })
   })
 }

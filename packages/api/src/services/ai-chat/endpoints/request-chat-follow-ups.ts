@@ -14,6 +14,7 @@ import {
   lifecycleOf,
 } from '@lily/api/services/ai-chat/follow-up-set'
 import { CurrentUser } from '@lily/api/services/auth/middleware.types'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import type { LanguageCode } from '@lily/shared'
 import { Array, DateTime, Duration, Effect, Option, Order, pipe } from 'effect'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -57,12 +58,17 @@ export const requestChatFollowUps = (
 ): Effect.Effect<
   void,
   SqlError,
-  ChatRepository | ChatFollowUpRepository | PlantRepository | CurrentUser
+  | ChatRepository
+  | ChatFollowUpRepository
+  | PlantRepository
+  | CurrentUser
+  | WorkerWakeups
 > =>
   Effect.gen(function* () {
     const chatRepo = yield* ChatRepository
     const followUpRepo = yield* ChatFollowUpRepository
     const plantRepo = yield* PlantRepository
+    const { chatFollowUps } = yield* WorkerWakeups
     const { id: userId } = yield* CurrentUser
     const now = DateTime.nowUnsafe()
 
@@ -88,15 +94,19 @@ export const requestChatFollowUps = (
       includeCanopy: true,
       limit: Number.MAX_SAFE_INTEGER,
     })
+    const plantIds = pipe(
+      candidatesAmong(due, livingPlants),
+      Array.sort(mostUsefulFirst),
+      Array.take(slots),
+      Array.map(({ plant }) => plant.id)
+    )
+    if (Array.isReadonlyArrayEmpty(plantIds)) return
+
     yield* followUpRepo.request({
       userId,
-      plantIds: pipe(
-        candidatesAmong(due, livingPlants),
-        Array.sort(mostUsefulFirst),
-        Array.take(slots),
-        Array.map(({ plant }) => plant.id)
-      ),
+      plantIds,
       language,
       at: DateTime.toDateUtc(now),
     })
+    yield* chatFollowUps.wake
   }).pipe(Effect.withSpan('AIChatService.requestChatFollowUps'))

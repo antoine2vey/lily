@@ -1,5 +1,6 @@
 import { IngestJobRepository } from '@lily/api/repositories/ingest-job.repository'
 import { createDrainableScheduler } from '@lily/api/services/helpers/create-scheduler'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import { processIngestJob } from '@lily/api/services/knowledge-ingestion/processor'
 import { DateTime, Duration, Effect, Option } from 'effect'
 
@@ -45,8 +46,13 @@ export const pollIngestJobs = Effect.gen(function* () {
   })
 })
 
+/**
+ * `createIngestJob` wakes the worker, so a new job starts at once. The
+ * interval only bounds how late an abandoned claim is handed back.
+ */
 export const startKnowledgeIngestionWorker = createDrainableScheduler({
   name: 'knowledge-ingestion-worker',
-  interval: '30 seconds',
+  interval: '5 minutes',
+  wakeup: Effect.map(WorkerWakeups, ({ ingestJobs }) => ingestJobs),
   task: pollIngestJobs,
 })

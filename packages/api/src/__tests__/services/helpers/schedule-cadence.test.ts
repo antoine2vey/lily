@@ -4,6 +4,7 @@ import {
   createDrainableScheduler,
   createScheduler,
 } from '@lily/api/services/helpers/create-scheduler'
+import { makeWakeup } from '@lily/api/services/helpers/worker-wakeups'
 import {
   RateLimitedError,
   redditRetryPolicy,
@@ -218,5 +219,64 @@ describe('scheduler loops keep their v3 cadence', () => {
       })
     )
     expect(ticks).toEqual([0, 1000, 2000, 62_000, 122_000, 182_000])
+  })
+
+  it('createDrainableScheduler with a wakeup polls when woken, else once per interval', async () => {
+    const ticks = await runTestClock(
+      Effect.gen(function* () {
+        const times: number[] = []
+        const wakeup = yield* makeWakeup
+        yield* startAsLayer(
+          createDrainableScheduler({
+            name: 'test-wakeable',
+            interval: '5 minutes',
+            wakeup: Effect.succeed(wakeup),
+            task: Clock.currentTimeMillis.pipe(
+              Effect.map((t) => {
+                times.push(t)
+                return false
+              })
+            ),
+          })
+        )
+        yield* advance(3, '10 seconds')
+        yield* wakeup.wake
+        yield* wakeup.wake
+        yield* advance(42, '10 seconds')
+        return times
+      })
+    )
+    // Woken at 30 s (two wakes count as one), then idle until 30 s + 5 min.
+    expect(ticks).toEqual([0, 30_000, 330_000])
+  })
+
+  it('createDrainableScheduler keeps a wake sent during a poll for the next wait', async () => {
+    const ticks = await runTestClock(
+      Effect.gen(function* () {
+        const times: number[] = []
+        const wakeup = yield* makeWakeup
+        yield* startAsLayer(
+          createDrainableScheduler({
+            name: 'test-wakeable',
+            interval: '5 minutes',
+            wakeup: Effect.succeed(wakeup),
+            task: Clock.currentTimeMillis.pipe(
+              Effect.map((t) => {
+                times.push(t)
+                return false
+              }),
+              Effect.tap(() => Effect.sleep('5 seconds'))
+            ),
+          })
+        )
+        yield* advance(2, '1 second')
+        yield* wakeup.wake
+        yield* advance(40, '10 seconds')
+        return times
+      })
+    )
+    // The wake at 2 s lands mid-poll; the poll after it starts when that one
+    // ends at 5 s, then the worker idles a full interval.
+    expect(ticks).toEqual([0, 5_000, 310_000])
   })
 })

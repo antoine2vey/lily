@@ -8,9 +8,10 @@ import { createMockPlantRepository } from '@lily/api/__tests__/mocks/plant.repos
 import { createMockCurrentUser } from '@lily/api/__tests__/mocks/session'
 import { requestChatFollowUps } from '@lily/api/services/ai-chat/endpoints/request-chat-follow-ups'
 import type { FollowUpSet } from '@lily/api/services/ai-chat/follow-up-set'
+import { WorkerWakeups } from '@lily/api/services/helpers/worker-wakeups'
 import type { LanguageCode } from '@lily/shared'
 import type { ChatConversation, ChatMessage } from '@lily/shared/ai-chat'
-import { Array, Effect, Layer, Order, pipe } from 'effect'
+import { Array, Effect, Fiber, Layer, Option, Order, pipe } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 const alex = 'user-alex'
@@ -82,15 +83,24 @@ const setOf = (
   ...overrides,
 })
 
-const refresh = async (data: {
+// Runs the request while a worker sleeps on its wakeup, and reports whether
+// the request woke it.
+const refreshAndWake = async (data: {
   readonly plants: PlantRecord[]
   readonly chats: ReadonlyArray<Chat>
   readonly sets?: FollowUpSet[]
   readonly language?: LanguageCode
 }) => {
   const sets = data.sets ?? []
-  await Effect.runPromise(
-    requestChatFollowUps(data.language ?? 'en').pipe(
+  const woken = await Effect.runPromise(
+    Effect.gen(function* () {
+      const { chatFollowUps } = yield* WorkerWakeups
+      const worker = yield* Effect.forkChild(chatFollowUps.sleep('1 hour'))
+      yield* requestChatFollowUps(data.language ?? 'en')
+      return Option.isSome(
+        yield* Effect.timeoutOption(Fiber.join(worker), '1 second')
+      )
+    }).pipe(
       Effect.provide(
         Layer.mergeAll(
           createMockPlantRepository({ plants: data.plants }),
@@ -99,13 +109,17 @@ const refresh = async (data: {
             messages: Array.flatMap(data.chats, (chat) => chat.messages),
           }),
           createMockChatFollowUpRepository(sets),
-          createMockCurrentUser({ id: alex })
+          createMockCurrentUser({ id: alex }),
+          WorkerWakeups.layer
         )
       )
     )
   )
-  return sets
+  return { sets, woken }
 }
+
+const refresh = async (data: Parameters<typeof refreshAndWake>[0]) =>
+  (await refreshAndWake(data)).sets
 
 const oldestRequestFirst = Order.mapInput(
   Order.Number,
@@ -121,6 +135,25 @@ const requested = (sets: ReadonlyArray<FollowUpSet>) =>
   )
 
 describe('requestChatFollowUps', () => {
+  it('wakes the follow-up worker once it requested a set', async () => {
+    const { woken } = await refreshAndWake({
+      plants: [plant('fern')],
+      chats: [chatAbout('fern')],
+    })
+
+    expect(woken).toBe(true)
+  })
+
+  it('leaves the worker asleep when it requested nothing', async () => {
+    const { sets, woken } = await refreshAndWake({
+      plants: [plant('given-away', { userId: 'user-lily' })],
+      chats: [chatAbout('given-away')],
+    })
+
+    expect(sets).toEqual([])
+    expect(woken).toBe(false)
+  })
+
   it('requests a set for a living plant the user has written about', async () => {
     const sets = await refresh({
       plants: [plant('fern'), plant('never-asked')],
