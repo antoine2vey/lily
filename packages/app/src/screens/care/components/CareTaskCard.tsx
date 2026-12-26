@@ -35,6 +35,8 @@ interface CareTaskCardProps {
   dueDayOffset?: number
   compact?: boolean
   isPendingCompletion?: boolean
+  /** When the undo countdown began, in epoch milliseconds. */
+  undoStartedAt?: number | undefined
 }
 
 type TaskConfig = CareTypeConfig
@@ -55,6 +57,7 @@ export function CareTaskCard({
   dueDayOffset,
   compact = false,
   isPendingCompletion = false,
+  undoStartedAt,
 }: CareTaskCardProps) {
   const { t } = useTranslation('care')
   const iconColors = useIconColors()
@@ -156,7 +159,7 @@ export function CareTaskCard({
         </View>
       </View>
       {isPendingCompletion && onUndo ? (
-        <UndoButton onUndo={onUndo} />
+        <UndoButton onUndo={onUndo} startedAt={undoStartedAt} />
       ) : (
         <View className="w-10 h-10 items-center justify-center">
           <MaterialIcons

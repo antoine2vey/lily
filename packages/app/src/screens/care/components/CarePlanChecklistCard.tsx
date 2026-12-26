@@ -22,6 +22,8 @@ interface CarePlanChecklistCardProps {
   /** Show the plant avatar + name in the header (Care tab). */
   showPlant?: boolean
   pendingStepIds: ReadonlySet<string>
+  /** When each pending step's countdown began, in epoch milliseconds. */
+  pendingStartedAt?: ReadonlyMap<string, number> | undefined
   onStepPress: (step: CarePlanStep) => void
   onStepUndo: (stepId: string) => void
   onStepLongPress?: (step: CarePlanStep) => void
@@ -66,6 +68,7 @@ export function CarePlanChecklistCard({
   plan,
   showPlant = false,
   pendingStepIds,
+  pendingStartedAt,
   onStepPress,
   onStepUndo,
   onStepLongPress,
@@ -238,7 +241,12 @@ export function CarePlanChecklistCard({
                   </View>
                 )}
               </View>
-              {isPending && <UndoButton onUndo={() => onStepUndo(step.id)} />}
+              {isPending && (
+                <UndoButton
+                  onUndo={() => onStepUndo(step.id)}
+                  startedAt={pendingStartedAt?.get(step.id)}
+                />
+              )}
             </Pressable>
           )
         })}

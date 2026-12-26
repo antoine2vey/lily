@@ -32,6 +32,19 @@ describe('careRows', () => {
     ])
   })
 
+  it('marks only the first day of the week ahead, which sits under its heading', () => {
+    const rows = careRows({
+      overdue: [],
+      today: [],
+      upcoming: [task('u1', '2026-06-06'), task('u2', '2026-06-07')],
+      hasPlans: false,
+    })
+
+    expect(
+      rows.flatMap((row) => (row._tag === 'Day' ? [row.first] : []))
+    ).toEqual([true, false])
+  })
+
   it('leaves out the heading of an empty section and the plans when there are none', () => {
     const rows = careRows({
       overdue: [],

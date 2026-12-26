@@ -11,7 +11,7 @@ import {
   useDeleteCarePlan,
   useDeleteCarePlanStep,
 } from '@/hooks/useCarePlanMutations'
-import { useCarePlanStepActions } from '@/hooks/useCarePlanStepActions'
+import type { CarePlanStepActions } from '@/hooks/useCarePlanStepActions'
 import { useCarePlans } from '@/hooks/useCarePlans'
 import { useIconColors } from '@/hooks/useIconColors'
 import { CarePlanChecklistCard } from '@/screens/care/components/CarePlanChecklistCard'
@@ -21,12 +21,20 @@ type PendingDeletion =
   | { _tag: 'Plan'; plan: CarePlan }
   | { _tag: 'Step'; plan: CarePlan; step: CarePlanStep }
 
+interface CarePlansSectionProps {
+  /**
+   * The step countdowns, owned by the screen: this section is a row of a
+   * virtualized list, and a countdown must outlive the row scrolling away.
+   */
+  stepActions: CarePlanStepActions
+}
+
 /** Accepted AI care plans, one checklist card per plan. */
-export function CarePlansSection() {
+export function CarePlansSection({ stepActions }: CarePlansSectionProps) {
   const { t } = useTranslation('care')
   const iconColors = useIconColors()
   const { data } = useCarePlans()
-  const { pendingStepIds, toggleStep, undoStep } = useCarePlanStepActions()
+  const { pendingStepIds, pendingStartedAt, toggleStep, undoStep } = stepActions
   const deletePlan = useDeleteCarePlan()
   const deleteStep = useDeleteCarePlanStep()
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion>({
@@ -69,6 +77,7 @@ export function CarePlansSection() {
             plan={plan}
             showPlant
             pendingStepIds={pendingStepIds}
+            pendingStartedAt={pendingStartedAt}
             onStepPress={(step) => toggleStep(plan, step)}
             onStepUndo={undoStep}
             onStepLongPress={(step) =>

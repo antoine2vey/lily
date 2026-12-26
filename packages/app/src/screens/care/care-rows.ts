@@ -10,7 +10,8 @@ export type TaskSection = 'overdue' | 'today' | 'upcoming'
  */
 export type CareRow = Data.TaggedEnum<{
   Heading: { readonly section: TaskSection; readonly count: number }
-  Day: { readonly dayKey: string }
+  /** `first` is the day right under the week-ahead heading, which has no top gap. */
+  Day: { readonly dayKey: string; readonly first: boolean }
   Task: { readonly task: CareTask; readonly section: TaskSection }
   Plans: {}
 }>
@@ -57,8 +58,8 @@ export const careRows = (input: {
           Array.groupBy((task) => task.localDueDate),
           Record.toEntries,
           Array.flatMap(
-            ([dayKey, tasks]): ReadonlyArray<CareRow> => [
-              CareRow.Day({ dayKey }),
+            ([dayKey, tasks], i): ReadonlyArray<CareRow> => [
+              CareRow.Day({ dayKey, first: i === 0 }),
               ...Array.map(tasks, (task) =>
                 CareRow.Task({ task, section: 'upcoming' })
               ),

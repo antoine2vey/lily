@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { PullToRefresh } from '@/components/PullToRefresh'
 import { SectionHeader } from '@/components/SectionHeader'
 import { useTabBarInset } from '@/contexts/TabBarInsetContext'
+import { useCarePlanStepActions } from '@/hooks/useCarePlanStepActions'
 import { useCarePlans } from '@/hooks/useCarePlans'
 import { useCareTasks } from '@/hooks/useCareTasks'
 import { useCompleteTask } from '@/hooks/useCompleteTask'
@@ -61,12 +62,16 @@ export function CareScreen() {
   const { data: vacation } = useVacation()
   const { mutate: completeTask } = useCompleteTask()
   const { skipWaiting, setSkipWaiting } = useSkipWaitingPreference()
+  // Held here, not in the plans row: the list unmounts rows that scroll out
+  // of its window, and a countdown must keep running when that happens.
+  const stepActions = useCarePlanStepActions()
   const today = DateTime.nowUnsafe()
 
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set())
   const pendingTimeouts = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   )
+  const pendingStartedAt = useRef<Map<string, number>>(new Map())
   const [futureTaskModal, setFutureTaskModal] = useState<FutureTaskModalState>({
     visible: false,
     task: null,
@@ -91,6 +96,7 @@ export function CareScreen() {
       clearTimeout(timeout)
       pendingTimeouts.current.delete(taskId)
     }
+    pendingStartedAt.current.delete(taskId)
     setPendingTaskIds((prev) => {
       const next = new Set(prev)
       next.delete(taskId)
@@ -106,12 +112,17 @@ export function CareScreen() {
       return
     }
 
+    pendingStartedAt.current.set(
+      task.id,
+      DateTime.toEpochMillis(DateTime.nowUnsafe())
+    )
     setPendingTaskIds((prev) => new Set(prev).add(task.id))
 
     const timeoutId = setTimeout(() => {
       handleCompleteTaskApi(task.id, task.plantId, task.type)
       toast.success(`${task.plantName} ${t(`types.${task.type}.completed`)}!`)
       pendingTimeouts.current.delete(task.id)
+      pendingStartedAt.current.delete(task.id)
       setPendingTaskIds((prev) => {
         const next = new Set(prev)
         next.delete(task.id)
@@ -182,6 +193,12 @@ export function CareScreen() {
     [overdueTasks, todayTasks, upcomingTasks, planCount]
   )
 
+  // Re-render the rows when a task or a plan step starts or ends its countdown.
+  const pendingRows = useMemo(
+    () => [pendingTaskIds, stepActions.pendingStepIds],
+    [pendingTaskIds, stepActions.pendingStepIds]
+  )
+
   const sectionTitle = (section: TaskSection) => t(`screen.sections.${section}`)
 
   const renderRow = ({ item, index }: { item: CareRow; index: number }) =>
@@ -203,8 +220,10 @@ export function CareScreen() {
           </View>
         )
       ),
-      Match.tag('Day', ({ dayKey }) => (
-        <Text className="text-xs uppercase mb-2 font-medium text-text-muted dark:text-slate-400">
+      Match.tag('Day', ({ dayKey, first }) => (
+        <Text
+          className={`text-xs uppercase mb-2 font-medium text-text-muted dark:text-slate-400 ${first ? '' : 'mt-4'}`}
+        >
           {formatPlainDateWeekday(dayKey, i18n.language)}
         </Text>
       )),
@@ -217,11 +236,12 @@ export function CareScreen() {
           overdue={section === 'overdue'}
           dueDayOffset={task.dueDayOffset}
           isPendingCompletion={pendingTaskIds.has(task.id)}
+          undoStartedAt={pendingStartedAt.current.get(task.id)}
         />
       )),
       Match.tag('Plans', () => (
         <View className={index === 0 ? '' : 'mt-6'}>
-          <CarePlansSection />
+          <CarePlansSection stepActions={stepActions} />
         </View>
       )),
       Match.exhaustive
@@ -271,7 +291,7 @@ export function CareScreen() {
                 data={rows}
                 renderItem={renderRow}
                 keyExtractor={careRowKey}
-                extraData={pendingTaskIds}
+                extraData={pendingRows}
                 initialNumToRender={12}
                 windowSize={5}
                 className="flex-1 px-6"

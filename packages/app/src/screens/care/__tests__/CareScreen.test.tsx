@@ -33,10 +33,20 @@ jest.mock('@/hooks/useCarePlans', () => ({
   useCarePlans: jest.fn().mockReturnValue({ data: undefined }),
 }))
 
-// The plans section owns its own queries and mutations; it is covered by
-// CarePlanChecklistCard tests and stubbed here to keep this screen isolated.
+// The plans section and its step countdowns are covered by
+// CareScreen.plans.test.tsx and CarePlanChecklistCard tests, and stubbed here
+// to keep this screen isolated.
 jest.mock('@/screens/care/components/CarePlansSection', () => ({
   CarePlansSection: () => null,
+}))
+
+jest.mock('@/hooks/useCarePlanStepActions', () => ({
+  useCarePlanStepActions: () => ({
+    pendingStepIds: new Set<string>(),
+    pendingStartedAt: new Map<string, number>(),
+    toggleStep: jest.fn(),
+    undoStep: jest.fn(),
+  }),
 }))
 
 jest.mock('@/hooks/useSkipWaitingPreference', () => ({
