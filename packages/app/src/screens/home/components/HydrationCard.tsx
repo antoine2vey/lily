@@ -3,7 +3,7 @@ import { Array } from 'effect'
 import { LinearGradient } from 'expo-linear-gradient'
 import { type ComponentRef, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { FlatList, Pressable, Text, View } from 'react-native'
 import { PlantImageBadge } from '@/components/PlantImageBadge'
 import { useIconColors } from '@/hooks/useIconColors'
 
@@ -58,6 +58,13 @@ function PlantCircle({ plant, onPress, iconColors }: PlantCircleProps) {
   )
 }
 
+const CircleGap = () => <View className="w-5" />
+
+/**
+ * The plants scroll in a virtualized list: a big collection can have
+ * hundreds of plants due at once, and only the circles near the viewport
+ * mount.
+ */
 export function HydrationCard({
   plants,
   onWaterAll,
@@ -68,7 +75,7 @@ export function HydrationCard({
   const iconColors = useIconColors()
   const isDark = iconColors.isDark
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scrollRef = useRef<ComponentRef<typeof FlatList<Plant>>>(null)
   const offsetRef = useRef(0)
   const lastScrolledIntPxRef = useRef(0)
   const contentWidthRef = useRef(0)
@@ -96,7 +103,10 @@ export function HydrationCard({
       const nextIntPx = Math.floor(offsetRef.current)
       if (nextIntPx !== lastScrolledIntPxRef.current) {
         lastScrolledIntPxRef.current = nextIntPx
-        scrollRef.current?.scrollTo({ x: nextIntPx, animated: false })
+        scrollRef.current?.scrollToOffset({
+          offset: nextIntPx,
+          animated: false,
+        })
       }
       rafId = requestAnimationFrame(tick)
     }
@@ -167,8 +177,20 @@ export function HydrationCard({
         </View>
       </View>
 
-      <ScrollView
+      <FlatList
         ref={scrollRef}
+        data={plants}
+        keyExtractor={(plant) => plant.id}
+        renderItem={({ item }) => (
+          <PlantCircle
+            plant={item}
+            onPress={() => onPlantPress(item.id)}
+            iconColors={iconColors}
+          />
+        )}
+        ItemSeparatorComponent={CircleGap}
+        initialNumToRender={6}
+        windowSize={3}
         horizontal
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={32}
@@ -188,19 +210,9 @@ export function HydrationCard({
         style={{ marginHorizontal: -24, marginBottom: 28 }}
         contentContainerStyle={{
           paddingHorizontal: 24,
-          gap: 20,
           alignItems: 'flex-start',
         }}
-      >
-        {Array.map(plants, (plant) => (
-          <PlantCircle
-            key={plant.id}
-            plant={plant}
-            onPress={() => onPlantPress(plant.id)}
-            iconColors={iconColors}
-          />
-        ))}
-      </ScrollView>
+      />
 
       <Pressable
         onPress={onWaterAll}
