@@ -213,6 +213,30 @@ describe('CareScreen', () => {
     expect(screen.getByText('Cactus')).toBeTruthy()
   })
 
+  it('mounts only the first cards of a long list', () => {
+    const overdue = Array.from({ length: 500 }, (_, i) => ({
+      id: `task-${i}`,
+      plantId: `plant-${i}`,
+      plantName: `Plant ${i}`,
+      plantImageUrl: null,
+      type: 'watering',
+      completed: false,
+      dueDate: mockFixedDate(2024, 1, 1),
+      dueDayOffset: -3,
+    }))
+    mockedUseCareTasks.mockReturnValue({
+      data: { overdue, today: [], upcoming: [] },
+      isLoading: false,
+    })
+
+    render(<CareScreen />)
+
+    expect(screen.getByText('500')).toBeTruthy()
+    expect(screen.getByText('Plant 0')).toBeTruthy()
+    expect(screen.queryByText('Plant 499')).toBeNull()
+    expect(screen.queryAllByText(/^Plant \d+$/).length).toBeLessThan(50)
+  })
+
   it('completes a task immediately when skip waiting is enabled', () => {
     mockedUseSkipWaitingPreference.mockReturnValue({
       skipWaiting: true,

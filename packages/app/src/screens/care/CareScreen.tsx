@@ -6,7 +6,7 @@ import {
   formatDateHeader,
   formatPlainDateWeekday,
 } from '@lily/shared'
-import { Array, DateTime, Match, Option, pipe, Record } from 'effect'
+import { Array, DateTime, Match, Option, pipe } from 'effect'
 import { router } from 'expo-router'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,13 +26,19 @@ import { useDelayedLoading } from '@/hooks/useDelayedLoading'
 import { useIconColors } from '@/hooks/useIconColors'
 import { useSkipWaitingPreference } from '@/hooks/useSkipWaitingPreference'
 import { useVacation } from '@/hooks/useVacation'
+import {
+  type CareRow,
+  careRowKey,
+  careRows,
+  type TaskSection,
+} from '@/screens/care/care-rows'
 import { CareContentSkeleton } from '@/screens/care/components/CareContentSkeleton'
 import { CarePlansSection } from '@/screens/care/components/CarePlansSection'
 import { CareTaskCard } from '@/screens/care/components/CareTaskCard'
 import { DelegatedTasksSection } from '@/screens/care/components/DelegatedTasksSection'
 import { SkipWaitingToggle } from '@/screens/care/components/SkipWaitingToggle'
 
-type TaskSectionType = 'overdue' | 'today' | 'upcoming'
+const NO_TASKS: ReadonlyArray<CareTask> = []
 
 interface FutureTaskModalState {
   visible: boolean
@@ -115,7 +121,7 @@ export function CareScreen() {
     pendingTimeouts.current.set(task.id, timeoutId)
   }
 
-  const handleCardPress = (task: CareTask, section: TaskSectionType) => {
+  const handleCardPress = (task: CareTask, section: TaskSection) => {
     pipe(
       Match.value(section),
       Match.when('upcoming', () => {
@@ -149,55 +155,77 @@ export function CareScreen() {
   const isInitialLoading = isLoading && !tasks
   const showSkeleton = useDelayedLoading(isInitialLoading)
 
-  const overdueTasks = useMemo(
-    () =>
-      Option.getOrElse(
-        Option.fromNullishOr(tasks?.overdue),
-        () => [] as NonNullable<typeof tasks>['overdue']
-      ),
-    [tasks?.overdue]
-  )
-
-  const todayTasks = useMemo(
-    () =>
-      Option.getOrElse(
-        Option.fromNullishOr(tasks?.today),
-        () => [] as NonNullable<typeof tasks>['today']
-      ),
-    [tasks?.today]
-  )
-
-  const upcomingTasks = useMemo(
-    () =>
-      Option.getOrElse(
-        Option.fromNullishOr(tasks?.upcoming),
-        () => [] as NonNullable<typeof tasks>['upcoming']
-      ),
-    [tasks?.upcoming]
-  )
-
-  // Group by the API's authoritative local due-date (YYYY-MM-DD in the user's
-  // timezone), not a device-local re-derivation — so the weekday a task appears
-  // under always matches the bucket the server assigned it to.
-  const groupedThisWeek = useMemo(
-    () =>
-      pipe(
-        upcomingTasks,
-        Array.groupBy((task) => task.localDueDate),
-        Record.toEntries
-      ),
-    [upcomingTasks]
-  )
-
-  const overdueCount = Array.length(overdueTasks)
-  const todayCount = Array.length(todayTasks)
-  const upcomingCount = Array.length(upcomingTasks)
+  const tasksOf = (list: ReadonlyArray<CareTask> | undefined) =>
+    Option.getOrElse(Option.fromNullishOr(list), () => NO_TASKS)
+  const overdueTasks = tasksOf(tasks?.overdue)
+  const todayTasks = tasksOf(tasks?.today)
+  const upcomingTasks = tasksOf(tasks?.upcoming)
   const planCount = pipe(
     Option.fromNullishOr(carePlans?.items),
     Option.map(Array.length),
     Option.getOrElse(() => 0)
   )
-  const totalTasks = overdueCount + todayCount + upcomingCount + planCount
+  const totalTasks =
+    Array.length(overdueTasks) +
+    Array.length(todayTasks) +
+    Array.length(upcomingTasks) +
+    planCount
+
+  const rows = useMemo(
+    () =>
+      careRows({
+        overdue: overdueTasks,
+        today: todayTasks,
+        upcoming: upcomingTasks,
+        hasPlans: planCount > 0,
+      }),
+    [overdueTasks, todayTasks, upcomingTasks, planCount]
+  )
+
+  const sectionTitle = (section: TaskSection) => t(`screen.sections.${section}`)
+
+  const renderRow = ({ item, index }: { item: CareRow; index: number }) =>
+    pipe(
+      Match.value(item),
+      Match.tag('Heading', ({ section, count }) =>
+        section === 'overdue' ? (
+          <View
+            className={`flex-row items-center mb-3 ${index === 0 ? '' : 'mt-6'}`}
+          >
+            <SectionHeader title={sectionTitle(section)} />
+            <View className="ml-2 px-2 py-0.5 rounded-full bg-coral">
+              <Text className="text-xs font-semibold text-white">{count}</Text>
+            </View>
+          </View>
+        ) : (
+          <View className={`mb-3 ${index === 0 ? '' : 'mt-6'}`}>
+            <SectionHeader title={sectionTitle(section)} />
+          </View>
+        )
+      ),
+      Match.tag('Day', ({ dayKey }) => (
+        <Text className="text-xs uppercase mb-2 font-medium text-text-muted dark:text-slate-400">
+          {formatPlainDateWeekday(dayKey, i18n.language)}
+        </Text>
+      )),
+      Match.tag('Task', ({ task, section }) => (
+        <CareTaskCard
+          task={task}
+          onCardPress={() => handleCardPress(task, section)}
+          onPlantPhotoPress={() => handlePlantPhotoPress(task.plantId)}
+          onUndo={() => handleUndo(task.id)}
+          overdue={section === 'overdue'}
+          dueDayOffset={task.dueDayOffset}
+          isPendingCompletion={pendingTaskIds.has(task.id)}
+        />
+      )),
+      Match.tag('Plans', () => (
+        <View className={index === 0 ? '' : 'mt-6'}>
+          <CarePlansSection />
+        </View>
+      )),
+      Match.exhaustive
+    )
 
   return (
     <View
@@ -220,130 +248,73 @@ export function CareScreen() {
       </View>
 
       <PullToRefresh isRefreshing={isRefetching} onRefresh={refetch}>
-        {(scrollHandler) => (
-          <Animated.ScrollView
-            className="flex-1 px-6"
-            contentContainerStyle={{ flexGrow: 1, paddingBottom: tabBarInset }}
-            showsVerticalScrollIndicator={false}
-            onScroll={scrollHandler}
-            scrollEventThrottle={16}
-          >
-            {showSkeleton ? (
+        {(scrollHandler) =>
+          showSkeleton ? (
+            <Animated.ScrollView
+              className="flex-1 px-6"
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingBottom: tabBarInset,
+              }}
+              showsVerticalScrollIndicator={false}
+              onScroll={scrollHandler}
+              scrollEventThrottle={16}
+            >
               <Animated.View entering={FadeIn.duration(300)}>
                 <CareContentSkeleton />
               </Animated.View>
-            ) : isInitialLoading ? null : (
-              <Animated.View entering={FadeIn.duration(300)} className="flex-1">
-                {vacation?.status === 'active' && (
-                  <Pressable
-                    onPress={() => router.push('/vacation-mode')}
-                    className="flex-row items-center rounded-2xl p-4 mb-4 bg-primary-tint dark:bg-primary/20 border border-primary/30 active:opacity-80"
-                  >
-                    <MaterialIcons
-                      name="beach-access"
-                      size={22}
-                      color={iconColors.primary}
-                    />
-                    <Text className="flex-1 ml-3 text-sm font-medium text-text-primary dark:text-white">
-                      {t('vacation:banner.active')}
-                    </Text>
-                    <MaterialIcons
-                      name="chevron-right"
-                      size={20}
-                      color={iconColors.primary}
-                    />
-                  </Pressable>
-                )}
-                {totalTasks === 0 && <EmptyState kind="careAllCaughtUp" />}
-
-                <View className="gap-6">
-                  {overdueCount > 0 && (
-                    <View>
-                      <View className="flex-row items-center mb-3">
-                        <SectionHeader title={t('screen.sections.overdue')} />
-                        <View className="ml-2 px-2 py-0.5 rounded-full bg-coral">
-                          <Text className="text-xs font-semibold text-white">
-                            {overdueCount}
-                          </Text>
-                        </View>
-                      </View>
-                      {Array.map(overdueTasks, (task) => (
-                        <CareTaskCard
-                          key={task.id}
-                          task={task}
-                          onCardPress={() => handleCardPress(task, 'overdue')}
-                          onPlantPhotoPress={() =>
-                            handlePlantPhotoPress(task.plantId)
-                          }
-                          onUndo={() => handleUndo(task.id)}
-                          overdue
-                          dueDayOffset={task.dueDayOffset}
-                          isPendingCompletion={pendingTaskIds.has(task.id)}
+            </Animated.ScrollView>
+          ) : isInitialLoading ? null : (
+            <Animated.View entering={FadeIn.duration(300)} className="flex-1">
+              <Animated.FlatList
+                testID="care-list"
+                data={rows}
+                renderItem={renderRow}
+                keyExtractor={careRowKey}
+                extraData={pendingTaskIds}
+                initialNumToRender={12}
+                windowSize={5}
+                className="flex-1 px-6"
+                contentContainerStyle={{
+                  flexGrow: 1,
+                  paddingBottom: tabBarInset,
+                }}
+                showsVerticalScrollIndicator={false}
+                onScroll={scrollHandler}
+                scrollEventThrottle={16}
+                ListHeaderComponentStyle={
+                  totalTasks === 0 ? { flexGrow: 1 } : undefined
+                }
+                ListHeaderComponent={
+                  <>
+                    {vacation?.status === 'active' && (
+                      <Pressable
+                        onPress={() => router.push('/vacation-mode')}
+                        className="flex-row items-center rounded-2xl p-4 mb-4 bg-primary-tint dark:bg-primary/20 border border-primary/30 active:opacity-80"
+                      >
+                        <MaterialIcons
+                          name="beach-access"
+                          size={22}
+                          color={iconColors.primary}
                         />
-                      ))}
-                    </View>
-                  )}
-
-                  {todayCount > 0 && (
-                    <View>
-                      <SectionHeader title={t('screen.sections.today')} />
-                      <View className="mt-3">
-                        {Array.map(todayTasks, (task) => (
-                          <CareTaskCard
-                            key={task.id}
-                            task={task}
-                            onCardPress={() => handleCardPress(task, 'today')}
-                            onPlantPhotoPress={() =>
-                              handlePlantPhotoPress(task.plantId)
-                            }
-                            onUndo={() => handleUndo(task.id)}
-                            isPendingCompletion={pendingTaskIds.has(task.id)}
-                          />
-                        ))}
-                      </View>
-                    </View>
-                  )}
-
-                  {/* AI care plans sit between today's care and the week ahead */}
-                  <CarePlansSection />
-
-                  {upcomingCount > 0 && (
-                    <View>
-                      <SectionHeader title={t('screen.sections.upcoming')} />
-                      <View className="mt-3">
-                        {Array.map(groupedThisWeek, ([dayKey, dayTasks]) => (
-                          <View key={dayKey} className="mb-4 last:mb-0">
-                            <Text className="text-xs uppercase mb-2 font-medium text-text-muted dark:text-slate-400">
-                              {formatPlainDateWeekday(dayKey, i18n.language)}
-                            </Text>
-                            {Array.map(dayTasks, (task) => (
-                              <CareTaskCard
-                                key={task.id}
-                                task={task}
-                                onCardPress={() =>
-                                  handleCardPress(task, 'upcoming')
-                                }
-                                onPlantPhotoPress={() =>
-                                  handlePlantPhotoPress(task.plantId)
-                                }
-                                onUndo={() => handleUndo(task.id)}
-                                isPendingCompletion={pendingTaskIds.has(
-                                  task.id
-                                )}
-                              />
-                            ))}
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-                </View>
-
-                <DelegatedTasksSection />
-              </Animated.View>
-            )}
-          </Animated.ScrollView>
-        )}
+                        <Text className="flex-1 ml-3 text-sm font-medium text-text-primary dark:text-white">
+                          {t('vacation:banner.active')}
+                        </Text>
+                        <MaterialIcons
+                          name="chevron-right"
+                          size={20}
+                          color={iconColors.primary}
+                        />
+                      </Pressable>
+                    )}
+                    {totalTasks === 0 && <EmptyState kind="careAllCaughtUp" />}
+                  </>
+                }
+                ListFooterComponent={<DelegatedTasksSection />}
+              />
+            </Animated.View>
+          )
+        }
       </PullToRefresh>
 
       <ConfirmationModal
