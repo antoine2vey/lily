@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Array, Result } from 'effect'
 import { CARE_TASKS_QUERY_KEY } from '@/hooks/useCareTasks'
-import { runApiEffect } from '@/utils/client'
+import { queryApiEffect } from '@/utils/client'
 
 export interface CareTabBadge {
   /** Whether to render a badge at all (overdue + due-today > 0). */
@@ -25,8 +25,10 @@ export interface CareTabBadge {
 export function useCareTabBadge(withCount: boolean): CareTabBadge {
   const { data } = useQuery({
     queryKey: CARE_TASKS_QUERY_KEY,
+    // Same query function and retry as useCareTasks, which shares the key.
     queryFn: () =>
-      runApiEffect('careTasks', 'getCareTasks', CARE_TASKS_QUERY_KEY[2]),
+      queryApiEffect('careTasks', 'getCareTasks', CARE_TASKS_QUERY_KEY[2]),
+    retry: false,
     select: (result) => {
       const count = Result.match(result, {
         onFailure: () => 0,

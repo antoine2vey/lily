@@ -37,7 +37,7 @@ export function AchievementsScreen() {
   const isInitialLoading = isLoading && !data
   const showSkeleton = useDelayedLoading(isInitialLoading)
 
-  if (error) {
+  if (error && !data) {
     return (
       <View
         className="flex-1 bg-background dark:bg-background-dark items-center justify-center p-6"

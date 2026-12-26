@@ -10,7 +10,7 @@ jest.mock('@/utils/client', () => {
   const { Result: ActualResult } = jest.requireActual('effect')
   return {
     ...actual,
-    runApiEffect: jest.fn(async () =>
+    queryApiEffect: jest.fn(async () =>
       ActualResult.succeed({
         overdue: [
           {
@@ -41,7 +41,7 @@ jest.mock('@/utils/rating-prompt', () => ({
   recordPositiveMoment: jest.requireActual('effect').Effect.void,
 }))
 
-import { runApiEffect } from '@/utils/client'
+import { queryApiEffect } from '@/utils/client'
 import { useCareTabBadge } from '../useCareTabBadge'
 import { useCareTasks } from '../useCareTasks'
 import { useCompleteTask } from '../useCompleteTask'
@@ -72,7 +72,7 @@ describe('care tasks cache shared by the task list, the badge and completion', (
 
     await waitFor(() => expect(result.current.badge.count).toBe(1))
     expect(result.current.list.data?.overdue).toHaveLength(1)
-    expect(runApiEffect).toHaveBeenCalledTimes(1)
+    expect(queryApiEffect).toHaveBeenCalledTimes(1)
   })
 
   it('drops a completed task from the list before the API answers', async () => {

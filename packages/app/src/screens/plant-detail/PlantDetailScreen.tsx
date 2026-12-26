@@ -250,7 +250,6 @@ export function PlantDetailScreen() {
   const {
     data: plant,
     isLoading,
-    error,
     refetch,
   } = usePlant(Option.getOrElse(Option.fromNullishOr(plantId), () => ''))
 
@@ -661,7 +660,8 @@ export function PlantDetailScreen() {
     return null
   }
 
-  if (error || !plant || !scheduleData) {
+  // A failed refetch keeps the plant, so only a failed first load lands here.
+  if (!plant || !scheduleData) {
     return <ErrorState onRetry={refetch} />
   }
 
